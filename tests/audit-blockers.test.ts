@@ -622,6 +622,22 @@ describe('findIncompatibleDependents', () => {
     )).toEqual([]);
   });
 
+  it('keeps the full range for baseline keys while capping the display label', () => {
+    const range = ['>=0.0.0', ...Array.from({ length: 40 }, () => '<1.0.0')].join(' ');
+    const changed = `${range} >=0.0.1`;
+    const lock = (declared: string): LockPackages => ({
+      'node_modules/tool': { version: '1.0.0', dependencies: { pkg: declared } },
+      'node_modules/pkg': { version: '2.0.0' },
+    });
+
+    const [first] = findIncompatibleDependents(lock(range), 'pkg');
+    const [second] = findIncompatibleDependents(lock(changed), 'pkg');
+
+    expect(first?.declared.length).toBeGreaterThan(200);
+    expect(first?.declared).not.toBe(second?.declared);
+    expect(first?.label).not.toContain(range);
+  });
+
   it('sanitizes a pipe and a newline in the detail', () => {
     const [conflict] = findIncompatibleDependents(
       { ...dependent('^1.0.0 || 1.x\n'), ...copy('2.0.0') },

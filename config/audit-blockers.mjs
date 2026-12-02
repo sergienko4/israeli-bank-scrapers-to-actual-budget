@@ -426,13 +426,23 @@ function admitsEverything(range) {
 }
 
 /**
- * Sanitizes a detail for a Markdown table cell and a single log line.
+ * Sanitizes text for a single line without truncating it.
  *
  * @param {string} text The text to sanitize.
  * @returns {string} The sanitized text.
  */
+function sanitizeText(text) {
+  return text.replaceAll('|', 'or').replace(/[\u0000-\u001F\u007F]/g, ' ').trim();
+}
+
+/**
+ * Sanitizes text for a display label, capped at 200 characters.
+ *
+ * @param {string} text The text to sanitize.
+ * @returns {string} The sanitized, truncated text.
+ */
 function sanitizeDetail(text) {
-  return text.replaceAll('|', 'or').replace(/[\u0000-\u001F\u007F]/g, ' ').slice(0, 200).trim();
+  return sanitizeText(text).slice(0, 200);
 }
 
 /**
@@ -446,7 +456,7 @@ function describeDependent({ path, record, declared, name, copy }) {
   const dependent = `${packageNameFromKey(path)}@${record.version}`;
   return {
     path,
-    declared: sanitizeDetail(declared),
+    declared: sanitizeText(declared),
     resolved: `${name}@${copy.version}`,
     unreadable: !isReadableRange(declared),
     label: `${dependent} declares ${sanitizeDetail(declared.replaceAll('||', 'or'))} but resolves ${name}@${copy.version}`,

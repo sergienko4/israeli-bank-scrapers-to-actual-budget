@@ -54,13 +54,13 @@ export function satisfies(version: readonly number[], range: unknown): boolean;
 export interface IIncompatibleDependent {
   /** The dependent's install path in package-lock.json. */
   path: string;
-  /** The normalized range the dependent declares, sanitized for display. */
+  /** The full normalized range, sanitized for pipes/control characters but not truncated; the baseline key uses it. */
   declared: string;
   /** The package and version the dependent actually resolves. */
   resolved: string;
   /** True when the declared range is not fully readable, so the conflict is fail-closed. */
   unreadable: boolean;
-  /** Display text naming the dependent, its range and the resolved copy. */
+  /** Display text naming the dependent, its range and the resolved copy; capped at 200 characters. */
   label: string;
 }
 
