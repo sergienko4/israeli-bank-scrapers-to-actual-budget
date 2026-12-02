@@ -387,6 +387,115 @@ export function findBlockers(advisory, fixedIn, lockPackages) {
 }
 
 /**
+ * Normalizes whitespace after a range operator, which npm accepts but the
+ * strict comparator grammar does not (`>= 4.21.0` becomes `>=4.21.0`).
+ *
+ * @param {unknown} range The declared range.
+ * @returns {unknown} The normalized range, or the input when it is not a string.
+ */
+function normalizeDeclaredRange(range) {
+  return typeof range === 'string' ? range.replace(/([<>=^~])\s+/g, '$1').trim() : range;
+}
+
+/**
+ * Reports whether every alternative and comparator of a range is readable.
+ *
+ * One `*` alternative admits everything, so it makes the whole range readable.
+ * A `^1.0.0 || 1.x` range is not readable even though one alternative parses:
+ * the guard cannot prove the unreadable alternative safe.
+ *
+ * @param {string} range The normalized declared range.
+ * @returns {boolean} True when the whole range is readable.
+ */
+function isReadableRange(range) {
+  if (range.trim() === '') return false;
+  const alternatives = range.split('||').map(alternative => alternative.trim());
+  if (alternatives.includes('*')) return true;
+  return alternatives.every(alternative =>
+    alternative !== '' && alternative.split(/\s+/).every(token => COMPARATOR.test(token)));
+}
+
+/**
+ * Reports whether a range has a `*` alternative and admits every version.
+ *
+ * @param {string} range The normalized declared range.
+ * @returns {boolean} True when a `*` alternative is present.
+ */
+function admitsEverything(range) {
+  return range.split('||').some(alternative => alternative.trim() === '*');
+}
+
+/**
+ * Sanitizes text for a single line without truncating it.
+ *
+ * @param {string} text The text to sanitize.
+ * @returns {string} The sanitized text.
+ */
+function sanitizeText(text) {
+  return text.replaceAll('|', 'or').replace(/[\u0000-\u001F\u007F]/g, ' ').trim();
+}
+
+/**
+ * Sanitizes text for a display label, capped at 200 characters.
+ *
+ * @param {string} text The text to sanitize.
+ * @returns {string} The sanitized, truncated text.
+ */
+function sanitizeDetail(text) {
+  return sanitizeText(text).slice(0, 200);
+}
+
+/**
+ * Builds one incompatible-dependent record.
+ *
+ * @param {{ path: string, record: { version: string }, declared: string, name: string, copy: { version: string } }} input
+ *   The dependent, its declared range, the package and the resolved copy.
+ * @returns {import('./audit-blockers.d.mts').IIncompatibleDependent} The record.
+ */
+function describeDependent({ path, record, declared, name, copy }) {
+  const dependent = `${packageNameFromKey(path)}@${record.version}`;
+  return {
+    path,
+    declared: sanitizeText(declared),
+    resolved: `${name}@${copy.version}`,
+    unreadable: !isReadableRange(declared),
+    label: `${dependent} declares ${sanitizeDetail(declared.replaceAll('||', 'or'))} but resolves ${name}@${copy.version}`,
+  };
+}
+
+/**
+ * Lists installed dependents whose resolved copy falls outside their range.
+ *
+ * Unlike the auto-extend helpers, this guard gates a write, so an unreadable
+ * range is a conflict rather than a reason to skip. A `*` alternative admits
+ * everything. Only records under `node_modules/` count; the root, workspaces,
+ * links, version-less records, aliases and unparseable copies are skipped.
+ * The copy is the nearest `node_modules/<package>` on the dependent's path, as
+ * Node resolves it.
+ *
+ * @param {Record<string, object>} lockPackages The lockfile's `packages` map.
+ * @param {string} name The package to resolve.
+ * @returns {Array<import('./audit-blockers.d.mts').IIncompatibleDependent>} Sorted conflicts.
+ */
+export function findIncompatibleDependents(lockPackages, name) {
+  const query = { name, lockPackages: lockPackages ?? {} };
+  const conflicts = new Map();
+  for (const [path, record] of Object.entries(query.lockPackages)) {
+    if (!path.startsWith(NODE_MODULES) || !isInstalled(record)) continue;
+    const declared = normalizeDeclaredRange(declaredRange(record, name));
+    if (declared === undefined) continue;
+    const text = typeof declared === 'string' ? declared : String(declared);
+    if (admitsEverything(text)) continue;
+    const copy = resolveCopy(path, query);
+    const version = isInstalled(copy) && !isAliased(copy, name) ? parseTriple(copy.version) : null;
+    if (version === null) continue;
+    if (isReadableRange(text) && satisfies(version, text)) continue;
+    conflicts.set(path, describeDependent({ path, record, declared: text, name, copy }));
+  }
+  return [...conflicts.values()].sort((a, b) => (a.path < b.path ? -1 : 1));
+}
+
+/**
  * Attaches the current blockers to every entry that opts into auto-extension.
  *
  * Returns new objects and leaves the input untouched. An entry without a
