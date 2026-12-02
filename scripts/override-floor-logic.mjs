@@ -368,6 +368,22 @@ function planPackage(name, ghsas, input) {
 }
 
 /**
+ * Normalizes the output of `npm view <pkg> time --json`.
+ *
+ * npm can return the time map as an object or as a one-element array holding
+ * that object; anything else becomes an empty map, which the planner reports
+ * as `missing-publish-times` rather than trusting it.
+ *
+ * @param {unknown} value The parsed npm view output.
+ * @returns {Record<string, string>} The publish times, or an empty object.
+ */
+export function normalizePublishTimes(value) {
+  const candidate = Array.isArray(value) ? value[0] : value;
+  if (candidate === null || typeof candidate !== 'object' || Array.isArray(candidate)) return {};
+  return Object.fromEntries(Object.entries(candidate).filter(([, time]) => typeof time === 'string'));
+}
+
+/**
  * Groups violation GHSAs by package, both sorted.
  *
  * @param {Array<{ ghsa: string, package: string }>} violations The unaccepted advisories.

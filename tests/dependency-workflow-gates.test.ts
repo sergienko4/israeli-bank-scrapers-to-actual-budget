@@ -788,6 +788,24 @@ describe.skipIf(!CAN_RUN)('lockfile refresh advisory plan', () => {
     expect(run.stepSummary).toContain('- foo: rejected (no-fixed-release) for GHSA-x');
   });
 
+  it('prints the dependent detail on a refused floor', () => {
+    const detailed = {
+      ...plan,
+      rejections: [{
+        package: 'foo',
+        reason: 'dependent-excludes-floor',
+        ghsas: ['GHSA-x'],
+        detail: 'tool@1.0.0 declares ^1.0.0 but resolves pkg@2.0.0',
+      }],
+    };
+    const run = runStep(step, { env: {}, nodeOutput: detailed });
+
+    expect(run.status).toBe(0);
+    expect(run.stepSummary).toContain(
+      '- foo: rejected (dependent-excludes-floor) — tool@1.0.0 declares ^1.0.0 but resolves pkg@2.0.0 for GHSA-x',
+    );
+  });
+
   it.each([
     ['the planner fails', { FAKE_NODE_STATUS: '1' }, plan],
     ['the plan lacks its rejections', {}, { floors: [] }],
@@ -834,6 +852,28 @@ describe.skipIf(!CAN_RUN)('lockfile refresh advisory issue', () => {
     expect(opened).toContain(`api -X POST repos/${REPO}/issues -f title=Unresolved dependency advisories`);
     expect(opened).toContain('| `foo` | GHSA-x | no-fixed-release |');
     expect(opened).toContain('-f labels[]=blocked-by-advisory');
+  });
+
+  it('renders the dependent detail in the issue row', () => {
+    const detailed = {
+      floors: [],
+      rejections: [{
+        package: 'foo',
+        reason: 'dependent-excludes-floor',
+        ghsas: ['GHSA-x'],
+        detail: 'tool@1.0.0 declares ^1.0.0 but resolves pkg@2.0.0',
+      }],
+    };
+    const run = runStep(step, {
+      env: { GH_TOKEN: 'token', RED: 'true' },
+      gh: { [listPath]: [] },
+      tempFiles: { 'plan.json': detailed },
+    });
+
+    expect(run.status).toBe(0);
+    expect(run.ghCalls.join('\n')).toContain(
+      '| `foo` | GHSA-x | dependent-excludes-floor — tool@1.0.0 declares ^1.0.0 but resolves pkg@2.0.0 |',
+    );
   });
 
   it('updates the open tracking issue instead of opening another', () => {

@@ -16,6 +16,7 @@ import {
   assertAllowedNpmArgs,
   compareVersions,
   isFloorOverride,
+  normalizePublishTimes,
   parseRange,
   parseVersion,
   planOverrideFloors,
@@ -277,6 +278,22 @@ describe('range grammar', () => {
     const sorted = [...ascending].reverse().sort((a, b) => compareVersions(version(a), version(b)));
 
     expect(sorted).toEqual(ascending);
+  });
+});
+
+describe('normalizePublishTimes', () => {
+  const times = { created: '2026-01-01T00:00:00.000Z', '1.0.0': '2026-01-01T00:00:00.000Z' };
+
+  it('keeps an object map and drops non-string entries', () => {
+    expect(normalizePublishTimes({ ...times, bad: 42 })).toEqual(times);
+  });
+
+  it('unwraps a one-element array', () => {
+    expect(normalizePublishTimes([times])).toEqual(times);
+  });
+
+  it.each([null, undefined, 'time', 42, [], [{ bad: 42 }]])('returns an empty map for %j', (value) => {
+    expect(normalizePublishTimes(value)).toEqual({});
   });
 });
 

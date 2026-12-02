@@ -65,7 +65,7 @@ recover on their own once `main` is clean.
    | Rule | Check | Rejection | Why |
    | --- | --- | --- | --- |
    | R1 | The package is not declared in `dependencies`, `devDependencies`, `optionalDependencies` or `peerDependencies`. | `direct-dependency` | A declared range is Dependabot's to raise. An override on a direct dependency fights it. |
-   | R2 | The package is in the lockfile, every locked copy has a version the planner can parse, the locked copies an advisory reaches sit on one caret line (`^1.2.0` admits it), and every other copy satisfies the floor: it sits on the floor's caret line under `^`, or not below the floor under `>=`. | `not-in-lockfile`, `unparseable-version`, `multiple-lines` | One floor across two lines would force one copy over a breaking boundary, and an override applies to every copy, including the ones no advisory reaches. A copy whose version cannot be read could sit on another line, or below a `>=` floor, unseen. |
+   | R2 | The package is in the lockfile, every locked copy has a version the planner can parse, the locked copies an advisory reaches sit on one caret line (`^1.2.0` admits it), and every other copy satisfies the floor: it sits on the floor's caret line under `^`, or not below the floor under `>=`. `--apply` also proves every dependent's declared range admits the copy it resolves in the lockfile `npm update` actually produced. | `not-in-lockfile`, `unparseable-version`, `multiple-lines`, `dependent-excludes-floor` | One floor across two lines would force one copy over a breaking boundary, and an override applies to every copy, including the ones no advisory reaches. A copy whose version cannot be read could sit on another line, or below a `>=` floor, unseen. A dependent forced outside its declared range can break its own API even when the version is "fixed", so the CLI reads the actual lockfile rather than predicting it. |
    | R3 | Every advisory range for the package parses in a narrow comparator grammar (`*`, `>=`, `>`, `<=`, `<`, `=`, `\|\|`); `^`, `~`, `x` and hyphen ranges do not. | `unparseable-range` | A range the planner cannot read cannot prove a version safe. |
    | R4 | npm reported publish times. A failed or timed-out `npm view` counts as none. | `missing-publish-times` | The age rule below needs them. |
    | R5 | Some published stable version at or above the highest locked copy an advisory reaches matches no advisory range. | `no-fixed-release` | There is nothing to move to. |
@@ -98,6 +98,18 @@ recover on their own once `main` is clean.
    > Which copies an advisory reaches depends on its ranges, so the line check
    > runs after R3: a package whose range does not parse is rejected as
    > `unparseable-range` first.
+   >
+   > **Amended 2026-12-02.** R2 also proves a planned floor against the
+   > dependents in the lockfile npm actually produced. `GHSA-c859-jr93-m5j4`
+   > made the refresh plan `minimatch ^11.0.8`; typedoc 0.28.20 declares
+   > `^10.2.5` and calls `matchOne`, private in minimatch 11, so `npm run
+   > docs` broke (PR #945). `--apply` now diffs the base and post-update
+   > lockfiles by dependent path and declared range, and rejects a new or
+   > unreadable conflict as `dependent-excludes-floor` with a detail naming
+   > the dependent. An unreadable range is never suppressed by the base. The
+   > eight existing overrides that deliberately cross a dependent range are
+   > out of scope: a blanket re-proof would block every refresh. See
+   > [ADR-0005](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0005-prove-planned-floors-against-resolved-dependents.md).
 
 3. **The refresh applies floors and proves them.** After `npm update` and
    `npm audit fix`, the step "Raise override floors for out-of-range
@@ -110,7 +122,8 @@ recover on their own once `main` is clean.
    - re-audits;
    - drops any floor whose package still has an advisory, accepted or not, as
      `floor-ineffective` — `npm update` may resolve above the floor into a
-     version that is still affected — retrying the rest at most twice;
+     version that is still affected — removing every floor that failed the
+     pass and retrying the rest until a pass has no failure;
    - drops every floor in the pass the same way when the regenerated tree
      has a blocking advisory on any other package that the tree before the
      floors did not have: a floored release brought it in, and npm cannot say

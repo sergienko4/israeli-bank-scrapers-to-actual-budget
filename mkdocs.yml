@@ -148,6 +148,7 @@ nav:
           - "ADR-0002: Dependency auto-merge": decisions/ADR-0002-dependency-auto-merge.md
           - "ADR-0003: Automated override floors": decisions/ADR-0003-automated-override-floors.md
           - "ADR-0004: Auto-extending dev acceptances": decisions/ADR-0004-auto-extending-dev-acceptances.md
+          - "ADR-0005: Prove planned floors": decisions/ADR-0005-prove-planned-floors-against-resolved-dependents.md
   - Troubleshooting: troubleshooting.md
   - Upgrading: UPGRADING.md
   - Security: SECURITY.md

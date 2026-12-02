@@ -619,6 +619,24 @@ describe('formatRefreshBody with override changes', () => {
     );
     expect(body).toContain('## Unresolved advisories (1)');
     expect(body).toContain('- `foo`: no-fixed-release (GHSA-x)');
+  });
+
+  it('names the dependent when a floor is refused for breaking its range', () => {
+    const body = formatRefreshBody(
+      applyOverrideChanges(base, {
+        rejections: [{
+          package: 'minimatch',
+          ghsas: ['GHSA-x'],
+          reason: 'dependent-excludes-floor',
+          detail: 'typedoc@0.28.20 declares ^10.2.5 but resolves minimatch@11.0.10',
+        }],
+      }),
+    );
+
+    expect(body).toContain('## Unresolved advisories (1)');
+    expect(body).toContain(
+      '- `minimatch`: dependent-excludes-floor — typedoc@0.28.20 declares ^10.2.5 but resolves minimatch@11.0.10 (GHSA-x)',
+    );
     expect(body).toContain('Auto-merge\nis withheld and the PR is labelled `needs-manual-review`.');
     expect(body).toContain('issue, when one is open, lists them too');
     expect(body).not.toContain('the open\n');

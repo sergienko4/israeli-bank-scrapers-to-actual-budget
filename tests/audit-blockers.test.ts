@@ -4,6 +4,7 @@ import {
   BLOCKERS,
   compareTriples,
   findBlockers,
+  findIncompatibleDependents,
   type LockPackages,
   parseTriple,
   rangeHoldsBelow,
@@ -512,6 +513,123 @@ describe('findBlockers', () => {
 
   it.each(['__proto__', 'constructor', 'toString'])('treats the prototype name %j as an ordinary package', (name) => {
     expect(findBlockers({ package: name, range: RANGE }, FIXED_IN, LOCK)).toEqual([]);
+  });
+});
+
+describe('findIncompatibleDependents', () => {
+  const copy = (version: string) => ({ 'node_modules/pkg': { version } });
+  const dependent = (range: string) => ({
+    'node_modules/tool': { version: '1.0.0', dependencies: { pkg: range } },
+  });
+
+  it('finds a dependent whose resolved copy is outside its declared range', () => {
+    const lock: LockPackages = { ...dependent('^1.0.0'), ...copy('2.0.0') };
+
+    expect(findIncompatibleDependents(lock, 'pkg')).toEqual([
+      {
+        path: 'node_modules/tool',
+        declared: '^1.0.0',
+        resolved: 'pkg@2.0.0',
+        unreadable: false,
+        label: 'tool@1.0.0 declares ^1.0.0 but resolves pkg@2.0.0',
+      },
+    ]);
+  });
+
+  it.each(['^2.0.0', '>=2.0.0', '*', '* || ^1.0.0', '^1.0.0 || *'])('admits %s', (range) => {
+    expect(findIncompatibleDependents({ ...dependent(range), ...copy('2.0.0') }, 'pkg')).toEqual([]);
+  });
+
+  it('normalizes whitespace after an operator', () => {
+    const lock: LockPackages = {
+      'node_modules/tool': { version: '1.0.0', dependencies: { pkg: '>= 4.21.0' } },
+      'node_modules/pkg': { version: '4.22.0' },
+    };
+
+    expect(findIncompatibleDependents(lock, 'pkg')).toEqual([]);
+  });
+
+  it('ignores the root, links and version-less records', () => {
+    const lock: LockPackages = {
+      '': { version: '1.0.0', dependencies: { pkg: '^1.0.0' } },
+      'node_modules/linked': { version: '1.0.0', link: true, dependencies: { pkg: '^1.0.0' } },
+      'node_modules/noversion': { dependencies: { pkg: '^1.0.0' } },
+      'node_modules/pkg': { version: '2.0.0' },
+    };
+
+    expect(findIncompatibleDependents(lock, 'pkg')).toEqual([]);
+  });
+
+  it('skips an alias copy', () => {
+    expect(findIncompatibleDependents(
+      { ...dependent('^1.0.0'), 'node_modules/pkg': { version: '2.0.0', name: 'other' } },
+      'pkg',
+    )).toEqual([]);
+  });
+
+  it('skips a dependent with no resolved copy', () => {
+    expect(findIncompatibleDependents(dependent('^1.0.0'), 'pkg')).toEqual([]);
+  });
+
+  it('resolves the nearest nested copy, not the top-level one', () => {
+    const lock: LockPackages = {
+      'node_modules/tool': { version: '1.0.0', dependencies: { pkg: '^1.0.0' } },
+      'node_modules/tool/node_modules/pkg': { version: '1.5.0' },
+      'node_modules/other': { version: '1.0.0', dependencies: { pkg: '^1.0.0' } },
+      'node_modules/pkg': { version: '2.0.0' },
+    };
+
+    expect(findIncompatibleDependents(lock, 'pkg').map(conflict => conflict.path)).toEqual(['node_modules/other']);
+  });
+
+  it.each([
+    ['optionalDependencies over dependencies', { optionalDependencies: { pkg: '^1.0.0' }, dependencies: { pkg: '^2.0.0' } }, true],
+    ['dependencies over peerDependencies', { dependencies: { pkg: '^2.0.0' }, peerDependencies: { pkg: '^1.0.0' } }, false],
+  ])('reads %s', (_case, fields, conflicts) => {
+    const lock = {
+      'node_modules/tool': { version: '1.0.0', ...fields },
+      'node_modules/pkg': { version: '2.0.0' },
+    } as LockPackages;
+
+    expect(findIncompatibleDependents(lock, 'pkg')).toHaveLength(conflicts ? 1 : 0);
+  });
+
+  it.each(['1.x', '1.0.x', '~1.3', '^3', '>=8', '^1.0.0 || 1.x', '>=1.0.0 1.x'])(
+    'fails closed on the unreadable range %s',
+    (range) => {
+      const conflicts = findIncompatibleDependents({ ...dependent(range), ...copy('1.5.0') }, 'pkg');
+
+      expect(conflicts).toHaveLength(1);
+      expect(conflicts[0]?.unreadable).toBe(true);
+    },
+  );
+
+  it('names typedoc in the incident shape', () => {
+    const lock: LockPackages = {
+      'node_modules/typedoc': { version: '0.28.20', dependencies: { minimatch: '^10.2.5' } },
+      'node_modules/minimatch': { version: '11.0.10' },
+    };
+
+    expect(findIncompatibleDependents(lock, 'minimatch')[0]?.label).toBe(
+      'typedoc@0.28.20 declares ^10.2.5 but resolves minimatch@11.0.10',
+    );
+  });
+
+  it('skips a copy whose version is a prerelease', () => {
+    expect(findIncompatibleDependents(
+      { ...dependent('^1.0.0'), 'node_modules/pkg': { version: '2.0.0-beta.1' } },
+      'pkg',
+    )).toEqual([]);
+  });
+
+  it('sanitizes a pipe and a newline in the detail', () => {
+    const [conflict] = findIncompatibleDependents(
+      { ...dependent('^1.0.0 || 1.x\n'), ...copy('2.0.0') },
+      'pkg',
+    );
+
+    expect(conflict?.label).not.toContain('|');
+    expect(conflict?.label).not.toContain('\n');
   });
 });
 

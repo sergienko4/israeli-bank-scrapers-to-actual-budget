@@ -50,6 +50,23 @@ export function rangeHoldsBelow(range: unknown, fixedIn: unknown): boolean;
 /** Reports whether a version lies inside a range; an unreadable range admits nothing. */
 export function satisfies(version: readonly number[], range: unknown): boolean;
 
+/** One installed dependent whose resolved copy falls outside its declared range. */
+export interface IIncompatibleDependent {
+  /** The dependent's install path in package-lock.json. */
+  path: string;
+  /** The normalized range the dependent declares, sanitized for display. */
+  declared: string;
+  /** The package and version the dependent actually resolves. */
+  resolved: string;
+  /** True when the declared range is not fully readable, so the conflict is fail-closed. */
+  unreadable: boolean;
+  /** Display text naming the dependent, its range and the resolved copy. */
+  label: string;
+}
+
+/** Lists installed dependents whose resolved copy falls outside their declared range. */
+export function findIncompatibleDependents(lockPackages: LockPackages, name: string): IIncompatibleDependent[];
+
 /** The vulnerable package of an advisory and the range of versions it covers. */
 export interface IAdvisoryRange {
   package: string;

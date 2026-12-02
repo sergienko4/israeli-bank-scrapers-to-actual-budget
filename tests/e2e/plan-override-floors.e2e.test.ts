@@ -53,10 +53,14 @@ const commands = {
   view() {
     const times = state.times[args[1]];
     if (!times) { process.stderr.write('E404'); return 1; }
-    process.stdout.write(JSON.stringify(times));
+    process.stdout.write(JSON.stringify(state.viewShape === 'array' ? [times] : times));
     return 0;
   },
   update() {
+    if (state.malformedUpdate) {
+      fs.writeFileSync('package-lock.json', JSON.stringify({ packages: [] }, null, 2) + '\\n');
+      return 0;
+    }
     const overrides = JSON.parse(fs.readFileSync('package.json', 'utf8')).overrides ?? {};
     for (const name of args.slice(1).filter(arg => !arg.startsWith('-'))) {
       if ((state.ineffective ?? []).includes(name)) continue;
@@ -84,6 +88,10 @@ interface IFakeState {
   times: Record<string, Record<string, string>>;
   resolve: Record<string, { withOverride: string; withoutOverride: string; also?: Record<string, string> }>;
   ineffective?: string[];
+  /** Shape of `npm view time --json`; npm can return a one-element array. */
+  viewShape?: 'object' | 'array';
+  /** Write a package-lock.json without a packages map, to prove the fail-closed path. */
+  malformedUpdate?: boolean;
 }
 
 let root: string;
@@ -168,6 +176,19 @@ function addLockedCopy(path: string, version: string): void {
   writeFileSync(join(root, 'package-lock.json'), `${JSON.stringify(lock, null, 2)}\n`);
 }
 
+/**
+ * Adds an arbitrary lockfile record, such as a dependent with its own range.
+ *
+ * @param path The lockfile key, such as `node_modules/tool`.
+ * @param record The record to write.
+ * @returns Nothing; the lockfile is rewritten in place.
+ */
+function addLockedRecord(path: string, record: object): void {
+  const lock = JSON.parse(read('package-lock.json')) as { packages: Record<string, object> };
+  lock.packages[path] = record;
+  writeFileSync(join(root, 'package-lock.json'), `${JSON.stringify(lock, null, 2)}\n`);
+}
+
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'plan-override-floors-e2e-'));
 });
@@ -247,6 +268,118 @@ describe('plan-override-floors --apply', () => {
     ]);
   });
 
+  it('rejects a floor that makes a dependent resolve outside its declared range', () => {
+    writeProject({}, { pkg: '1.0.0' }, {
+      advisories: [{ name: 'pkg', ghsa: 'GHSA-pkgg-pkgg-pkgg', range: '<2.0.0', vulnerable: ['1.0.0'] }],
+      times: { pkg: { created: OLD, '1.0.0': OLD, '2.0.0': OLD } },
+      resolve: { pkg: { withOverride: '2.0.0', withoutOverride: '1.0.0' } },
+    });
+    addLockedRecord('node_modules/tool', { version: '1.0.0', dev: true, dependencies: { pkg: '^1.0.0' } });
+    const before = { manifest: read('package.json'), lock: read('package-lock.json') };
+
+    const run = runCli(['--apply']);
+
+    expect(run.status).toBe(0);
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      floors: [],
+      rejections: [{
+        package: 'pkg',
+        ghsas: ['GHSA-pkgg-pkgg-pkgg'],
+        reason: 'dependent-excludes-floor',
+        detail: 'tool@1.0.0 declares ^1.0.0 but resolves pkg@2.0.0',
+      }],
+      requiresReview: true,
+    });
+    expect({ manifest: read('package.json'), lock: read('package-lock.json') }).toEqual(before);
+  });
+
+  it('does not reject a pre-existing readable conflict on the same package', () => {
+    writeProject({}, { pkg: '2.0.0' }, {
+      advisories: [{ name: 'pkg', ghsa: 'GHSA-pkgg-pkgg-pkgg', range: '<3.0.0', vulnerable: ['2.0.0'] }],
+      times: { pkg: { created: OLD, '2.0.0': OLD, '3.0.0': OLD } },
+      resolve: { pkg: { withOverride: '3.0.0', withoutOverride: '2.0.0' } },
+    });
+    addLockedRecord('node_modules/tool', { version: '1.0.0', dev: true, dependencies: { pkg: '^1.0.0' } });
+
+    const run = runCli(['--apply']);
+
+    expect(run.status).toBe(0);
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      floors: [{ package: 'pkg', floor: '^3.0.0', kind: 'breaking-line' }],
+      rejections: [],
+      requiresReview: true,
+    });
+    expect(JSON.parse(read('package.json')).overrides).toEqual({ pkg: '^3.0.0' });
+  });
+
+  it('keeps an unreadable dependent conflict even when it pre-exists', () => {
+    writeProject({}, { pkg: '1.0.5' }, {
+      advisories: [{ name: 'pkg', ghsa: 'GHSA-pkgg-pkgg-pkgg', range: '<2.0.0', vulnerable: ['1.0.5'] }],
+      times: { pkg: { created: OLD, '1.0.5': OLD, '2.0.0': OLD } },
+      resolve: { pkg: { withOverride: '2.0.0', withoutOverride: '1.0.5' } },
+    });
+    addLockedRecord('node_modules/tool', { version: '1.0.0', dev: true, dependencies: { pkg: '1.0.x' } });
+
+    const run = runCli(['--apply']);
+
+    expect(run.status).toBe(0);
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      floors: [],
+      rejections: [{ package: 'pkg', reason: 'dependent-excludes-floor' }],
+      requiresReview: true,
+    });
+    expect(JSON.parse(run.stdout).rejections[0].detail).toContain('1.0.x');
+  });
+
+  it('plans a floor when npm view returns a one-element array', () => {
+    writeProject({}, { re2js: '1.0.0' }, {
+      ...vulnerablePackage('re2js', 'GHSA-re2j-re2j-re2j'),
+      viewShape: 'array',
+    });
+
+    const run = runCli(['--apply']);
+
+    expect(run.status).toBe(0);
+    expect(JSON.parse(run.stdout)).toMatchObject({ floors: [{ package: 're2js' }], rejections: [] });
+  });
+
+  it('fails closed and restores both files when the regenerated lockfile is malformed', () => {
+    writeProject({}, { re2js: '1.0.0' }, {
+      ...vulnerablePackage('re2js', 'GHSA-re2j-re2j-re2j'),
+      malformedUpdate: true,
+    });
+    const before = { manifest: read('package.json'), lock: read('package-lock.json') };
+
+    const run = runCli(['--apply']);
+
+    expect(run.status).toBe(1);
+    expect({ manifest: read('package.json'), lock: read('package-lock.json') }).toEqual(before);
+  });
+
+  it('keeps a good floor and rejects a dependent conflict in the same run', () => {
+    const good = vulnerablePackage('good', 'GHSA-good-good-good');
+    writeProject({}, { good: '1.0.0', bad: '1.0.0' }, {
+      advisories: [...good.advisories, { name: 'bad', ghsa: 'GHSA-badd-badd-badd', range: '<2.0.0', vulnerable: ['1.0.0'] }],
+      times: { ...good.times, bad: { created: OLD, '1.0.0': OLD, '2.0.0': OLD } },
+      resolve: { ...good.resolve, bad: { withOverride: '2.0.0', withoutOverride: '1.0.0' } },
+    });
+    addLockedRecord('node_modules/tool', { version: '1.0.0', dev: true, dependencies: { bad: '^1.0.0' } });
+
+    const run = runCli(['--apply']);
+
+    expect(run.status).toBe(0);
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      floors: [{ package: 'good' }],
+      rejections: [{ package: 'bad', reason: 'dependent-excludes-floor' }],
+      requiresReview: true,
+    });
+    expect(JSON.parse(read('package.json')).overrides).toEqual({ good: '^1.0.1' });
+    expect(npmCalls().filter(call => call.startsWith('update '))).toEqual([
+      expect.stringMatching(/^update bad good /),
+      expect.stringMatching(/^update good /),
+    ]);
+  });
+
   it('leaves both files byte-identical when the only floor is ineffective', () => {
     writeProject({}, { bad: '1.0.0' }, { ...vulnerablePackage('bad', 'GHSA-badd-badd-badd'), ineffective: ['bad'] });
     const before = { manifest: read('package.json'), lock: read('package-lock.json') };
@@ -296,6 +429,30 @@ describe('plan-override-floors --apply', () => {
       requiresReview: true,
     });
     expect({ manifest: read('package.json'), lock: read('package-lock.json') }).toEqual(before);
+  });
+
+  it('prefers the dependent conflict when a floor is also unproven', () => {
+    const host = vulnerablePackage('host', 'GHSA-host-host-host');
+    writeProject({}, { host: '1.0.0', dep: '1.0.0' }, {
+      advisories: [...host.advisories, { name: 'dep', ghsa: 'GHSA-depp-depp-depp', range: '>=2.0.0', vulnerable: ['2.0.0'] }],
+      times: host.times,
+      resolve: { host: { ...host.resolve.host, also: { dep: '2.0.0' } } },
+    });
+    addLockedRecord('node_modules/tool', { version: '1.0.0', dev: true, dependencies: { host: '1.0.0' } });
+
+    const run = runCli(['--apply']);
+
+    expect(run.status).toBe(0);
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      floors: [],
+      rejections: [{
+        package: 'host',
+        ghsas: ['GHSA-host-host-host'],
+        reason: 'dependent-excludes-floor',
+        detail: 'tool@1.0.0 declares 1.0.0 but resolves host@1.0.1',
+      }],
+      requiresReview: true,
+    });
   });
 
   it('keeps a floor when the only other blocking advisory was already in the tree', () => {

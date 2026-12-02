@@ -86,13 +86,16 @@ export type RejectionReason =
   | 'no-fixed-release'
   | 'unsupported-override'
   | 'override-already-satisfies'
-  | 'floor-ineffective';
+  | 'floor-ineffective'
+  | 'dependent-excludes-floor';
 
 /** One package the planner refused to floor. */
 export interface IRejection {
   package: string;
   ghsas: string[];
   reason: RejectionReason;
+  /** Optional human-readable detail, such as the dependent that makes the floor unsafe. */
+  detail?: string;
 }
 
 /** The planner's verdict for one audit. */
@@ -118,6 +121,9 @@ export function compareVersions(a: IParsedVersion, b: IParsedVersion): number;
 
 /** Parses a vulnerable range in the narrow npm-audit grammar. */
 export function parseRange(text: string | null): IComparator[][] | null;
+
+/** Normalizes `npm view <pkg> time --json`, which may be an object or a one-element array. */
+export function normalizePublishTimes(value: unknown): Record<string, string>;
 
 /** Reports whether a version lies inside a parsed range. */
 export function satisfies(version: IParsedVersion, range: IComparator[][]): boolean;
