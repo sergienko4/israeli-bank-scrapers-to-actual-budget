@@ -21,13 +21,23 @@ and `CI Pass` for reasons unrelated to their own changes.
   `eslint-plugin-import-x`, `eslint-plugin-sonarjs` and `typedoc`.
 
 The first fixed `minimatch` is 11.0.1, and `minimatch` 11 changes API those
-tools call: it removes `makeRe`, which `eslint-plugin-import-x` 4.17.1 imports,
-and makes `matchOne` private, which `typedoc` 0.28.20 calls. A global floor
-would break `npm run lint` and `npm run docs`, so no floor
+tools call: it removes `makeRe`, which `eslint-plugin-import-x` 4.17.1 then
+imported, and makes `matchOne` private, which `typedoc` 0.28.20 calls. A global
+floor broke `npm run lint` and `npm run docs`, so no floor
 [ADR-0003](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0003-automated-override-floors.md)
 could plan would help: the fix crosses a major line that the locked versions
 of these tools exclude. The development copies were accepted in
 `config/audit-policy.mjs`, a deferral that never reaches the published image.
+
+By December 2026 every one of those tools except `typedoc` accepted
+`minimatch` 11: `eslint` 10.16.0, `@eslint/config-array`,
+`@typescript-eslint/typescript-estree`, `eslint-plugin-import-x` 4.18.1 and
+`eslint-plugin-sonarjs` 4.2.3. `typedoc` 0.28.20 still declares `^10.2.5`
+and loads 10.2.6 because minimatch 11 makes `matchOne` private and typedoc
+calls it; a global floor therefore still breaks `npm run docs`. A second
+moderate advisory, `GHSA-c859-jr93-m5j4` against `minimatch`
+`>=7.4.0 <=11.0.7`, arrived in the same tree. Both advisories now reach only
+the typedoc copy, and each has its own auto-extending entry.
 
 Every acceptance has a hard `expires` date. That is the point of one: a
 deferral that nobody revisits expires into a build failure. But here the
@@ -50,7 +60,7 @@ every such extension visible on every audit run.
    fails the gate with `exception has an invalid autoExtend.fixedIn version`.
    An entry that matches no such advisory is inert. When the advisory reaches
    the production tree, an auto-extending entry is refused outright, with
-   `an auto-extending exception is development-only`: shipping a known
+   `reaches the production tree; an auto-extending exception is development-only`: shipping a known
    vulnerability stays capped at 30 days and dated.
 
 2. **Blockers come from the committed lockfile.** `config/audit-blockers.mjs`
@@ -114,7 +124,7 @@ every such extension visible on every audit run.
 | --- | --- |
 | Renew the date by hand when it lapses | The trigger is a red `main` and red pull requests, and the remedy is a pull request that carries no information. |
 | Set a far-off expiry | It removes the forcing function, including on the day the fix becomes installable. Auto-extension ends as soon as no locked package provably blocks the fix. |
-| Override `minimatch` to `^11.0.1` everywhere | It breaks `npm run lint` and `npm run docs`, as described above. |
+| Override `minimatch` to `^11.0.1` everywhere | It breaks `npm run docs` through typedoc's `matchOne`; lint no longer imports `makeRe`, but the docs break is enough. |
 | Audit with `--omit=dev`, or raise `AUDIT_LEVEL` | Both suppress a scope or a severity rather than one advisory, and hide every future development-tree advisory with it. |
 | Patch or fork the tools | A patch per tool release to maintain, for code that never ships. |
 | Let production entries auto-extend too | A shipped vulnerability must stay a deliberate, dated risk with a 30-day cap. |
@@ -172,18 +182,18 @@ every such extension visible on every audit run.
 These depend on the calendar and on upstream releases. Check each one and
 record the result here.
 
-1. If a development tool still pins `minimatch` below 11.0.1 on 2027-01-29,
-   `Audit dependencies` on `main` stays green and prints
+1. If typedoc still pins `minimatch` below 11.0.1 on 2027-01-29, `Audit
+   dependencies` on `main` stays green and prints
    `::warning::GHSA-g3hv-75wg-m249 (minimatch) acceptance expired on 2027-01-29; auto-extended while …`,
-   naming the tools.
-2. When the last of those tools takes `minimatch` 11, the unit suite fails
-   with `… has no blocker left; remove its entry`. Take the fix first
-   (`npm update minimatch`, or a floor), because the lock may still hold a
-   10 copy that npm audit reports, and removing the entry before then turns
-   the gate red. Then remove the entry, its pin, and the test `honours the
+   naming typedoc. The same warning appears for `GHSA-c859-jr93-m5j4` below
+   11.0.8.
+2. When typedoc takes `minimatch` 11, the unit suite fails with `… has no
+   blocker left; remove its entry`. One manual PR from `main` must bump
+   typedoc and remove **both** entries, their pin, and the test `honours each
    minimatch acceptance only while minimatch stays out of the production
-   tree`, which asserts that entry, in that same pull request. Once npm stops
-   reporting the advisory, the gate also warns that the entry is no longer
-   reported. If, after 2027-01-29, a `minimatch` 10 copy lingers although
-   nothing blocks the fix, the gate fails with `… and none does`;
-   `npm update minimatch` or a floor clears it.
+   tree` together. Do not split it: removing the entries while a 10.x copy
+   remains turns the audit red, and the Dependabot typedoc PR alone fails the
+   shipped-data test. Once npm stops reporting the advisories, the gate also
+   warns that the entries are no longer reported. If, after 2027-01-29, a
+   `minimatch` 10 copy lingers although nothing blocks the fix, the gate
+   fails with `… and none does`; `npm update minimatch` or a floor clears it.
