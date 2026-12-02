@@ -534,9 +534,10 @@ opens a PR when anything moved:
   three-day release-age rule as Dependabot, re-audits, and drops every floor
   that failed the pass, retrying the rest until a pass has no failure: a floor
   whose package still has an advisory, accepted or not, or one that broke a
-  dependent's declared range.
-  It drops every floor in a pass that left a blocking advisory on another
-  package the tree did not have before, and drops any rejection whose
+  dependent's declared range. It rechecks every originally planned package on
+  each retry and rolls back a survivor that recreates a rejected dependent
+  conflict. It drops every floor in a pass that left a blocking advisory on
+  another package the tree did not have before, and drops any rejection whose
   package no longer blocks in the floored tree. Every npm call
   passes an allow-list, so no install, `ci`, `exec` or `npx` runs. A failure
   restores both files and the refresh carries no floor. The next step fails

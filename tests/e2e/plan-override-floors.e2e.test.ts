@@ -380,6 +380,41 @@ describe('plan-override-floors --apply', () => {
     ]);
   });
 
+  it('drops a surviving floor that recreates a rejected dependent conflict', () => {
+    const good = vulnerablePackage('good', 'GHSA-good-good-good');
+    writeProject({}, { good: '1.0.0', bad: '1.0.0' }, {
+      advisories: [
+        ...good.advisories,
+        { name: 'bad', ghsa: 'GHSA-badd-badd-badd', range: '<2.0.0', vulnerable: ['1.0.0'] },
+      ],
+      times: { ...good.times, bad: { created: OLD, '1.0.0': OLD, '2.0.0': OLD } },
+      resolve: {
+        ...good.resolve,
+        good: { ...good.resolve.good, also: { bad: '2.0.0' } },
+        bad: { withOverride: '2.0.0', withoutOverride: '1.0.0' },
+      },
+    });
+    addLockedRecord('node_modules/tool', { version: '1.0.0', dev: true, dependencies: { bad: '^1.0.0' } });
+    const before = { manifest: read('package.json'), lock: read('package-lock.json') };
+
+    const run = runCli(['--apply']);
+
+    expect(run.status).toBe(0);
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      floors: [],
+      rejections: [
+        { package: 'bad', reason: 'dependent-excludes-floor' },
+        {
+          package: 'good',
+          reason: 'floor-ineffective',
+          detail: 'recreated the rejected dependent conflict for bad',
+        },
+      ],
+      requiresReview: true,
+    });
+    expect({ manifest: read('package.json'), lock: read('package-lock.json') }).toEqual(before);
+  });
+
   it('leaves both files byte-identical when the only floor is ineffective', () => {
     writeProject({}, { bad: '1.0.0' }, { ...vulnerablePackage('bad', 'GHSA-badd-badd-badd'), ineffective: ['bad'] });
     const before = { manifest: read('package.json'), lock: read('package-lock.json') };

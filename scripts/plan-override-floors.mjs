@@ -232,7 +232,8 @@ function unprovenFloors(audit, floors, known) {
  * unreadable range is always kept: it cannot be proved compatible, and a
  * matching base record must never suppress it.
  *
- * @param {ReadonlyArray<object>} floors The planned floors.
+ * @param {ReadonlyArray<object>} floors The planned floors to check, including
+ *   ones already rejected, so a survivor cannot recreate their conflict unseen.
  * @param {Record<string, object>} baseLock The lockfile before the floors.
  * @param {Record<string, object>} postLock The lockfile after `npm update`.
  * @returns {Map<string, object[]>} New conflicts keyed by floor package.
@@ -255,11 +256,13 @@ function incompatibleFloors(floors, baseLock, postLock) {
  * @param {{ manifest: string, lock: string }} base The pre-floor files.
  * @param {ReadonlyArray<object>} floors The floors to try.
  * @param {ReadonlySet<string>} known Violation keys of the tree before any floor.
+ * @param {ReadonlyArray<object>} planned Every originally planned floor, so a
+ *   survivor that indirectly relocks a rejected package is still checked.
  * @returns {{ audit: { advisories: object[], violations: object[] }, unproven: string[], incompatible: Map<string, object[]> }}
  *   The regenerated tree's audit, the packages whose floor is unproven, and
  *   the floors that broke a dependent's declared range.
  */
-function tryFloors(base, floors, known) {
+function tryFloors(base, floors, known, planned) {
   restore(base);
   writeManifest(applyFloors(JSON.parse(base.manifest), floors));
   runNpm(updateArgs(floors));
@@ -272,22 +275,28 @@ function tryFloors(base, floors, known) {
   return {
     audit,
     unproven: unprovenFloors(audit, floors, known),
-    incompatible: incompatibleFloors(floors, baseLock, postLock),
+    incompatible: incompatibleFloors(planned, baseLock, postLock),
   };
 }
 
 /**
- * Keeps the rejections whose package still has a blocking advisory in the
- * floored tree. A surviving floor's release may have relocked or dropped a
- * package the plan rejected; holding the refresh for it would be stale.
+ * Keeps the rejections that still stand in the floored tree.
+ *
+ * A rejection stands while its package still has a blocking advisory, and a
+ * dependency rejection also stands while its conflict remains. A surviving
+ * floor's release may have relocked or dropped a package the plan rejected;
+ * holding it for a stale reason would block the refresh forever.
  *
  * @param {object[]} rejections The rejections so far.
  * @param {{ violations: object[] }} audit The floored tree's audit.
+ * @param {Map<string, object[]>} incompatible New conflicts by floor package.
  * @returns {object[]} The rejections that still stand.
  */
-function stillBlocking(rejections, audit) {
+function stillBlocking(rejections, audit, incompatible) {
   const blocking = new Set(audit.violations.map(violation => violation.package));
-  return rejections.filter(rejection => blocking.has(rejection.package));
+  return rejections.filter(rejection =>
+    blocking.has(rejection.package)
+    || (rejection.reason === 'dependent-excludes-floor' && incompatible.has(rejection.package)));
 }
 
 /**
@@ -330,7 +339,8 @@ function rejectionFor(floor, incompatible) {
  * Applies the plan, proving each floor left its package with no advisory and
  * brought no new blocking advisory or broken dependent onto the tree. Every
  * floor that failed the pass is removed and the rest are retried until a pass
- * has no failure; when floors survive, only rejections still blocking in the
+ * has no failure. A survivor that recreates a rejected package's conflict is
+ * rolled back too; when floors survive, only rejections still blocking in the
  * floored tree remain.
  *
  * @param {{ manifest: string, lock: string }} base The pre-floor files.
@@ -340,19 +350,32 @@ function applyPlan(base) {
   const audit = auditTree();
   const known = new Set(audit.violations.map(violationKey));
   const plan = planCurrentTree(audit);
-  let floors = plan.floors;
+  const planned = plan.floors;
+  let floors = [...planned];
   let rejections = [...plan.rejections];
   while (floors.length > 0) {
-    const trial = tryFloors(base, floors, known);
+    const trial = tryFloors(base, floors, known, planned);
     const failed = floors.filter(floor =>
       trial.unproven.includes(floor.package) || trial.incompatible.has(floor.package));
-    if (failed.length === 0) {
-      rejections = stillBlocking(rejections, trial.audit);
+    const recreated = rejections.filter(rejection =>
+      rejection.reason === 'dependent-excludes-floor' && trial.incompatible.has(rejection.package));
+    if (failed.length === 0 && recreated.length === 0) {
+      rejections = stillBlocking(rejections, trial.audit, trial.incompatible);
       break;
     }
     restore(base);
     rejections.push(...failed.map(floor => rejectionFor(floor, trial.incompatible)));
     floors = floors.filter(floor => !failed.includes(floor));
+    if (recreated.length > 0) {
+      const packages = [...new Set(recreated.map(rejection => rejection.package))].join(', ');
+      rejections.push(...floors.map(floor => ({
+        package: floor.package,
+        ghsas: floor.ghsas,
+        reason: 'floor-ineffective',
+        detail: `recreated the rejected dependent conflict for ${packages}`,
+      })));
+      floors = [];
+    }
   }
   return finalPlan(floors, rejections);
 }

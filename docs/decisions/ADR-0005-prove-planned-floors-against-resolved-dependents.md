@@ -40,8 +40,11 @@ overrides deliberately resolve outside a dependent's declared range
    `dependent-excludes-floor` and a `detail` naming the dependent and range.
    `dependent-excludes-floor` takes precedence over `floor-ineffective` when
    both apply. Every floor that failed the pass is removed and the rest are
-   retried until a pass has no failure; the plan restores both files and
-   leaves the audit red for a human.
+   retried until a pass has no failure. Every retry rechecks every originally
+   planned package, including already-rejected floors: a survivor that
+   recreates a rejected package's conflict is rolled back and labelled
+   `floor-ineffective`, and the original rejection stays. The plan restores
+   both files and leaves the audit red for a human.
 4. **`--check` is a plan; `--apply` is the proof.** Only `--apply` runs
    `npm update` and reads the actual lockfile, so the 4-hourly advisory job
    and the refresh use it. `--check` stays cheap and read-only.
