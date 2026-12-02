@@ -33,16 +33,19 @@ overrides deliberately resolve outside a dependent's declared range
    the base blocks the floor; the resolved version alone must not make an
    existing conflict look new.
 2. **Fail closed.** An unreadable range is always a conflict and is never
-   suppressed by a matching base record. A `*` alternative admits everything.
-   Root and workspace records, links, version-less records, aliases and copies
-   whose version does not parse are skipped, matching how npm resolves them.
+   suppressed by a matching base record **for an active floor**. For a package
+   whose floor was already rejected, the base diff suppresses a pre-existing
+   unreadable conflict, so it cannot falsely roll back a safe floor. A `*`
+   alternative admits everything. Root and workspace records, links,
+   version-less records, aliases and copies whose version does not parse are
+   skipped, matching how npm resolves them.
 3. **One rejection, one reason.** A conflict rejects the floor with
    `dependent-excludes-floor` and a `detail` naming the dependent and range.
    `dependent-excludes-floor` takes precedence over `floor-ineffective` when
    both apply. Every floor that failed the pass is removed and the rest are
    retried until a pass has no failure. Every retry rechecks every originally
-   planned package, including already-rejected floors: a survivor that
-   recreates a rejected package's conflict is rolled back and labelled
+   planned package no longer active, regardless of why it was rejected: a
+   survivor that recreates its conflict is rolled back and labelled
    `floor-ineffective`, and the original rejection stays. The plan restores
    both files and leaves the audit red for a human.
 4. **`--check` is a plan; `--apply` is the proof.** Only `--apply` runs

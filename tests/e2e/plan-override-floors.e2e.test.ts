@@ -66,7 +66,10 @@ const commands = {
       if ((state.ineffective ?? []).includes(name)) continue;
       const pick = state.resolve[name];
       lock.packages['node_modules/' + name].version = overrides[name] ? pick.withOverride : pick.withoutOverride;
-      for (const [dep, version] of Object.entries(overrides[name] ? pick.also ?? {} : {})) lock.packages['node_modules/' + dep].version = version;
+      const deferred = (state.deferAlso ?? []).some(dep => args.slice(1).includes(dep));
+      for (const [dep, version] of Object.entries(overrides[name] && !deferred ? pick.also ?? {} : {})) {
+        lock.packages['node_modules/' + dep].version = version;
+      }
     }
     fs.writeFileSync('package-lock.json', JSON.stringify(lock, null, 2) + '\\n');
     return 0;
@@ -92,6 +95,8 @@ interface IFakeState {
   viewShape?: 'object' | 'array';
   /** Write a package-lock.json without a packages map, to prove the fail-closed path. */
   malformedUpdate?: boolean;
+  /** Apply a release's `also` relocks only when none of these packages are in the update. */
+  deferAlso?: string[];
 }
 
 let root: string;
@@ -356,6 +361,64 @@ describe('plan-override-floors --apply', () => {
     expect({ manifest: read('package.json'), lock: read('package-lock.json') }).toEqual(before);
   });
 
+  it('keeps a good floor when a rejected package has a pre-existing unreadable conflict', () => {
+    const good = vulnerablePackage('good', 'GHSA-good-good-good');
+    writeProject({}, { good: '1.0.0', bad: '1.0.0' }, {
+      advisories: [
+        ...good.advisories,
+        { name: 'bad', ghsa: 'GHSA-badd-badd-badd', range: '<1.0.1', vulnerable: ['1.0.0'] },
+      ],
+      times: { ...good.times, bad: { created: OLD, '1.0.0': OLD, '1.0.1': OLD } },
+      resolve: { ...good.resolve, bad: { withOverride: '1.0.1', withoutOverride: '1.0.0' } },
+    });
+    addLockedRecord('node_modules/tool', { version: '1.0.0', dev: true, dependencies: { bad: '1.0.x' } });
+
+    const run = runCli(['--apply']);
+
+    expect(run.status).toBe(0);
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      floors: [{ package: 'good' }],
+      rejections: [{ package: 'bad', reason: 'dependent-excludes-floor' }],
+      requiresReview: true,
+    });
+    expect(JSON.parse(read('package.json')).overrides).toEqual({ good: '^1.0.1' });
+  });
+
+  it('rolls back a survivor that recreates a conflict for an ineffective floor', () => {
+    const good = vulnerablePackage('good', 'GHSA-good-good-good');
+    const bad = vulnerablePackage('bad', 'GHSA-badd-badd-badd');
+    writeProject({}, { good: '1.0.0', bad: '1.0.0' }, {
+      advisories: [...good.advisories, ...bad.advisories],
+      times: { ...good.times, ...bad.times },
+      resolve: {
+        ...good.resolve,
+        good: { ...good.resolve.good, also: { bad: '2.0.0' } },
+        ...bad.resolve,
+      },
+      ineffective: ['bad'],
+      deferAlso: ['bad'],
+    });
+    addLockedRecord('node_modules/tool', { version: '1.0.0', dev: true, dependencies: { bad: '^1.0.0' } });
+    const before = { manifest: read('package.json'), lock: read('package-lock.json') };
+
+    const run = runCli(['--apply']);
+
+    expect(run.status).toBe(0);
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      floors: [],
+      rejections: [
+        { package: 'bad', reason: 'floor-ineffective' },
+        {
+          package: 'good',
+          reason: 'floor-ineffective',
+          detail: 'recreated a dependent conflict for bad',
+        },
+      ],
+      requiresReview: true,
+    });
+    expect({ manifest: read('package.json'), lock: read('package-lock.json') }).toEqual(before);
+  });
+
   it('keeps a good floor and rejects a dependent conflict in the same run', () => {
     const good = vulnerablePackage('good', 'GHSA-good-good-good');
     writeProject({}, { good: '1.0.0', bad: '1.0.0' }, {
@@ -407,7 +470,7 @@ describe('plan-override-floors --apply', () => {
         {
           package: 'good',
           reason: 'floor-ineffective',
-          detail: 'recreated the rejected dependent conflict for bad',
+          detail: 'recreated a dependent conflict for bad',
         },
       ],
       requiresReview: true,
