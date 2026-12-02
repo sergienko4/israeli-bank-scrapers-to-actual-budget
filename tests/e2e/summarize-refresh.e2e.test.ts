@@ -151,6 +151,29 @@ describe('summarize-refresh CLI', () => {
     expect(summary.body).toContain('## Redundant overrides dropped (1)');
   });
 
+  it('names the dependent when a floor is refused for breaking its range', () => {
+    const lockfile = writeLockfile({ 'node_modules/minimatch': { version: '11.0.10' } });
+    const plan = writeJson({
+      floors: [],
+      rejections: [{
+        package: 'minimatch',
+        ghsas: ['GHSA-x'],
+        reason: 'dependent-excludes-floor',
+        detail: 'typedoc@0.28.20 declares ^10.2.5 but resolves minimatch@11.0.10',
+      }],
+      requiresReview: true,
+    });
+
+    const run = runCli([lockfile, lockfile, '--floors', plan]);
+
+    expect(run.status).toBe(0);
+    const summary = JSON.parse(run.stdout);
+    expect(summary.body).toContain('## Unresolved advisories (1)');
+    expect(summary.body).toContain(
+      '- `minimatch`: dependent-excludes-floor — typedoc@0.28.20 declares ^10.2.5 but resolves minimatch@11.0.10 (GHSA-x)',
+    );
+  });
+
   it('fails without output when a floor plan lacks its lists', () => {
     const lockfile = writeLockfile({});
 

@@ -228,7 +228,7 @@ jobs:
           echo 'planned=true' >> "${GITHUB_OUTPUT}"
           {
             jq -r '.floors[] | "- \(.package): \(.floor) (\(.kind)) for \(.ghsas | join(", "))"' "${plan}"
-            jq -r '.rejections[] | "- \(.package): rejected (\(.reason)) for \(.ghsas | join(", "))"' "${plan}"
+            jq -r '.rejections[] | "- \(.package): rejected (\(.reason))" + (if .detail then " — " + .detail else "" end) + " for " + (.ghsas | join(", "))' "${plan}"
           } >> "${GITHUB_STEP_SUMMARY}"
 
       # One open issue, found by label, title and author so a human's issue is
@@ -284,7 +284,7 @@ jobs:
             body="$(jq -r --arg run "${GITHUB_RUN_ID}" '
               "`main` fails `npm run audit`, and the lockfile refresh cannot raise an `overrides` floor for the advisories below. Each needs a maintainer: a declared-range bump, a reviewed override, or an accepted-risk entry in `config/audit-policy.mjs`.\n\n"
               + "| Package | Advisories | Reason |\n| --- | --- | --- |\n"
-              + ([.rejections[] | "| `\(.package)` | \(.ghsas | join(", ")) | \(.reason) |"] | join("\n"))
+              + ([.rejections[] | "| `\(.package)` | \(.ghsas | join(", ")) | \(.reason)" + (if .detail then " — " + .detail else "" end) + " |"] | join("\n"))
               + "\n\nReasons are defined in `docs/decisions/ADR-0003-automated-override-floors.md`. Updated by lockfile-refresh run \($run); this issue closes itself once `main` audits clean."' "${plan}")"
           fi
           if [ -n "${number}" ]; then
@@ -426,9 +426,10 @@ jobs:
       # then regenerates the floored packages alone with
       #   npm update <pkgs> --package-lock-only --ignore-scripts
       #     --min-release-age=3 --min-release-age-exclude=@sergienko4/israeli-bank-scrapers
-      # (plus an exclude per fresh floor), re-audits, and drops any floor whose
-      # package still has an advisory, in at most two passes; a pass that adds
-      # a blocking advisory to any other package drops every floor. Every npm call goes
+      # (plus an exclude per fresh floor), re-audits, and drops every floor
+      # that failed the pass, retrying the rest until a pass has no failure;
+      # a pass that adds a blocking advisory to any other package drops every
+      # floor. Every npm call goes
       # through the CLI's allow-list, so no install, `ci`, `exec` or `npx` can
       # run. `requires_review` is true when a floor is fresh, leaves its
       # locked line or keeps a `>=` override, or an advisory has no floor at
@@ -456,7 +457,7 @@ jobs:
           } >> "${GITHUB_OUTPUT}"
           {
             jq -r '.floors[] | "- \(.package): \(.floor) (\(.kind)) for \(.ghsas | join(", "))"' "${plan}"
-            jq -r '.rejections[] | "- \(.package): rejected (\(.reason)) for \(.ghsas | join(", "))"' "${plan}"
+            jq -r '.rejections[] | "- \(.package): rejected (\(.reason))" + (if .detail then " — " + .detail else "" end) + " for " + (.ghsas | join(", "))' "${plan}"
           } >> "${GITHUB_STEP_SUMMARY}"
 
       # An approval in `package.json`'s `allowScripts` outlives the install

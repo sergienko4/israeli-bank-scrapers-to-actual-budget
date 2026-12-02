@@ -703,7 +703,7 @@ function rejectionSection(rejections) {
   return [
     `## Unresolved advisories (${rejections.length})`,
     '',
-    ...rejections.map((r) => `- \`${r.package}\`: ${r.reason} (${r.ghsas.join(', ')})`),
+    ...rejections.map((r) => `- \`${r.package}\`: ${r.reason}${r.detail ? ` — ${r.detail}` : ''} (${r.ghsas.join(', ')})`),
     '',
     'No override floor could clear these, so the audit gate still fails. Auto-merge',
     'is withheld and the PR is labelled `needs-manual-review`. The',
