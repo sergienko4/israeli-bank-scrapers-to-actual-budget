@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.45.8](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/compare/v1.45.7...v1.45.8) (2026-12-02)
+
+
+### Fixed
+
+* **deps:** refresh 15 runtime and 28 dev lockfile pins ([#949](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/949)) ([2f777d6](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/2f777d6362a5c8df2dcdb149e24f86a84b0b8678))
+
 ## [1.45.7](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/compare/v1.45.6...v1.45.7) (2026-11-29)
 
 
