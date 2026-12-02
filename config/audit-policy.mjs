@@ -72,19 +72,27 @@ export const ACCEPTED_ADVISORIES = [
     expires: '2027-01-29',
     autoExtend: { fixedIn: '11.0.1' },
     reason:
-      'Dev-only: the remaining minimatch 10.2.6 copies sit under eslint, '
-      + '@eslint/config-array, typescript-estree, eslint-plugin-import-x, '
-      + 'eslint-plugin-sonarjs and typedoc, and none of them reaches the '
-      + 'published image. The production tree is fixed through the glob '
-      + 'override, because glob 14 depends on minimatch 11. The advisory is '
-      + 'patched only in minimatch 11.0.1, and minimatch 11 removes makeRe, '
-      + 'which eslint-plugin-import-x 4.17.1 imports in no-internal-modules, '
-      + 'and makes matchOne private, which typedoc 0.28.20 calls in node-utils, so '
-      + 'a global override would break npm run lint and npm run docs. The '
-      + 'attack needs a hostile glob pattern, and every pattern these tools '
-      + 'match is written in this repository. Past 2027-01-29 the entry '
-      + 'auto-extends while a locked dev tool still pins minimatch below '
-      + '11.0.1, and lapses, failing the gate, once none does.',
+      'Dev-only: the production tree resolves minimatch 11.0.9 through the existing '
+      + 'glob ^14.0.2 override, above this advisory range. The only affected copy is '
+      + 'typedoc 0.28.20, which declares ^10.2.5 and loads 10.2.6: minimatch 11 makes '
+      + 'matchOne private and typedoc calls it, so a global minimatch floor would '
+      + 'break npm run docs. eslint-plugin-import-x 4.18.1 accepts minimatch 11. '
+      + 'Past 2027-01-29 the entry auto-extends while typedoc still pins minimatch '
+      + 'below 11.0.1, and lapses, failing the gate, once it does not.',
+  },
+  {
+    ghsa: 'GHSA-c859-jr93-m5j4',
+    package: 'minimatch',
+    expires: '2027-01-29',
+    autoExtend: { fixedIn: '11.0.8' },
+    reason:
+      'Dev-only: the production tree resolves minimatch 11.0.9 through the existing '
+      + 'glob ^14.0.2 override, above this advisory range. The only affected copy is '
+      + 'typedoc 0.28.20, which declares ^10.2.5 and loads 10.2.6: minimatch 11 makes '
+      + 'matchOne private and typedoc calls it, so a global minimatch floor would '
+      + 'break npm run docs. Past 2027-01-29 the entry auto-extends while typedoc '
+      + 'still pins minimatch below 11.0.8, and lapses, failing the gate, once it '
+      + 'does not.',
   },
 ];
 

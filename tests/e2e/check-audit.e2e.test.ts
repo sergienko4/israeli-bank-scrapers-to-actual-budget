@@ -155,7 +155,7 @@ describe('check-audit warnings', () => {
   });
 });
 
-describe.each(autoExtendingEntries())("check-audit past the $package acceptance's expiry", entry => {
+describe.each(autoExtendingEntries())("check-audit past the $ghsa acceptance's expiry", entry => {
   // The clock is frozen inside the gate's process, a day and a half past the
   // shipped entry's expiry, so these cases run the date the gate will
   // actually face rather than today's. The suite is built from a table, so

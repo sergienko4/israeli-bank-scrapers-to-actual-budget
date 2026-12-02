@@ -348,7 +348,7 @@ describe('plan-override-floors --check', () => {
   });
 });
 
-describe.each(autoExtendingEntries())("plan-override-floors --check past the $package acceptance's expiry", entry => {
+describe.each(autoExtendingEntries())("plan-override-floors --check past the $ghsa acceptance's expiry", entry => {
   // The planner only plans floors for what the gate would block. Past the
   // shipped entry's expiry, a locked package that still blocks the fix keeps
   // the advisory accepted, so the planner must leave it alone. The suite is

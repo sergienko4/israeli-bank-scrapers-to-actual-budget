@@ -925,7 +925,10 @@ describe('classifyCommittedAudit, the entries that actually ship', () => {
    * Pinned beside the opt-in list below and updated with it. A range wider
    * than npm's would count blockers the gate never sees.
    */
-  const REPORTED_RANGES: Readonly<Record<string, string>> = { minimatch: '>=7.0.0 <11.0.1' };
+  const REPORTED_RANGES: Readonly<Record<string, string>> = {
+    'GHSA-g3hv-75wg-m249': '>=7.0.0 <11.0.1',
+    'GHSA-c859-jr93-m5j4': '>=7.4.0 <=11.0.7',
+  };
 
   it('gives every shipped entry a well-formed identity and rationale', () => {
     for (const entry of ACCEPTED_ADVISORIES) {
@@ -961,7 +964,7 @@ describe('classifyCommittedAudit, the entries that actually ship', () => {
         package: entry.package,
         severity: 'high',
         title: `Shipped acceptance for ${entry.package}`,
-        range: REPORTED_RANGES[entry.package],
+        range: REPORTED_RANGES[entry.ghsa],
       };
 
       // The tree comes from the fixture above, never from the entry under
@@ -986,28 +989,35 @@ describe('classifyCommittedAudit, the entries that actually ship', () => {
     }
   });
 
-  it('honours the minimatch acceptance only while minimatch stays out of the production tree', () => {
-    // The entry is a development-tree deferral because the glob override fixes
+  it('honours each minimatch acceptance only while minimatch stays out of the production tree', () => {
+    // The entries are development-tree deferrals because the glob override fixes
     // the production copy. If minimatch ever returns to the published image,
-    // the gate has to stop honouring the entry instead of shipping the advisory.
-    // The advisory carries npm's range, as in the case above, so the entry
+    // the gate has to stop honouring an entry instead of shipping the advisory.
+    // Each advisory carries npm's range, as in the case above, so the entry
     // still finds its blockers once it is past its expiry.
-    const live = {
-      ghsa: 'GHSA-g3hv-75wg-m249',
-      package: 'minimatch',
-      severity: 'moderate',
-      title: 'Shipped acceptance for minimatch',
-      range: REPORTED_RANGES.minimatch,
-    };
+    const minimatchEntries = autoExtendingEntries().filter(entry => entry.package === 'minimatch');
+    expect(minimatchEntries.length).toBeGreaterThan(0);
 
-    const development = classifyCommittedAudit({ advisories: [live], productionPackages: notInProductionTree }, shippedLock);
-    expect(development.violations).toEqual([]);
-    expect(development.accepted).toHaveLength(1);
+    for (const entry of minimatchEntries) {
+      const range = REPORTED_RANGES[entry.ghsa];
+      if (range === undefined) throw new Error(`pin npm's reported range for ${entry.ghsa}`);
+      const live = {
+        ghsa: entry.ghsa,
+        package: entry.package,
+        severity: 'moderate',
+        title: `Shipped acceptance for ${entry.package}`,
+        range,
+      };
 
-    const production = classifyCommittedAudit({ advisories: [live], productionPackages: new Set(['minimatch']) }, shippedLock);
-    expect(production.accepted).toEqual([]);
-    expect(production.violations).toHaveLength(1);
-    expect(production.violations[0]?.why).toContain('reaches the production tree');
+      const development = classifyCommittedAudit({ advisories: [live], productionPackages: notInProductionTree }, shippedLock);
+      expect(development.violations, entry.ghsa).toEqual([]);
+      expect(development.accepted, entry.ghsa).toHaveLength(1);
+
+      const production = classifyCommittedAudit({ advisories: [live], productionPackages: new Set(['minimatch']) }, shippedLock);
+      expect(production.accepted, entry.ghsa).toEqual([]);
+      expect(production.violations, entry.ghsa).toHaveLength(1);
+      expect(production.violations[0]?.why, entry.ghsa).toContain('reaches the production tree');
+    }
   });
 
   it('lets only the reviewed acceptances auto-extend', () => {
@@ -1018,7 +1028,7 @@ describe('classifyCommittedAudit, the entries that actually ship', () => {
       .filter(entry => Object.hasOwn(entry, 'autoExtend'))
       .map(entry => [entry.package, entry.autoExtend?.fixedIn]);
 
-    expect(optedIn).toEqual([['minimatch', '11.0.1']]);
+    expect(optedIn).toEqual([['minimatch', '11.0.1'], ['minimatch', '11.0.8']]);
 
     // The clock suites loop over this helper, and a helper that saw none
     // would pass them all vacuously.
@@ -1077,8 +1087,8 @@ describe('classifyCommittedAudit, the entries that actually ship', () => {
     // blocks the fix any more, so the entry must be removed before the gate
     // starts failing builds.
     for (const entry of autoExtendingEntries()) {
-      const range = REPORTED_RANGES[entry.package];
-      expect(range, `pin npm's reported range for ${entry.package} in REPORTED_RANGES`).toBeDefined();
+      const range = REPORTED_RANGES[entry.ghsa];
+      if (range === undefined) throw new Error(`pin npm's reported range for ${entry.ghsa} in REPORTED_RANGES`);
       const audit = {
         advisories: [{
           ghsa: entry.ghsa,
