@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeEach, beforeAll } from 'vitest';
-import { tmpdir } from 'node:os';
 import {
   createLogger, getLogger, getLogBuffer, deriveLogFormat
 } from '../../src/Logger/Index.js';
