@@ -1,0 +1,49 @@
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import resolveWithin from '../../src/Storage/PathContainment.js';
+
+const roots: string[] = [];
+
+/**
+ * Creates a temporary base and an outside directory.
+ * @returns Base and outside paths.
+ */
+function makeRoots(): { base: string; outside: string } {
+  const root = mkdtempSync(join(tmpdir(), 'containment-'));
+  roots.push(root);
+  const base = join(root, 'base');
+  const outside = join(root, 'outside');
+  mkdirSync(base);
+  mkdirSync(outside);
+  return { base, outside };
+}
+
+afterEach(() => {
+  while (roots.length) rmSync(roots.pop() as string, { recursive: true, force: true });
+});
+
+describe('resolveWithin', () => {
+  it('accepts a relative child and a nonexistent child', () => {
+    const { base } = makeRoots();
+    expect(resolveWithin(base, join(base, 'child'))).toContain('child');
+    expect(resolveWithin(base, join(base, 'new/nested'))).toContain('nested');
+  });
+
+  it('rejects a parent traversal', () => {
+    const { base } = makeRoots();
+    expect(() => resolveWithin(base, join(base, '../outside'))).toThrow(/escapes/);
+  });
+
+  it('rejects an absolute escape', () => {
+    const { base, outside } = makeRoots();
+    expect(() => resolveWithin(base, outside)).toThrow(/escapes/);
+  });
+
+  it('rejects a symlink escape', () => {
+    const { base, outside } = makeRoots();
+    symlinkSync(outside, join(base, 'link'));
+    expect(() => resolveWithin(base, join(base, 'link/secret'))).toThrow(/escapes/);
+  });
+});
