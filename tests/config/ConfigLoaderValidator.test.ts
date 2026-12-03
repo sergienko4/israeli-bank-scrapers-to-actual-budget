@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import {
   validateActualConfig,
   validateServerUrl,
@@ -7,6 +7,7 @@ import {
   validateProxy,
   isValidUUID,
   validateBank,
+  validateDataDirContainment,
   CREDENTIAL_SPECS,
 } from '../../src/Config/ConfigLoaderValidator.js';
 import { isFail } from '../../src/Types/ProcedureHelpers.js';
@@ -466,4 +467,25 @@ describe('validateBank', () => {
       expect(isFail(result) && result.message).toContain(`${spec.displayName} requires: ${spec.label}`);
     },
   );
+});
+
+
+describe('validateDataDirContainment', () => {
+  const previous = process.env.ACTUAL_DATA_DIR;
+  afterEach(() => {
+    if (previous === undefined) delete process.env.ACTUAL_DATA_DIR;
+    else process.env.ACTUAL_DATA_DIR = previous;
+  });
+
+  it('rejects a path outside the base and accepts it when the env base matches', () => {
+    delete process.env.ACTUAL_DATA_DIR;
+    expect(isFail(validateDataDirContainment('/outside/data'))).toBe(true);
+    process.env.ACTUAL_DATA_DIR = '/outside/data';
+    expect(validateDataDirContainment('/outside/data').success).toBe(true);
+  });
+
+  it('accepts the default relative data directory', () => {
+    delete process.env.ACTUAL_DATA_DIR;
+    expect(validateDataDirContainment('./data').success).toBe(true);
+  });
 });

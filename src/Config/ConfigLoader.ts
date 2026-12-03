@@ -12,7 +12,7 @@ import type {
 import { fail, isFail, isSuccess, succeed } from '../Types/Index.js';
 import {
 validateActualConfig, validateBank,
-validateServerUrl} from './ConfigLoaderValidator.js';
+validateDataDirContainment, validateServerUrl} from './ConfigLoaderValidator.js';
 import { DEFAULT_CONFIG_PATH } from './ConfigPath.js';
 import registerConfigSecrets from './ConfigSecretValues.js';
 import deepMerge from './Loaders/ConfigMerger.js';
@@ -195,6 +195,8 @@ export class ConfigLoader implements IConfigLoader {
   private static validate(config: IImporterConfig): Procedure<IImporterConfig> {
     const actualResult = validateActualConfig(config);
     if (isFail(actualResult)) return fail(actualResult.message, { status: 'config-error' });
+    const dataDirResult = validateDataDirContainment(config.actual.init.dataDir);
+    if (isFail(dataDirResult)) return fail(dataDirResult.message, { status: 'config-error' });
     const urlResult = validateServerUrl(config.actual.init.serverURL);
     if (isFail(urlResult)) return fail(urlResult.message, { status: 'config-error' });
     if (Object.keys(config.banks).length === 0) {
