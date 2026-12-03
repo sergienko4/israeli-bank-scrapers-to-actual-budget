@@ -23,4 +23,12 @@ describe('SEC-01 webhook online check masking', () => {
     expect(result.status).toBe('fail');
     expect(result.message).not.toContain('SUFFIXSECRET');
   });
+
+  it('does not echo a scheme-less endpoint from a parse error', async () => {
+    const malformed = 'hooks.slack.com/services/SUFFIXSECRET';
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error(`failed ${malformed}`)));
+    const result = await checkWebhookUrl(malformed);
+    expect(result.status).toBe('fail');
+    expect(result.message).not.toContain('SUFFIXSECRET');
+  });
 });
