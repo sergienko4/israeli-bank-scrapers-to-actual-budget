@@ -228,8 +228,10 @@ describe('ImporterBootstrap', () => {
       await expect(bootImporter()).rejects.toThrow('__exit:0');
 
       const banners = mockLogger.info.mock.calls.map((c) => c[0] as string);
+      const warnings = mockLogger.warn.mock.calls.map((c) => c[0] as string);
       expect(banners.some((b) => b.includes('DRY RUN'))).toBe(true);
-      expect(banners.some((b) => b.includes('proxy'))).toBe(true);
+      expect(warnings.some((b) => b.includes('not applied'))).toBe(true);
+      expect(banners.some((b) => b.includes('Using configured proxy'))).toBe(false);
     });
   });
 });

@@ -211,10 +211,13 @@ describe('validateProxy', () => {
     expect(isFail(result) && result.message).toContain('proxy.server is required');
   });
 
-  it('throws for unsupported protocol', () => {
-    const result = validateProxy({ server: 'ftp://proxy:8080' });
+  it('throws for unsupported protocol without echoing userinfo', () => {
+    const server = 'ftp://user:secret@proxy:8080';
+    const result = validateProxy({ server });
     expect(result.success).toBe(false);
     expect(isFail(result) && result.message).toContain('Invalid proxy.server format');
+    expect(isFail(result) && result.message).not.toContain(server);
+    expect(isFail(result) && result.message).not.toContain('secret');
   });
 
   it('does not throw for socks5 proxy', () => {

@@ -47,7 +47,7 @@ function emitStartupBanner(wiring: IImporterWiring): IProcedureSuccess<{ status:
   if (wiring.isDryRun) {
     logger.info('🔍 DRY RUN MODE — no changes will be made to Actual Budget\n');
   }
-  if (wiring.hasProxy) logger.info('🌐 Using configured proxy');
+  if (wiring.hasProxy) logger.warn('🌐 Proxy configured but not applied by this build');
   return succeed({ status: 'banner-emitted' });
 }
 
