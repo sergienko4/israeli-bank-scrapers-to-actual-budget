@@ -129,6 +129,19 @@ describe('check-pii.sh', () => {
     expect(result.output).toContain('Auth/MultilineThrow.ts:1:');
   });
 
+  it('blocks PII after a comment inside a multiline call', () => {
+    writeSource('Conf/MultilineComment.ts', [
+      'fail(',
+      "  'webhook.url',",
+      '  // explain the failure',
+      `  \`bad ${slot('wh.url')}\``,
+      ');',
+    ].join('\n'));
+    const result = scan([fixtureRoot]);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('Conf/MultilineComment.ts:1:');
+  });
+
   it('ignores PII in a multiline non-sink expression', () => {
     writeSource('Auth/MultilineHeader.ts', [
       'const header = [',

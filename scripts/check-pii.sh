@@ -34,7 +34,7 @@ function flush() {
 }
 FNR == 1 { flush(); file = FILENAME }
 {
-  if ($0 ~ /^[[:space:]]*(\/\/|\/\*|\*|\*\/)/) { flush(); next }
+  if ($0 ~ /^[[:space:]]*(\/\/|\/\*|\*|\*\/)/) next
   if (stmt == "") { start = FNR; first = $0 }
   stmt = stmt "\n" $0
   if ($0 ~ /;/ || $0 ~ /^[[:space:]]*[})][[:space:]]*$/) flush()
