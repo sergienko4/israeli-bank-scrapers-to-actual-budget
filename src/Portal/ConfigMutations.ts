@@ -90,6 +90,13 @@ export function bindMaskedDestinations(
   const prevSync = prev.actual.budget.syncId.trim();
   const nextSync = config.actual.budget.syncId.trim();
   const errors = clearDestinationMasks(config, prevUrl !== nextUrl, prevSync !== nextSync);
+  const nextTg = config.notifications?.telegram;
+  const prevTg = prev.notifications?.telegram;
+  if (nextTg?.botToken === MASK && (prevTg?.chatId) !== (nextTg.chatId)) {
+    nextTg.botToken = '';
+    const error = fail('telegram.botToken', 'Telegram chat changed — re-enter the bot token');
+    errors.push(error);
+  }
   return { config, errors };
 }
 /**
