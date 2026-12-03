@@ -175,14 +175,14 @@ function validateFieldFormats(
 ): Procedure<{ valid: true }> {
   if (config.email &&
       (typeof config.email !== 'string' || !EMAIL_RE.test(config.email))) {
-    return fail(`Invalid email format for ${bankName}: "${config.email}"`);
+    return fail(`Invalid email format for ${bankName}.`);
   }
   if (isInvalidPhoneNumber(config.phoneNumber)) {
     return fail(`Invalid phone number format for ${bankName}. Expected an Israeli mobile number.`);
   }
   if (config.card6Digits &&
       (typeof config.card6Digits !== 'string' || !/^\d{6}$/.test(config.card6Digits))) {
-    return fail(`Invalid card6Digits format for ${bankName}: "${config.card6Digits}".`);
+    return fail(`Invalid card6Digits format for ${bankName}: expected exactly 6 digits.`);
   }
   return succeed({ valid: true as const });
 }
