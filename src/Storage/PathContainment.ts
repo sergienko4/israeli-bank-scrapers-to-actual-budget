@@ -100,8 +100,13 @@ export default function resolveWithin(base: string, candidate: string): string {
   const cwd = process.cwd();
   const relativeCandidate = resolve(cwd, candidate);
   const candidateAbs = isAbsolute(candidate) ? candidate : relativeCandidate;
+  const segments = candidate.split(/[\\/]/);
+  if (segments.includes('..')) {
+    throw new PathContainmentError('path escapes the configured base directory');
+  }
   const resolved = resolveCandidate(candidateAbs);
-  const isContained = resolved === baseReal || resolved.startsWith(`${baseReal}${sep}`);
+  const basePrefix = baseReal.endsWith(sep) ? baseReal : `${baseReal}${sep}`;
+  const isContained = resolved === baseReal || resolved.startsWith(basePrefix);
   if (!isContained) {
     throw new PathContainmentError('path escapes the configured base directory');
   }

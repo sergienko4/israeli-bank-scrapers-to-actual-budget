@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import resolveWithin from '../../src/Storage/PathContainment.js';
 
@@ -34,6 +34,15 @@ describe('resolveWithin', () => {
   it('rejects a parent traversal', () => {
     const { base } = makeRoots();
     expect(() => resolveWithin(base, join(base, '../outside'))).toThrow(/escapes/);
+  });
+
+  it('rejects a parent segment even when it normalizes inside the base', () => {
+    const { base } = makeRoots();
+    expect(() => resolveWithin(base, [join(base, 'sub'), '..', 'child'].join(sep))).toThrow(/escapes/);
+  });
+
+  it('accepts the filesystem root as the base', () => {
+    expect(() => resolveWithin('/', '/tmp')).not.toThrow();
   });
 
   it('rejects an absolute escape', () => {
