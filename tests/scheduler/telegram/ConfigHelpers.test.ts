@@ -59,6 +59,15 @@ describe('ConfigHelpers edge cases', () => {
     expect(out).toContain('missing config.json');
   });
 
+  it('does not echo a webhook URL from a config load failure', async () => {
+    const url = 'https://hooks.slack.com/services/SECRETVALUE';
+    mockLoadFullConfig.mockReturnValue(fail(`cannot read ${url}`));
+    const out = await runConfigValidation();
+    expect(out.startsWith('[FAIL]')).toBe(true);
+    expect(out).not.toContain(url);
+    expect(out).not.toContain('SECRETVALUE');
+  });
+
   it('runConfigValidation delegates to ConfigValidator.formatReport on success', async () => {
     mockLoadFullConfig.mockReturnValue(succeed({ banks: {} }));
     mockValidateAll.mockResolvedValue([{ ok: true }]);
