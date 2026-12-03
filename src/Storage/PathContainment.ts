@@ -45,3 +45,14 @@ export default function resolveWithin(base: string, candidate: string): string {
   }
   return resolved;
 }
+
+
+/**
+ * Resolves a configured log directory under the owner-controlled log base.
+ * @param logDir - Configured log directory.
+ * @returns The real resolved log path.
+ */
+export function resolveLogDir(logDir: string): string {
+  const base = process.env.LOG_DIR ?? './logs';
+  return resolveWithin(base, logDir);
+}
