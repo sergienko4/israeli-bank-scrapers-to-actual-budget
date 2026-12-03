@@ -152,14 +152,17 @@ export function validateProxy(proxy: IProxyConfig): Procedure<{ valid: true }> {
 /**
  * Validates that `actual.init.dataDir` stays under the owner-controlled base.
  * @param dataDir - Configured data directory.
- * @returns Procedure success when contained, else a path-free failure.
+ * @returns Procedure success with the canonical path when contained, else a
+ * path-free failure.
  */
-export function validateDataDirContainment(dataDir?: string): Procedure<{ valid: true }> {
+export function validateDataDirContainment(
+  dataDir?: string,
+): Procedure<{ valid: true; resolved: string }> {
   const base = process.env.ACTUAL_DATA_DIR ?? './data';
   const candidate = typeof dataDir === 'string' && dataDir.trim() ? dataDir : './data';
   try {
-    resolveWithin(base, candidate);
-    return succeed({ valid: true as const });
+    const resolved = resolveWithin(base, candidate);
+    return succeed({ valid: true as const, resolved });
   } catch {
     return fail('actual.init.dataDir is outside the allowed data directory');
   }

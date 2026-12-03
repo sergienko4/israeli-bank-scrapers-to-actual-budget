@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { isAbsolute } from 'node:path';
 import { ConfigLoader } from '../../src/Config/ConfigLoader.js';
 import * as fs from 'fs';
 import { faker } from '@faker-js/faker';
@@ -173,7 +174,8 @@ describe('ConfigLoader', () => {
       const result = new ConfigLoader('/test/config.json').load();
       expect(result.success).toBe(true);
       if (!isSuccess(result)) return;
-      expect(result.data.actual.init.dataDir).toBe('./data');
+      expect(isAbsolute(result.data.actual.init.dataDir)).toBe(true);
+      expect(result.data.actual.init.dataDir).toMatch(/[/\\]data$/);
     });
 
     it('falls back to env vars when config file not found', () => {

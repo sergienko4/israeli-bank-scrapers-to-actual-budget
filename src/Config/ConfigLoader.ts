@@ -220,9 +220,9 @@ export class ConfigLoader implements IConfigLoader {
   private static validateConfiguredDataDir(config: IImporterConfig): Procedure<{ valid: true }> {
     const rawDataDir = config.actual.init.dataDir;
     const dataDir = typeof rawDataDir === 'string' && rawDataDir.trim() ? rawDataDir : './data';
-    config.actual.init.dataDir = dataDir;
     const result = validateDataDirContainment(dataDir);
     if (isFail(result)) return fail(result.message, { status: 'config-error' });
+    config.actual.init.dataDir = result.data.resolved;
     return succeed({ valid: true as const });
   }
 

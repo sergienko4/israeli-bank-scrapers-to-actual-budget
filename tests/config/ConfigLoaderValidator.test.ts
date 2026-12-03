@@ -493,4 +493,11 @@ describe('validateDataDirContainment', () => {
     delete process.env.ACTUAL_DATA_DIR;
     expect(validateDataDirContainment(undefined).success).toBe(true);
   });
+
+  it('returns the canonical path for the default data directory', () => {
+    delete process.env.ACTUAL_DATA_DIR;
+    const result = validateDataDirContainment(undefined);
+    if (isFail(result)) throw new Error(result.message);
+    expect(result.data.resolved).toMatch(/[/\\]data$/);
+  });
 });
