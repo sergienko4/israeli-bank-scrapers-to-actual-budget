@@ -30,18 +30,19 @@ function nearestExisting(path: string): string {
 }
 
 /**
- * Realpaths a path with a fallback when the filesystem mock returns nothing.
- * @param path - Path to resolve.
- * @param fallback - Value to use when realpath is unavailable.
- * @returns The real path or the fallback.
+ * Canonicalizes an existing path, failing closed when the filesystem cannot.
+ * @param path - Existing path to resolve.
+ * @returns The canonical path.
+ * @throws PathContainmentError when canonicalization fails.
  */
-function safeRealpath(path: string, fallback: string): string {
+function canonicalRealpath(path: string): string {
   try {
     const real = realpathSync(path);
-    return typeof real === 'string' && real.length > 0 ? real : fallback;
+    if (typeof real === 'string' && real.length > 0) return real;
   } catch {
-    return fallback;
+    // Every realpath failure is treated as a containment failure.
   }
+  throw new PathContainmentError('path cannot be canonicalized');
 }
 
 /**
@@ -64,11 +65,11 @@ function isDanglingSymlink(candidate: string): boolean {
  * @throws PathContainmentError for a dangling symlink.
  */
 function resolveCandidate(candidate: string): string {
-  if (existsSync(candidate)) return safeRealpath(candidate, candidate);
+  if (existsSync(candidate)) return canonicalRealpath(candidate);
   if (isDanglingSymlink(candidate)) throw new PathContainmentError('path is a dangling symlink');
   const candidateParent = dirname(candidate);
   const parent = nearestExisting(candidateParent);
-  const parentReal = safeRealpath(parent, parent);
+  const parentReal = canonicalRealpath(parent);
   const suffix = relative(parent, candidate);
   return resolve(parentReal, suffix);
 }
@@ -79,10 +80,10 @@ function resolveCandidate(candidate: string): string {
  * @returns The real base path.
  */
 function realBase(baseAbs: string): string {
-  if (existsSync(baseAbs)) return safeRealpath(baseAbs, baseAbs);
+  if (existsSync(baseAbs)) return canonicalRealpath(baseAbs);
   const baseParent = dirname(baseAbs);
   const parent = nearestExisting(baseParent);
-  const parentReal = safeRealpath(parent, parent);
+  const parentReal = canonicalRealpath(parent);
   const suffix = relative(parent, baseAbs);
   return resolve(parentReal, suffix);
 }

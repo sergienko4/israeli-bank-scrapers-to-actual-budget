@@ -145,6 +145,7 @@ function makeBankWithTarget(creds: Record<string, unknown>) {
 describe('ConfigLoader', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(fs.realpathSync).mockImplementation((p) => String(p));
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
