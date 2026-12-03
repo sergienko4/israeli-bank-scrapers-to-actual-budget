@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, beforeAll } from 'vitest';
+import { tmpdir } from 'node:os';
 import {
   createLogger, getLogger, getLogBuffer, deriveLogFormat
 } from '../../src/Logger/Index.js';
@@ -6,6 +7,7 @@ import PinoAdapter from '../../src/Logger/PinoAdapter.js';
 import LogMediator from '../../src/Logger/LogMediator.js';
 
 describe('logger factory', () => {
+  beforeAll(() => { process.env.LOG_DIR = '/tmp'; });
   beforeEach(() => {
     createLogger();
   });
@@ -22,6 +24,10 @@ describe('logger factory', () => {
 
   it('creates LogMediator when logDir is set', () => {
     expect(createLogger({ logDir: '/tmp/test-logs-xyz' })).toBeInstanceOf(LogMediator);
+  });
+
+  it('falls back to stdout when logDir escapes the configured base', () => {
+    expect(createLogger({ logDir: '/var/log/escape' })).toBeInstanceOf(PinoAdapter);
   });
 
   it('getLogger returns singleton', () => {

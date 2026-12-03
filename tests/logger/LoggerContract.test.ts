@@ -30,6 +30,7 @@ vi.mock('pino', async (importOriginal) => {
 // The capture sink replaces every destination, so the log file is never written.
 vi.mock('../../src/Logger/LogRotatingStream.js', () => ({ default: class {} }));
 
+process.env.LOG_DIR = tmpdir();
 const LOG_DIR = mkdtempSync(join(tmpdir(), 'logger-contract-'));
 const FORMATS: readonly LogFormat[] = ['words', 'json', 'table', 'phone'];
 const originalLevel = process.env.LOG_LEVEL;
