@@ -65,4 +65,10 @@ describe('resolveWithin', () => {
     symlinkSync(join(outside, 'missing'), join(base, 'dangling'));
     expect(() => resolveWithin(base, join(base, 'dangling'))).toThrow(/dangling/);
   });
+
+  it('rejects a dangling symlink in the ancestor chain', () => {
+    const { base, outside } = makeRoots();
+    symlinkSync(join(outside, 'missing'), join(base, 'dangling'));
+    expect(() => resolveWithin(base, join(base, 'dangling/child'))).toThrow(/dangling/);
+  });
 });

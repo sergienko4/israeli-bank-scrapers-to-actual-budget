@@ -21,6 +21,7 @@ class PathContainmentError extends Error {
 function nearestExisting(path: string): string {
   let current = path;
   while (!existsSync(current)) {
+    if (isDanglingSymlink(current)) throw new PathContainmentError('path is a dangling symlink');
     const parent = dirname(current);
     if (parent === current) return current;
     current = parent;
