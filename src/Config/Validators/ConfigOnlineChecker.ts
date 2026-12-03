@@ -221,6 +221,7 @@ function webhookStatusResult(resp: Response): IValidationResult {
 
 /**
  * Checks whether the webhook URL responds to an HTTP HEAD request.
+ * Failures stay generic so a malformed endpoint is never echoed.
  * @param url - The webhook URL to probe.
  * @returns A IValidationResult indicating webhook reachability.
  */
@@ -228,9 +229,7 @@ export async function checkWebhookUrl(url: string): Promise<IValidationResult> {
   try {
     const resp = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(5000) });
     return webhookStatusResult(resp);
-  } catch (e: unknown) {
-    const rawMessage = errorMessage(e);
-    const safeMessage = redactUrls(rawMessage);
-    return fail('webhook.url', `Cannot reach webhook: ${safeMessage}`);
+  } catch {
+    return fail('webhook.url', 'Cannot reach webhook');
   }
 }
