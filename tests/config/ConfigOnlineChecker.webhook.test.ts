@@ -15,4 +15,12 @@ describe('SEC-01 webhook online check masking', () => {
     expect(result.message).not.toContain(URL);
     expect(result.message).not.toContain('SECRETVALUE');
   });
+
+  it('does not echo a suffix after a malformed URL containing whitespace', async () => {
+    const malformed = `${URL} SUFFIXSECRET`;
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error(`failed ${malformed}`)));
+    const result = await checkWebhookUrl(malformed);
+    expect(result.status).toBe('fail');
+    expect(result.message).not.toContain('SUFFIXSECRET');
+  });
 });
