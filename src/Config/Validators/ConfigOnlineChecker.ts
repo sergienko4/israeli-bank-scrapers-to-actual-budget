@@ -23,6 +23,15 @@ function fetchWithTimeout(url: string, init?: RequestInit): Promise<Response> {
 }
 
 /**
+ * Masks URLs in error text so configured endpoints are never echoed.
+ * @param text - Error text that may contain a URL.
+ * @returns The text with URLs replaced by a redaction marker.
+ */
+function redactUrls(text: string): string {
+  return text.replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, '[REDACTED:url]');
+}
+
+/**
  * Authenticates with the Actual Budget server and returns a session token.
  * @param serverURL - The Actual server base URL.
  * @param password - The Actual server password.
@@ -187,6 +196,18 @@ export async function checkTelegramToken(
 }
 
 /**
+ * Builds the webhook status result without echoing the URL.
+ * @param resp - The HEAD response.
+ * @returns A pass or warning result.
+ */
+function webhookStatusResult(resp: Response): IValidationResult {
+  const status = String(resp.status);
+  return resp.ok
+    ? pass('webhook.url', `Webhook reachable (${status})`)
+    : warn('webhook.url', `Webhook returned ${status} — may not accept HEAD`);
+}
+
+/**
  * Checks whether the webhook URL responds to an HTTP HEAD request.
  * @param url - The webhook URL to probe.
  * @returns A IValidationResult indicating webhook reachability.
@@ -194,10 +215,10 @@ export async function checkTelegramToken(
 export async function checkWebhookUrl(url: string): Promise<IValidationResult> {
   try {
     const resp = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(5000) });
-    return resp.ok
-      ? pass('webhook.url', `Webhook reachable (${String(resp.status)})`)
-      : warn('webhook.url', `Webhook returned ${String(resp.status)} — may not accept HEAD`);
+    return webhookStatusResult(resp);
   } catch (e: unknown) {
-    return fail('webhook.url', `Cannot reach webhook: ${errorMessage(e)}`);
+    const rawMessage = errorMessage(e);
+    const safeMessage = redactUrls(rawMessage);
+    return fail('webhook.url', `Cannot reach webhook: ${safeMessage}`);
   }
 }

@@ -85,7 +85,7 @@ function validateWebhookUrl(url?: string): Procedure<{ valid: true }> {
   if (!url) return fail('Webhook url is required when webhook notifications are configured');
   const hasScheme = url.startsWith('http://') || url.startsWith('https://');
   if (!hasScheme) {
-    return fail(`Invalid webhook url format. Must start with http:// or https://, got: ${url}`);
+    return fail('Invalid webhook url format. Must start with http:// or https://');
   }
   return succeed({ valid: true as const });
 }
