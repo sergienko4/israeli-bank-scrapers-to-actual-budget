@@ -84,6 +84,16 @@ describe('check-pii.sh', () => {
     expect(scan([fixtureRoot]).status).toBe(0);
   });
 
+  it.each(['config.card6Digits', 'email', 'wh.url', 'tg.botToken', 'proxy.server'])(
+    'blocks %s interpolated into a pass/warn message',
+    (expr) => {
+      writeSource('Conf/Leak.ts', `pass(\`value ${slot(expr)}\`);`);
+      const result = scan([fixtureRoot]);
+      expect(result.status).toBe(1);
+      expect(result.output).toContain('Conf/Leak.ts:1:');
+    },
+  );
+
   it('blocks a proxy value interpolated into a log line', () => {
     writeSource('Net/Proxy.ts', `logger.warn(\`using ${slot('proxyUrl')}\`);`);
     const result = scan([fixtureRoot]);
