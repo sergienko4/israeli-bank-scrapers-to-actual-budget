@@ -6,6 +6,7 @@ import { ConfigLoader } from '../Config/ConfigLoader.js';
 import { resolveConfigPath } from '../Config/ConfigPath.js';
 import { ConfigurationError } from '../Errors/ErrorTypes.js';
 import { getLogger } from '../Logger/Index.js';
+import { resolveDataDir } from '../Storage/PathContainment.js';
 import type { IImporterConfig } from '../Types/Index.js';
 import type { IReceiptActualApi } from './ReceiptImportHandler.js';
 
@@ -36,6 +37,11 @@ function loadConfig(): IImporterConfig {
   const loader = new ConfigLoader(resolveConfigPath());
   const result = loader.loadRaw();
   if (!result.success) throw new ConfigurationError(result.message);
+  try {
+    result.data.actual.init.dataDir = resolveDataDir(result.data.actual.init.dataDir);
+  } catch {
+    throw new ConfigurationError('actual.init.dataDir is outside the allowed data directory');
+  }
   return result.data;
 }
 

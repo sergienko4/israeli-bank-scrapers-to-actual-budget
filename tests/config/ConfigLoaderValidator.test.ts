@@ -488,4 +488,9 @@ describe('validateDataDirContainment', () => {
     delete process.env.ACTUAL_DATA_DIR;
     expect(validateDataDirContainment('./data').success).toBe(true);
   });
+
+  it('defaults a missing dataDir to ./data', () => {
+    delete process.env.ACTUAL_DATA_DIR;
+    expect(validateDataDirContainment(undefined).success).toBe(true);
+  });
 });
