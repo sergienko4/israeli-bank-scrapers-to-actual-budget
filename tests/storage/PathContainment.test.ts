@@ -80,4 +80,16 @@ describe('resolveWithin', () => {
     symlinkSync(join(outside, 'missing'), join(base, 'dangling'));
     expect(() => resolveWithin(base, join(base, 'dangling/child'))).toThrow(/dangling/);
   });
+
+  it('rejects a dangling symlink with a trailing separator', () => {
+    const { base, outside } = makeRoots();
+    symlinkSync(join(outside, 'missing'), join(base, 'dangling'));
+    expect(() => resolveWithin(base, `${join(base, 'dangling')}${sep}`)).toThrow(/dangling/);
+  });
+
+  it('rejects a dangling symlink with duplicate separators', () => {
+    const { base, outside } = makeRoots();
+    symlinkSync(join(outside, 'missing'), join(base, 'dangling'));
+    expect(() => resolveWithin(base, `${join(base, 'dangling')}${sep}${sep}child`)).toThrow(/dangling/);
+  });
 });

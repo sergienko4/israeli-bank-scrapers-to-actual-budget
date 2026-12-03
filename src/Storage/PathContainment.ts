@@ -6,7 +6,7 @@
  */
 
 import { existsSync, lstatSync, realpathSync } from 'node:fs';
-import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { dirname, relative, resolve, sep } from 'node:path';
 
 /** Error raised when a configured path escapes its base. */
 class PathContainmentError extends Error {
@@ -98,8 +98,7 @@ export default function resolveWithin(base: string, candidate: string): string {
   const baseAbs = resolve(base);
   const baseReal = realBase(baseAbs);
   const cwd = process.cwd();
-  const relativeCandidate = resolve(cwd, candidate);
-  const candidateAbs = isAbsolute(candidate) ? candidate : relativeCandidate;
+  const candidateAbs = resolve(cwd, candidate);
   const segments = candidate.split(/[\\/]/);
   if (segments.includes('..')) {
     throw new PathContainmentError('path escapes the configured base directory');
