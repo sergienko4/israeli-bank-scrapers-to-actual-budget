@@ -58,9 +58,8 @@ function checkWebhookOffline(
 ): IValidationResult {
   if (!wh.url) return fail('webhook.url', 'Webhook URL is missing');
   return wh.url.startsWith('http')
-    ? pass('webhook.url', `Webhook URL format valid: ${wh.url}`)
-    : fail('webhook.url',
-      `Invalid webhook URL "${wh.url}" — must start with http://`);
+    ? pass('webhook.url', 'Webhook URL format valid')
+    : fail('webhook.url', 'Invalid webhook URL — must start with http://');
 }
 
 /**

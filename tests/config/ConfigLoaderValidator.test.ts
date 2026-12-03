@@ -116,13 +116,16 @@ describe('validateNotifications', () => {
     expect(isFail(result) && result.message).toContain('chatId is required');
   });
 
-  it('throws for invalid webhook URL', () => {
+  it('throws for invalid webhook URL without echoing it', () => {
+    const url = 'ftp://hooks.slack.com/services/SECRETVALUE';
     const result = validateNotifications({
       enabled: true,
-      webhook: { url: 'ftp://bad', format: 'slack' },
+      webhook: { url, format: 'slack' },
     });
     expect(result.success).toBe(false);
     expect(isFail(result) && result.message).toContain('Invalid webhook url format');
+    expect(isFail(result) && result.message).not.toContain(url);
+    expect(isFail(result) && result.message).not.toContain('SECRETVALUE');
   });
 
   it('does not throw for valid telegram config', () => {
