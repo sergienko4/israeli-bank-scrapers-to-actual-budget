@@ -46,4 +46,16 @@ describe('resolveWithin', () => {
     symlinkSync(outside, join(base, 'link'));
     expect(() => resolveWithin(base, join(base, 'link/secret'))).toThrow(/escapes/);
   });
+
+  it('rejects a symlinked candidate directory itself', () => {
+    const { base, outside } = makeRoots();
+    symlinkSync(outside, join(base, 'link'));
+    expect(() => resolveWithin(base, join(base, 'link'))).toThrow(/escapes/);
+  });
+
+  it('rejects a dangling symlink candidate', () => {
+    const { base, outside } = makeRoots();
+    symlinkSync(join(outside, 'missing'), join(base, 'dangling'));
+    expect(() => resolveWithin(base, join(base, 'dangling'))).toThrow(/dangling/);
+  });
 });

@@ -5,19 +5,26 @@
  * relative paths and env-controlled absolute bases working.
  */
 
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 
-import ConfigurationError from '../Errors/ConfigurationError.js';
+/** Error raised when a configured path escapes its base. */
+class PathContainmentError extends Error {
+  public override readonly name = 'PathContainmentError';
+}
 
 /**
  * Returns the nearest existing ancestor of a path.
  * @param path - Path that may not exist yet.
- * @returns The nearest existing ancestor.
+ * @returns The nearest existing ancestor, stopping at the filesystem root.
  */
 function nearestExisting(path: string): string {
   let current = path;
-  while (!existsSync(current)) current = dirname(current);
+  while (!existsSync(current)) {
+    const parent = dirname(current);
+    if (parent === current) return current;
+    current = parent;
+  }
   return current;
 }
 
@@ -37,11 +44,40 @@ function safeRealpath(path: string, fallback: string): string {
 }
 
 /**
+ * Reports whether a path is a dangling symlink.
+ * @param candidate - Path that does not exist.
+ * @returns True when the path is a symlink whose target is missing.
+ */
+function isDanglingSymlink(candidate: string): boolean {
+  try {
+    return lstatSync(candidate).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Resolves a candidate path, following an existing candidate itself.
+ * @param candidate - Absolute candidate path.
+ * @returns The resolved path.
+ * @throws PathContainmentError for a dangling symlink.
+ */
+function resolveCandidate(candidate: string): string {
+  if (existsSync(candidate)) return safeRealpath(candidate, candidate);
+  if (isDanglingSymlink(candidate)) throw new PathContainmentError('path is a dangling symlink');
+  const candidateParent = dirname(candidate);
+  const parent = nearestExisting(candidateParent);
+  const parentReal = safeRealpath(parent, parent);
+  const suffix = relative(parent, candidate);
+  return resolve(parentReal, suffix);
+}
+
+/**
  * Resolves a candidate under a base directory, rejecting escapes.
  * @param base - Owner-controlled base directory.
  * @param candidate - Relative or absolute candidate path.
  * @returns The real resolved path inside the base.
- * @throws ConfigurationError when the candidate escapes the base.
+ * @throws PathContainmentError when the candidate escapes the base.
  */
 export default function resolveWithin(base: string, candidate: string): string {
   const baseAbs = resolve(base);
@@ -49,18 +85,13 @@ export default function resolveWithin(base: string, candidate: string): string {
   const cwd = process.cwd();
   const relativeCandidate = resolve(cwd, candidate);
   const candidateAbs = isAbsolute(candidate) ? candidate : relativeCandidate;
-  const candidateParent = dirname(candidateAbs);
-  const parent = nearestExisting(candidateParent);
-  const parentReal = safeRealpath(parent, parent);
-  const suffix = relative(parent, candidateAbs);
-  const resolved = resolve(parentReal, suffix);
+  const resolved = resolveCandidate(candidateAbs);
   const isContained = resolved === baseReal || resolved.startsWith(`${baseReal}${sep}`);
   if (!isContained) {
-    throw new ConfigurationError('path escapes the configured base directory');
+    throw new PathContainmentError('path escapes the configured base directory');
   }
   return resolved;
 }
-
 
 /**
  * Resolves a configured log directory under the owner-controlled log base.
