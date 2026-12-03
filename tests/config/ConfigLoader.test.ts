@@ -166,6 +166,16 @@ describe('ConfigLoader', () => {
       expect(result.data.banks.discount).toBeDefined();
     });
 
+    it('defaults a missing dataDir to ./data instead of failing', () => {
+      const config = makeValidConfig();
+      delete (config.actual.init as { dataDir?: string }).dataDir;
+      mockFileConfig(config);
+      const result = new ConfigLoader('/test/config.json').load();
+      expect(result.success).toBe(true);
+      if (!isSuccess(result)) return;
+      expect(result.data.actual.init.dataDir).toBe('./data');
+    });
+
     it('falls back to env vars when config file not found', () => {
       vi.mocked(fs.existsSync).mockReturnValue(false);
       setDiscountEnvVars();

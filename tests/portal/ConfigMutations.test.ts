@@ -119,6 +119,17 @@ describe('ConfigMutations', () => {
       expect(errors.some(e => e.check === 'telegram.botToken')).toBe(true);
     });
 
+    it('treats a missing stored destination as changed without throwing', () => {
+      const prevBroken = fakeImporterConfig();
+      (prevBroken.actual.init as { serverURL?: string }).serverURL = undefined;
+      const next = structuredClone(prevBroken);
+      next.actual.init.serverURL = 'https://new.example:5006';
+      next.actual.init.password = MASK;
+      expect(() => bindMaskedDestinations(next, prevBroken)).not.toThrow();
+      const { errors } = bindMaskedDestinations(next, prevBroken);
+      expect(errors.some(e => e.check === 'actual.init.password')).toBe(true);
+    });
+
     it('restores a masked Telegram bot token when chatId is unchanged', () => {
       const prevTg = fakeImporterConfig({
         notifications: { enabled: true, telegram: fakeTelegramConfig({ botToken: 'old-token', chatId: '-1001' }) },

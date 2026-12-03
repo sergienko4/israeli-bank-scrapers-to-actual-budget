@@ -53,6 +53,13 @@ describe('resolveWithin', () => {
     expect(() => resolveWithin(base, join(base, 'link'))).toThrow(/escapes/);
   });
 
+  it('resolves a nonexistent base through its symlinked ancestor', () => {
+    const { base } = makeRoots();
+    symlinkSync(base, join(base, 'alias'));
+    const newBase = join(base, 'alias', 'newbase');
+    expect(resolveWithin(newBase, join(newBase, 'child'))).toContain('child');
+  });
+
   it('rejects a dangling symlink candidate', () => {
     const { base, outside } = makeRoots();
     symlinkSync(join(outside, 'missing'), join(base, 'dangling'));

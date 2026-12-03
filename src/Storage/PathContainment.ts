@@ -73,6 +73,20 @@ function resolveCandidate(candidate: string): string {
 }
 
 /**
+ * Resolves a base directory through its nearest existing ancestor.
+ * @param baseAbs - Absolute base path, which may not exist yet.
+ * @returns The real base path.
+ */
+function realBase(baseAbs: string): string {
+  if (existsSync(baseAbs)) return safeRealpath(baseAbs, baseAbs);
+  const baseParent = dirname(baseAbs);
+  const parent = nearestExisting(baseParent);
+  const parentReal = safeRealpath(parent, parent);
+  const suffix = relative(parent, baseAbs);
+  return resolve(parentReal, suffix);
+}
+
+/**
  * Resolves a candidate under a base directory, rejecting escapes.
  * @param base - Owner-controlled base directory.
  * @param candidate - Relative or absolute candidate path.
@@ -81,7 +95,7 @@ function resolveCandidate(candidate: string): string {
  */
 export default function resolveWithin(base: string, candidate: string): string {
   const baseAbs = resolve(base);
-  const baseReal = existsSync(baseAbs) ? safeRealpath(baseAbs, baseAbs) : baseAbs;
+  const baseReal = realBase(baseAbs);
   const cwd = process.cwd();
   const relativeCandidate = resolve(cwd, candidate);
   const candidateAbs = isAbsolute(candidate) ? candidate : relativeCandidate;
@@ -91,6 +105,16 @@ export default function resolveWithin(base: string, candidate: string): string {
     throw new PathContainmentError('path escapes the configured base directory');
   }
   return resolved;
+}
+
+/**
+ * Resolves a configured data directory under the owner-controlled data base.
+ * @param dataDir - Configured data directory (optional, defaults to ./data).
+ * @returns The real resolved data path.
+ */
+export function resolveDataDir(dataDir?: string): string {
+  const candidate = dataDir?.trim() || './data';
+  return resolveWithin(process.env.ACTUAL_DATA_DIR ?? './data', candidate);
 }
 
 /**

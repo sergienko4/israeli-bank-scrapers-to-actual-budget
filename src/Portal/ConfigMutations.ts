@@ -74,9 +74,34 @@ function clearDestinationMasks(
 }
 
 /**
- * Clears masked Actual/budget passwords when their destination changed, so a
- * masked value can never be restored onto a new host or budget. Destinations
- * are compared exactly (trimmed strings), not normalised.
+ * Normalises a stored destination value for exact comparison.
+ * @param value - Stored destination value, possibly missing.
+ * @returns Trimmed text, or empty for a missing/non-string value.
+ */
+function destinationOf(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+/**
+ * Clears a masked Telegram bot token when the chat destination changed.
+ * @param config - Mutable config copy.
+ * @param prev - Stored config that supplied the mask.
+ * @returns The destination error, or false when unchanged.
+ */
+function clearTelegramMask(
+  config: IImporterConfig, prev: IImporterConfig,
+): IValidationResult | false {
+  const nextTg = config.notifications?.telegram;
+  const prevTg = prev.notifications?.telegram;
+  if (nextTg?.botToken === MASK && prevTg?.chatId !== nextTg.chatId) {
+    nextTg.botToken = '';
+    return fail('telegram.botToken', 'Telegram chat changed — re-enter the bot token');
+  }
+  return false;
+}
+
+/**
+ * Binds masked Actual/budget/Telegram secrets to their destination.
  * @param next - Incoming config with possible MASK values.
  * @param prev - Stored config that supplied the mask.
  * @returns The config with changed-destination masks cleared and any errors.
@@ -85,20 +110,20 @@ export function bindMaskedDestinations(
   next: IImporterConfig, prev: IImporterConfig,
 ): { config: IImporterConfig; errors: IValidationResult[] } {
   const config = structuredClone(next);
-  const prevUrl = prev.actual.init.serverURL.trim();
-  const nextUrl = config.actual.init.serverURL.trim();
-  const prevSync = prev.actual.budget.syncId.trim();
-  const nextSync = config.actual.budget.syncId.trim();
+  const prevActual = prev.actual as {
+    init?: { serverURL?: unknown };
+    budget?: { syncId?: unknown };
+  };
+  const prevUrl = destinationOf(prevActual.init?.serverURL);
+  const nextUrl = destinationOf(config.actual.init.serverURL);
+  const prevSync = destinationOf(prevActual.budget?.syncId);
+  const nextSync = destinationOf(config.actual.budget.syncId);
   const errors = clearDestinationMasks(config, prevUrl !== nextUrl, prevSync !== nextSync);
-  const nextTg = config.notifications?.telegram;
-  const prevTg = prev.notifications?.telegram;
-  if (nextTg?.botToken === MASK && (prevTg?.chatId) !== (nextTg.chatId)) {
-    nextTg.botToken = '';
-    const error = fail('telegram.botToken', 'Telegram chat changed — re-enter the bot token');
-    errors.push(error);
-  }
+  const telegramError = clearTelegramMask(config, prev);
+  if (telegramError) errors.push(telegramError);
   return { config, errors };
 }
+
 /**
  * Hashes a freshly-typed plaintext portal password. The UI password field
  * accepts a plaintext value; when it is not already an encoded scrypt hash and
