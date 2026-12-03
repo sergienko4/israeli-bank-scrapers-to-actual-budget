@@ -164,6 +164,47 @@ describe('PortalConfigStore', () => {
     expect(isFail(store.commit(prepared.data))).toBe(true);
   });
 
+  it('rejects a masked Actual password when serverURL changes', async () => {
+    const { store } = makeStore(fakeImporterConfig({
+      actual: {
+        init: { dataDir: './data', password: 'old-actual', serverURL: 'https://actual.example:5006' },
+        budget: { syncId: '11111111-1111-4111-8111-111111111111', password: 'old-budget' },
+      },
+    }));
+    const next = store.masked();
+    next.actual.init.serverURL = 'https://evil.example:5006';
+    const report = store.validate(next);
+    expect(report.some(r => r.status === 'fail' && r.message.includes('Destination changed'))).toBe(true);
+    const prepared = await store.prepare(next);
+    expect(isFail(prepared)).toBe(true);
+    expect(isFail(prepared) && prepared.message).toContain('Destination changed');
+  });
+
+  it('rejects a masked budget password when syncId changes', async () => {
+    const { store } = makeStore(fakeImporterConfig({
+      actual: {
+        init: { dataDir: './data', password: 'old-actual', serverURL: 'https://actual.example:5006' },
+        budget: { syncId: '11111111-1111-4111-8111-111111111111', password: 'old-budget' },
+      },
+    }));
+    const next = store.masked();
+    next.actual.budget.syncId = '22222222-2222-4222-8222-222222222222';
+    const prepared = await store.prepare(next);
+    expect(isFail(prepared)).toBe(true);
+    expect(isFail(prepared) && prepared.message).toContain('Destination changed');
+  });
+
+  it('saves a masked config when the destination is unchanged', async () => {
+    const { store } = makeStore(fakeImporterConfig({
+      actual: {
+        init: { dataDir: './data', password: 'old-actual', serverURL: 'https://actual.example:5006' },
+        budget: { syncId: '11111111-1111-4111-8111-111111111111', password: 'old-budget' },
+      },
+    }));
+    const prepared = await store.prepare(store.masked());
+    expect(isSuccess(prepared)).toBe(true);
+  });
+
   it('sweeps the writer\'s abandoned staged files, including the old fixed names', () => {
     const { store, path } = makeStore();
     const twoHoursAgo = (Date.now() - 2 * 60 * 60 * 1000) / 1000;

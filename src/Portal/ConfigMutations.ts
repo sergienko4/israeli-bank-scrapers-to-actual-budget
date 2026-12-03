@@ -5,10 +5,11 @@
  */
 
 import SECRET_KEYS from '../Config/SecretKeys.js';
+import { fail, type IValidationResult } from '../Config/Validators/ValidationResult.js';
 import type { IBankConfig, IBankTarget, IImporterConfig } from '../Types/Index.js';
 import { hashPasswordAsync, isEncodedHash } from './PortalPassword.js';
 
-const MASK = '********';
+export const MASK = '********';
 
 /**
  * Restores a single masked value from its previous value. The MASK sentinel is
@@ -48,6 +49,49 @@ export function restoreMasked<T>(next: T, prev: unknown): T {
   return restoreMaskedValue(next, prev) as T;
 }
 
+/**
+ * Clears changed-destination masks and returns the destination errors.
+ * @param config - Mutable config copy.
+ * @param isUrlChanged - Whether the Actual server URL changed.
+ * @param isSyncChanged - Whether the budget sync ID changed.
+ * @returns Destination-change validation errors.
+ */
+function clearDestinationMasks(
+  config: IImporterConfig, isUrlChanged: boolean, isSyncChanged: boolean,
+): IValidationResult[] {
+  const errors: IValidationResult[] = [];
+  if (isUrlChanged && config.actual.init.password === MASK) {
+    config.actual.init.password = '';
+    const error = fail('actual.init.password', 'Destination changed — re-enter the Actual server password');
+    errors.push(error);
+  }
+  if ((isUrlChanged || isSyncChanged) && config.actual.budget.password === MASK) {
+    config.actual.budget.password = null;
+    const error = fail('actual.budget.password', 'Destination changed — re-enter the budget password');
+    errors.push(error);
+  }
+  return errors;
+}
+
+/**
+ * Clears masked Actual/budget passwords when their destination changed, so a
+ * masked value can never be restored onto a new host or budget. Destinations
+ * are compared exactly (trimmed strings), not normalised.
+ * @param next - Incoming config with possible MASK values.
+ * @param prev - Stored config that supplied the mask.
+ * @returns The config with changed-destination masks cleared and any errors.
+ */
+export function bindMaskedDestinations(
+  next: IImporterConfig, prev: IImporterConfig,
+): { config: IImporterConfig; errors: IValidationResult[] } {
+  const config = structuredClone(next);
+  const prevUrl = prev.actual.init.serverURL.trim();
+  const nextUrl = config.actual.init.serverURL.trim();
+  const prevSync = prev.actual.budget.syncId.trim();
+  const nextSync = config.actual.budget.syncId.trim();
+  const errors = clearDestinationMasks(config, prevUrl !== nextUrl, prevSync !== nextSync);
+  return { config, errors };
+}
 /**
  * Hashes a freshly-typed plaintext portal password. The UI password field
  * accepts a plaintext value; when it is not already an encoded scrypt hash and
