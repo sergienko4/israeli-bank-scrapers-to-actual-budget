@@ -29,7 +29,7 @@ function fetchWithTimeout(url: string, init?: RequestInit): Promise<Response> {
  */
 function redactUrls(text: string): string {
   const withoutUrls = text.replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\r\n]*/gi, '[REDACTED:url]');
-  return withoutUrls.replace(/\b\d{6,12}:[\w-]{20,}\b/, '[REDACTED:telegram-token]');
+  return withoutUrls.replace(/\d{6,12}:[\w-]{20,}\b/g, '[REDACTED:telegram-token]');
 }
 
 /**

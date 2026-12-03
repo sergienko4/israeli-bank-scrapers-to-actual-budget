@@ -17,4 +17,14 @@ describe('SEC-06 Telegram token masking', () => {
     expect(result.message).not.toContain(URL);
     expect(result.message).not.toContain('AAFsecretTokenValue');
   });
+
+  it('does not echo a path-only bot token without a leading word boundary', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(
+      new Error(`failed /bot${TOKEN}/getMe`),
+    ));
+    const result = await checkTelegramToken({ botToken: TOKEN, chatId: '-100123' });
+    expect(result.status).toBe('fail');
+    expect(result.message).not.toContain(TOKEN);
+    expect(result.message).not.toContain('AAFsecretTokenValue');
+  });
 });
