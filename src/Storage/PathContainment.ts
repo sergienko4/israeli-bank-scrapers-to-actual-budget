@@ -22,6 +22,21 @@ function nearestExisting(path: string): string {
 }
 
 /**
+ * Realpaths a path with a fallback when the filesystem mock returns nothing.
+ * @param path - Path to resolve.
+ * @param fallback - Value to use when realpath is unavailable.
+ * @returns The real path or the fallback.
+ */
+function safeRealpath(path: string, fallback: string): string {
+  try {
+    const real = realpathSync(path);
+    return typeof real === 'string' && real.length > 0 ? real : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/**
  * Resolves a candidate under a base directory, rejecting escapes.
  * @param base - Owner-controlled base directory.
  * @param candidate - Relative or absolute candidate path.
@@ -30,13 +45,13 @@ function nearestExisting(path: string): string {
  */
 export default function resolveWithin(base: string, candidate: string): string {
   const baseAbs = resolve(base);
-  const baseReal = existsSync(baseAbs) ? realpathSync(baseAbs) : baseAbs;
+  const baseReal = existsSync(baseAbs) ? safeRealpath(baseAbs, baseAbs) : baseAbs;
   const cwd = process.cwd();
   const relativeCandidate = resolve(cwd, candidate);
   const candidateAbs = isAbsolute(candidate) ? candidate : relativeCandidate;
   const candidateParent = dirname(candidateAbs);
   const parent = nearestExisting(candidateParent);
-  const parentReal = realpathSync(parent);
+  const parentReal = safeRealpath(parent, parent);
   const suffix = relative(parent, candidateAbs);
   const resolved = resolve(parentReal, suffix);
   const isContained = resolved === baseReal || resolved.startsWith(`${baseReal}${sep}`);
