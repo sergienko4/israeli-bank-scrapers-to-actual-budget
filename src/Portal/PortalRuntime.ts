@@ -18,7 +18,10 @@ const DEFAULT_PORT = 8080;
 const MAX_PORT = 65535;
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', '::1', 'localhost']);
 const MIN_SECRET_LENGTH = 16;
-const KNOWN_WEAK_SECRETS = new Set(['change-me-portal-secret']);
+const KNOWN_WEAK_SECRETS = new Set([
+  'change-me-portal-secret',
+  'long_random_string_for_cookie_signing',
+]);
 const PROXY_SUBNET_NAMES = new Set(['loopback', 'linklocal', 'uniquelocal']);
 const IPV4_BITS = 32;
 const IPV6_BITS = 128;
