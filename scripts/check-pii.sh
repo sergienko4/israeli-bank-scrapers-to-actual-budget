@@ -5,7 +5,8 @@
 #   1. ${password|token|otp|secret|digits|creditCard} on a throw/Error/fail( line
 #   2. ${...proxy...} on a logger/.info/.warn/.error line
 #   3. getLogger().info(...) interpolating merchant/amount/payee/customer names
-# Static field names ("password is missing") are not matched.
+# Statements are scanned whole, so wrapping a call across lines cannot hide a
+# leak. Static field names ("password is missing") are not matched.
 #
 # Run via: npm run lint:pii   (or: bash scripts/check-pii.sh [root])
 # Root defaults to src/. Exits 0 when clean, 1 on a hit, 2 on a bad root.
@@ -19,16 +20,31 @@ if [ ! -d "$ROOT" ]; then
   exit 2
 fi
 
-HITS=$(grep -rn "\${password}\|\${token}\|\${otp}\|\${otpLongTermToken}\|\${botToken}\|\${secret}\|\${digits}\|\${creditCard}" "$ROOT" --include="*.ts" | grep -i "throw\|Error\|fail(" || true)
-HITS2=$(grep -rn "\${.*proxy.*}" "$ROOT" --include="*.ts" | grep -i "logger\|\.info\|\.warn\|\.error" || true)
-HITS3=$(grep -rn "getLogger().info.*\${.*\.merchant\|getLogger().info.*\${.*\.amount\|getLogger().info.*\${.*\.payee\|getLogger().info.*\${.*customerName\|getLogger().info.*\${.*payeeName" "$ROOT" --include="*.ts" || true)
-HITS4=$(grep -rnE '\$\{[^}]*\.(url|server)\}' "$ROOT" --include="*.ts" | grep -iE "throw|Error|fail\(|pass\(|warn\(|logger|\.info|\.warn|\.error" || true)
-HITS5=$(grep -rnE '\$\{[^}]*(card6Digits|email|userCode|nationalID|otpLongTermToken|botToken)' "$ROOT" --include="*.ts" | grep -iE "throw|Error|fail\(|pass\(|warn\(|logger|\.info|\.warn|\.error" || true)
-ALL="${HITS}${HITS2}${HITS3}${HITS4}${HITS5}"
+HITS=$(find "$ROOT" -type f -name "*.ts" -exec awk '
+function leak(s) {
+  if (s ~ /(throw|Error|fail[[:space:]]*\()/ && s ~ /\$\{(password|token|otp|otpLongTermToken|botToken|secret|digits|creditCard)\}/) return 1
+  if (s ~ /(logger|\.info[[:space:]]*\(|\.warn[[:space:]]*\(|\.error[[:space:]]*\()/ && s ~ /\$\{[^}]*proxy[^}]*\}/) return 1
+  if (s ~ /getLogger\(\)\.info/ && s ~ /\$\{[^}]*(\.merchant|\.amount|\.payee|customerName|payeeName)/) return 1
+  if (s ~ /(throw|Error|fail[[:space:]]*\(|pass[[:space:]]*\(|warn[[:space:]]*\(|logger|\.info[[:space:]]*\(|\.warn[[:space:]]*\(|\.error[[:space:]]*\()/ && s ~ /\$\{[^}]*(\.url|\.server|card6Digits|email|userCode|nationalID|otpLongTermToken|botToken)/) return 1
+  return 0
+}
+function flush() {
+  if (stmt != "" && leak(stmt)) print file ":" start ":" first
+  stmt = ""
+}
+FNR == 1 { flush(); file = FILENAME }
+{
+  if ($0 ~ /^[[:space:]]*(\/\/|\/\*|\*|\*\/)/) { flush(); next }
+  if (stmt == "") { start = FNR; first = $0 }
+  stmt = stmt "\n" $0
+  if ($0 ~ /;/ || $0 ~ /^[[:space:]]*[})][[:space:]]*$/) flush()
+}
+END { flush() }
+' {} +)
 
-if [ -n "$ALL" ]; then
+if [ -n "$HITS" ]; then
   echo "PII variable interpolation detected:"
-  echo "$ALL"
+  echo "$HITS"
   exit 1
 fi
 echo "No PII detected in error messages or info logs"

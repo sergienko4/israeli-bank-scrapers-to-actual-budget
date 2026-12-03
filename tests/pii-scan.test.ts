@@ -94,6 +94,50 @@ describe('check-pii.sh', () => {
     },
   );
 
+  it('blocks PII in a multiline fail call', () => {
+    writeSource('Conf/MultilineFail.ts', [
+      'const result = fail(',
+      "  'webhook.url',",
+      `  \`bad ${slot('wh.url')}\``,
+      ');',
+    ].join('\n'));
+    const result = scan([fixtureRoot]);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('Conf/MultilineFail.ts:1:');
+  });
+
+  it('blocks PII in a multiline warn call', () => {
+    writeSource('Conf/MultilineWarn.ts', [
+      'warn(',
+      "  'telegram.token',",
+      `  \`bad ${slot('tg.botToken')}\``,
+      ');',
+    ].join('\n'));
+    const result = scan([fixtureRoot]);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('Conf/MultilineWarn.ts:1:');
+  });
+
+  it('blocks a credential in a multiline thrown error', () => {
+    writeSource('Auth/MultilineThrow.ts', [
+      'throw new Error(',
+      `  \`login failed ${slot('password')}\``,
+      ');',
+    ].join('\n'));
+    const result = scan([fixtureRoot]);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('Auth/MultilineThrow.ts:1:');
+  });
+
+  it('ignores PII in a multiline non-sink expression', () => {
+    writeSource('Auth/MultilineHeader.ts', [
+      'const header = [',
+      `  \`Bearer ${slot('token')}\`,`,
+      "].join(' ');",
+    ].join('\n'));
+    expect(scan([fixtureRoot]).status).toBe(0);
+  });
+
   it('blocks a proxy value interpolated into a log line', () => {
     writeSource('Net/Proxy.ts', `logger.warn(\`using ${slot('proxyUrl')}\`);`);
     const result = scan([fixtureRoot]);
