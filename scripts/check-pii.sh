@@ -19,10 +19,12 @@ if [ ! -d "$ROOT" ]; then
   exit 2
 fi
 
-HITS=$(grep -rn "\${password}\|\${token}\|\${otp}\|\${secret}\|\${digits}\|\${creditCard}" "$ROOT" --include="*.ts" | grep -i "throw\|Error\|fail(" || true)
+HITS=$(grep -rn "\${password}\|\${token}\|\${otp}\|\${otpLongTermToken}\|\${botToken}\|\${secret}\|\${digits}\|\${creditCard}" "$ROOT" --include="*.ts" | grep -i "throw\|Error\|fail(" || true)
 HITS2=$(grep -rn "\${.*proxy.*}" "$ROOT" --include="*.ts" | grep -i "logger\|\.info\|\.warn\|\.error" || true)
 HITS3=$(grep -rn "getLogger().info.*\${.*\.merchant\|getLogger().info.*\${.*\.amount\|getLogger().info.*\${.*\.payee\|getLogger().info.*\${.*customerName\|getLogger().info.*\${.*payeeName" "$ROOT" --include="*.ts" || true)
-ALL="${HITS}${HITS2}${HITS3}"
+HITS4=$(grep -rnE '\$\{[^}]*\.(url|server)\}' "$ROOT" --include="*.ts" | grep -iE "throw|Error|fail\(|pass\(|warn\(|logger|\.info|\.warn|\.error" || true)
+HITS5=$(grep -rnE '\$\{[^}]*(card6Digits|email|userCode|nationalID|otpLongTermToken|botToken)' "$ROOT" --include="*.ts" | grep -iE "throw|Error|fail\(|pass\(|warn\(|logger|\.info|\.warn|\.error" || true)
+ALL="${HITS}${HITS2}${HITS3}${HITS4}${HITS5}"
 
 if [ -n "$ALL" ]; then
   echo "PII variable interpolation detected:"
