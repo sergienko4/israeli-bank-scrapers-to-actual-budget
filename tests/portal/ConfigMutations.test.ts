@@ -107,6 +107,28 @@ describe('ConfigMutations', () => {
       }
     });
 
+    it('clears a masked Telegram bot token when chatId changes', () => {
+      const prevTg = fakeImporterConfig({
+        notifications: { enabled: true, telegram: fakeTelegramConfig({ botToken: 'old-token', chatId: '-1001' }) },
+      });
+      const next = structuredClone(prevTg);
+      next.notifications!.telegram!.botToken = MASK;
+      next.notifications!.telegram!.chatId = '-1002';
+      const { config, errors } = bindMaskedDestinations(next, prevTg);
+      expect(config.notifications?.telegram?.botToken).toBe('');
+      expect(errors.some(e => e.check === 'telegram.botToken')).toBe(true);
+    });
+
+    it('restores a masked Telegram bot token when chatId is unchanged', () => {
+      const prevTg = fakeImporterConfig({
+        notifications: { enabled: true, telegram: fakeTelegramConfig({ botToken: 'old-token', chatId: '-1001' }) },
+      });
+      const next = structuredClone(prevTg);
+      next.notifications!.telegram!.botToken = MASK;
+      const { errors } = bindMaskedDestinations(next, prevTg);
+      expect(errors).toHaveLength(0);
+    });
+
     it('restores masks when only surrounding whitespace differs', () => {
       const next = structuredClone(prev);
       next.actual.init.password = MASK;

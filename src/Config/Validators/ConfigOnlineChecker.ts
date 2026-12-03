@@ -28,7 +28,8 @@ function fetchWithTimeout(url: string, init?: RequestInit): Promise<Response> {
  * @returns The text with URLs replaced by a redaction marker.
  */
 function redactUrls(text: string): string {
-  return text.replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, '[REDACTED:url]');
+  const withoutUrls = text.replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, '[REDACTED:url]');
+  return withoutUrls.replace(/\b\d{6,12}:[\w-]{20,}\b/, '[REDACTED:telegram-token]');
 }
 
 /**
@@ -180,6 +181,17 @@ function telegramTokenResult(data: ITelegramMe): IValidationResult {
 }
 
 /**
+ * Builds a redacted Telegram failure result.
+ * @param error - The caught error.
+ * @returns A fail result with the token URL redacted.
+ */
+function telegramErrorResult(error: unknown): IValidationResult {
+  const rawMessage = errorMessage(error);
+  const safeMessage = redactUrls(rawMessage);
+  return fail('telegram.token', `Telegram check failed: ${safeMessage}`);
+}
+
+/**
  * Verifies the Telegram bot token via the getMe API endpoint.
  * @param tg - The Telegram config containing the bot token to verify.
  * @returns A IValidationResult indicating whether the token is valid.
@@ -191,7 +203,7 @@ export async function checkTelegramToken(
     const data = await fetchTelegramMe(tg.botToken);
     return telegramTokenResult(data);
   } catch (e: unknown) {
-    return fail('telegram.token', `Telegram check failed: ${errorMessage(e)}`);
+    return telegramErrorResult(e);
   }
 }
 
