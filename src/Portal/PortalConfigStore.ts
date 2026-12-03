@@ -13,7 +13,7 @@ import type { ISweepReport } from '../Storage/StoreTypes.js';
 import type { IImporterConfig, Procedure } from '../Types/Index.js';
 import { fail, isFail, succeed } from '../Types/Index.js';
 import { errorMessage } from '../Utils/Index.js';
-import { coerceTargetAccounts, hashPlainPortalPassword, maskSecrets, pruneEmptyNotificationChannels, pruneEmptyOptionalSections, restoreMasked } from './ConfigMutations.js';
+import { bindMaskedDestinations, coerceTargetAccounts, hashPlainPortalPassword, maskSecrets, pruneEmptyNotificationChannels, pruneEmptyOptionalSections, restoreMasked } from './ConfigMutations.js';
 import { isPortalEnabled, portalBootBlocker, resolvePortalRuntime } from './PortalRuntime.js';
 
 /**
@@ -79,10 +79,12 @@ function shapeForValidation(config: IImporterConfig): IImporterConfig {
 async function shapeAndGate(
   next: IImporterConfig, current: IImporterConfig,
 ): Promise<Procedure<IImporterConfig>> {
-  const restored = restoreMasked(next, current);
+  const bound = bindMaskedDestinations(next, current);
+  const restored = restoreMasked(bound.config, current);
   const hashed = await hashPlainPortalPassword(restored);
   const merged = shapeForValidation(hashed);
-  const errors = collectGateErrors(merged);
+  const destinationErrors = bound.errors.map(error => error.message);
+  const errors = [...destinationErrors, ...collectGateErrors(merged)];
   if (errors.length === 0) return succeed(merged);
   const reason = errors.join('\n');
   return fail(reason, { details: errors });
@@ -142,9 +144,10 @@ export default class PortalConfigStore {
    * @returns The per-check offline validation report.
    */
   public validate(next: IImporterConfig): IValidationResult[] {
-    const restored = restoreMasked(next, this._config);
+    const bound = bindMaskedDestinations(next, this._config);
+    const restored = restoreMasked(bound.config, this._config);
     const shaped = shapeForValidation(restored);
-    return ConfigValidator.validateOffline(shaped);
+    return [...bound.errors, ...ConfigValidator.validateOffline(shaped)];
   }
 
   /**

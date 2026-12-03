@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { IImporterConfig } from '../../src/Types/Index.js';
 import {
-  addBank, coerceAccounts, coerceTargetAccounts, hashPlainPortalPassword,
+  addBank, bindMaskedDestinations, coerceAccounts, coerceTargetAccounts, hashPlainPortalPassword,
   maskSecrets, pruneEmptyNotificationChannels, pruneEmptyOptionalSections, removeBank, restoreMasked,
 } from '../../src/Portal/ConfigMutations.js';
 import { hashPassword, isEncodedHash, verifyPassword } from '../../src/Portal/PortalPassword.js';
@@ -58,6 +58,61 @@ describe('ConfigMutations', () => {
       const restored = restoreMasked(next, prev);
       expect(restored.items[0].password).toBe('old-secret');
       expect(restored.items[1].password).toBe('typed');
+    });
+  });
+
+  describe('bindMaskedDestinations', () => {
+    const prev = fakeImporterConfig({
+      actual: {
+        init: { dataDir: './data', password: 'old-actual', serverURL: 'https://actual.example:5006' },
+        budget: { syncId: '11111111-1111-4111-8111-111111111111', password: 'old-budget' },
+      },
+    });
+
+    it('clears both masked passwords when the serverURL changes', () => {
+      const next = structuredClone(prev);
+      next.actual.init.password = MASK;
+      next.actual.budget.password = MASK;
+      next.actual.init.serverURL = 'https://evil.example:5006';
+      const { config, errors } = bindMaskedDestinations(next, prev);
+      expect(config.actual.init.password).toBe('');
+      expect(config.actual.budget.password).toBeNull();
+      expect(errors).toHaveLength(2);
+    });
+
+    it('clears only the budget password when syncId changes', () => {
+      const next = structuredClone(prev);
+      next.actual.init.password = MASK;
+      next.actual.budget.password = MASK;
+      next.actual.budget.syncId = '22222222-2222-4222-8222-222222222222';
+      const { config, errors } = bindMaskedDestinations(next, prev);
+      expect(config.actual.init.password).toBe(MASK);
+      expect(config.actual.budget.password).toBeNull();
+      expect(errors).toHaveLength(1);
+    });
+
+    it('treats port, scheme, userinfo, trailing slash and case changes as changed', () => {
+      for (const url of [
+        'https://actual.example:5007',
+        'http://actual.example:5006',
+        'https://user@actual.example:5006',
+        'https://actual.example:5006/',
+        'https://ACTUAL.example:5006',
+      ]) {
+        const next = structuredClone(prev);
+        next.actual.init.password = MASK;
+        next.actual.init.serverURL = url;
+        const { errors } = bindMaskedDestinations(next, prev);
+        expect(errors.some(e => e.check === 'actual.init.password')).toBe(true);
+      }
+    });
+
+    it('restores masks when only surrounding whitespace differs', () => {
+      const next = structuredClone(prev);
+      next.actual.init.password = MASK;
+      next.actual.init.serverURL = '  https://actual.example:5006  ';
+      const { errors } = bindMaskedDestinations(next, prev);
+      expect(errors).toHaveLength(0);
     });
   });
 
