@@ -23,12 +23,12 @@ function fetchWithTimeout(url: string, init?: RequestInit): Promise<Response> {
 }
 
 /**
- * Masks URLs in error text so configured endpoints are never echoed.
+ * Masks URL text through the end of its line so malformed endpoints are never echoed.
  * @param text - Error text that may contain a URL.
- * @returns The text with URLs replaced by a redaction marker.
+ * @returns The text with URL text through end of line redacted.
  */
 function redactUrls(text: string): string {
-  const withoutUrls = text.replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, '[REDACTED:url]');
+  const withoutUrls = text.replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\r\n]*/gi, '[REDACTED:url]');
   return withoutUrls.replace(/\b\d{6,12}:[\w-]{20,}\b/, '[REDACTED:telegram-token]');
 }
 

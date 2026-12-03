@@ -19,12 +19,12 @@ import { loadFullConfig } from '../ConfigBootstrap.js';
  * @returns Array of bank name strings (empty array if config cannot be loaded).
  */
 /**
- * Masks URLs in scheduler log/report text.
+ * Masks URL text through the end of its line in scheduler log/report text.
  * @param text - Text that may contain a URL.
- * @returns The text with URLs replaced by a redaction marker.
+ * @returns The text with URL text through end of line redacted.
  */
 function redactUrls(text: string): string {
-  return text.replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, '[REDACTED:url]');
+  return text.replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\r\n]*/gi, '[REDACTED:url]');
 }
 
 /**
