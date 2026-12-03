@@ -21,11 +21,12 @@ if [ ! -d "$ROOT" ]; then
 fi
 
 HITS=$(find "$ROOT" -type f -name "*.ts" -exec awk '
-function leak(s) {
-  if (s ~ /(throw|Error|fail[[:space:]]*\()/ && s ~ /\$\{(password|token|otp|otpLongTermToken|botToken|secret|digits|creditCard)\}/) return 1
-  if (s ~ /(logger|\.info[[:space:]]*\(|\.warn[[:space:]]*\(|\.error[[:space:]]*\()/ && s ~ /\$\{[^}]*proxy[^}]*\}/) return 1
-  if (s ~ /getLogger\(\)\.info/ && s ~ /\$\{[^}]*(\.merchant|\.amount|\.payee|customerName|payeeName)/) return 1
-  if (s ~ /(throw|Error|fail[[:space:]]*\(|pass[[:space:]]*\(|warn[[:space:]]*\(|logger|\.info[[:space:]]*\(|\.warn[[:space:]]*\(|\.error[[:space:]]*\()/ && s ~ /\$\{[^}]*(\.url|\.server|card6Digits|email|userCode|nationalID|otpLongTermToken|botToken)/) return 1
+function leak(s, low) {
+  low = tolower(s)
+  if (low ~ /(throw|error|fail[[:space:]]*\()/ && s ~ /\$\{(password|token|otp|otpLongTermToken|botToken|secret|digits|creditCard)\}/) return 1
+  if (low ~ /(logger|\.info[[:space:]]*\(|\.warn[[:space:]]*\(|\.error[[:space:]]*\()/ && low ~ /\$\{[^}]*proxy[^}]*\}/) return 1
+  if (low ~ /getlogger\(\)\.info/ && low ~ /\$\{[^}]*(\.merchant|\.amount|\.payee|customername|payeename)/) return 1
+  if (low ~ /(throw|error|fail[[:space:]]*\(|pass[[:space:]]*\(|warn[[:space:]]*\(|logger|\.info[[:space:]]*\(|\.warn[[:space:]]*\(|\.error[[:space:]]*\()/ && s ~ /\$\{[^}]*(password|token|otp|otpLongTermToken|botToken|secret|digits|creditCard|\.url|\.server|card6Digits|email|userCode|nationalID)/) return 1
   return 0
 }
 function flush() {

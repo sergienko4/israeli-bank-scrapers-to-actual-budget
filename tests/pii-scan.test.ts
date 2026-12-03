@@ -84,7 +84,7 @@ describe('check-pii.sh', () => {
     expect(scan([fixtureRoot]).status).toBe(0);
   });
 
-  it.each(['config.card6Digits', 'email', 'wh.url', 'tg.botToken', 'proxy.server'])(
+  it.each(['config.card6Digits', 'email', 'wh.url', 'tg.botToken', 'proxy.server', 'password', 'config.password', 'token'])(
     'blocks %s interpolated into a pass/warn message',
     (expr) => {
       writeSource('Conf/Leak.ts', `pass(\`value ${slot(expr)}\`);`);
@@ -156,6 +156,13 @@ describe('check-pii.sh', () => {
     const result = scan([fixtureRoot]);
     expect(result.status).toBe(1);
     expect(result.output).toContain('Net/Proxy.ts:1:');
+  });
+
+  it('blocks a proxy value on a case-insensitive logger sink', () => {
+    writeSource('Net/Debug.ts', `getLogger().debug(\`using ${slot('proxyUrl')}\`);`);
+    const result = scan([fixtureRoot]);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('Net/Debug.ts:1:');
   });
 
   it.each(['txn.merchant', 'txn.amount', 'txn.payee', 'customerName', 'payeeName'])(
