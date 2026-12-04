@@ -161,12 +161,19 @@ function redeemCode(
   request: ITokenRequest,
   runtime: IPortalRuntime,
 ): Procedure<IAuthCodeRecord> {
-  const redeemed = exchange.codes.redeem(request.code);
-  if (isFail(redeemed)) {
-    if (redeemed.status === 'reused') revokeReplayedFamily(exchange, request.code);
+  const peeked = exchange.codes.peek(request.code);
+  if (isFail(peeked)) {
+    if (peeked.status === 'reused') revokeReplayedFamily(exchange, request.code);
     return fail(INVALID_GRANT);
   }
-  return validateGrant(redeemed.data, request, runtime);
+  const validated = validateGrant(peeked.data, request, runtime);
+  if (isFail(validated)) return fail(INVALID_GRANT);
+  const consumed = exchange.codes.consume(request.code);
+  if (isFail(consumed)) {
+    if (consumed.status === 'reused') revokeReplayedFamily(exchange, request.code);
+    return fail(INVALID_GRANT);
+  }
+  return consumed;
 }
 
 /**
