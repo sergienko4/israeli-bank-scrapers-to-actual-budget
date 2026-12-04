@@ -60,6 +60,22 @@ describe('SessionEpochStore', () => {
     expect(bound.data).toBe(0);
   });
 
+  it('rejects non-finite initialization values', () => {
+    expect(isFail(store.initialize(Number.NaN))).toBe(true);
+    expect(isFail(store.initialize(0, Number.POSITIVE_INFINITY))).toBe(true);
+    expect(isFail(store.current())).toBe(true);
+  });
+
+  it('rejects non-finite mutations without changing valid state', () => {
+    store.initialize(NOW);
+    expect(isFail(store.bump(Number.POSITIVE_INFINITY))).toBe(true);
+    expect(isFail(store.reconcile(Number.NaN, 0))).toBe(true);
+    expect(isFail(store.reconcile(NOW, Number.NaN))).toBe(true);
+    const current = store.current();
+    if (isFail(current)) throw new Error(current.message);
+    expect(current.data).toBe(NOW);
+  });
+
   it('bumps the epoch past the clock and persists it', () => {
     store.initialize(NOW);
     const bumped = store.bump(NOW + 5);

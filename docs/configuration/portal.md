@@ -623,9 +623,10 @@ too, and are owner-only. This release reads the old list, so the upgrade signs
 no phone out. A rollback to a release before 1.43.0 signs every phone out: it
 reads the new file as holding no sign-ins, and each phone must sign in again.
 
-Run one portal process per `app-tokens.json`. Two portals writing the same file
-can undo each other's latest change: a phone can be signed out, or a sign-in
-you revoked can come back.
+Run one portal process per `app-tokens.json` and per session-state volume. Two
+portals writing the same files can undo each other's latest change: a phone can
+be signed out, a sign-in you revoked can come back, or a completed session
+epoch bump can be rolled back.
 
 ### Token lifetime and security
 

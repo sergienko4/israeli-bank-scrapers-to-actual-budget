@@ -84,17 +84,8 @@ export default class SessionEpochStore {
     if (loaded.data.epoch >= 0) {
       return succeed({ epoch: loaded.data.epoch, created: false });
     }
-    const initial = Math.max(now, minimum);
     const bound = Math.max(loaded.data.revokedThrough, revokedThrough);
-    const created = this._store.commitNew({
-      [EPOCH_RECORD]: initial, [REVOKED_THROUGH_RECORD]: bound,
-    });
-    if (created.success) return succeed({ epoch: initial, created: true });
-    const retry = this.load();
-    if (!retry.success || retry.data.epoch < 0) {
-      return fail('Could not initialize the session epoch store');
-    }
-    return succeed({ epoch: retry.data.epoch, created: false });
+    return this.create(now, minimum, bound);
   }
 
   /**
@@ -172,7 +163,7 @@ export default class SessionEpochStore {
    * @returns Procedure with the resulting bound, or a failure.
    */
   public noteRevoked(iat: number): Procedure<number> {
-    if (!Number.isFinite(iat) || iat < 0) return fail('Invalid session issue time');
+    if (toEpoch(iat) === false) return fail('Invalid session issue time');
     const loaded = this.load();
     if (!loaded.success) return loaded;
     if (loaded.data.epoch < 0) return fail('Session epoch store is missing');
@@ -189,12 +180,40 @@ export default class SessionEpochStore {
   }
 
   /**
+   * Publishes the first epoch file.
+   * @param now - Current epoch milliseconds.
+   * @param minimum - Lower bound for the initial epoch.
+   * @param revokedThrough - Newest revoked issue time to record.
+   * @returns Procedure with the created epoch, or a failure.
+   */
+  private create(
+    now: number, minimum: number, revokedThrough: number,
+  ): Procedure<{ epoch: number; created: boolean }> {
+    const initial = Math.max(now, minimum);
+    if (toEpoch(initial) === false || toEpoch(revokedThrough) === false) {
+      return fail('Invalid session epoch value');
+    }
+    const created = this._store.commitNew({
+      [EPOCH_RECORD]: initial, [REVOKED_THROUGH_RECORD]: revokedThrough,
+    });
+    if (created.success) return succeed({ epoch: initial, created: true });
+    const retry = this.load();
+    if (!retry.success || retry.data.epoch < 0) {
+      return fail('Could not initialize the session epoch store');
+    }
+    return succeed({ epoch: retry.data.epoch, created: false });
+  }
+
+  /**
    * Writes the epoch and bound.
    * @param epoch - Epoch to persist.
    * @param revokedThrough - Revoked issue-time bound to persist.
    * @returns Procedure with the epoch, or the commit failure.
    */
   private commit(epoch: number, revokedThrough: number): Procedure<number> {
+    if (toEpoch(epoch) === false || toEpoch(revokedThrough) === false) {
+      return fail('Invalid session epoch value');
+    }
     const committed = this._store.commit({
       records: { [EPOCH_RECORD]: epoch, [REVOKED_THROUGH_RECORD]: revokedThrough },
       shouldQuarantine: false,
