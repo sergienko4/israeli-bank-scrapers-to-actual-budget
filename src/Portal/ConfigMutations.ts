@@ -5,10 +5,11 @@
  */
 
 import SECRET_KEYS from '../Config/SecretKeys.js';
+import { fail, type IValidationResult } from '../Config/Validators/ValidationResult.js';
 import type { IBankConfig, IBankTarget, IImporterConfig } from '../Types/Index.js';
 import { hashPasswordAsync, isEncodedHash } from './PortalPassword.js';
 
-const MASK = '********';
+export const MASK = '********';
 
 /**
  * Restores a single masked value from its previous value. The MASK sentinel is
@@ -46,6 +47,81 @@ function restoreMaskedValue(next: unknown, prev: unknown, isSecret = false): unk
  */
 export function restoreMasked<T>(next: T, prev: unknown): T {
   return restoreMaskedValue(next, prev) as T;
+}
+
+/**
+ * Clears changed-destination masks and returns the destination errors.
+ * @param config - Mutable config copy.
+ * @param isUrlChanged - Whether the Actual server URL changed.
+ * @param isSyncChanged - Whether the budget sync ID changed.
+ * @returns Destination-change validation errors.
+ */
+function clearDestinationMasks(
+  config: IImporterConfig, isUrlChanged: boolean, isSyncChanged: boolean,
+): IValidationResult[] {
+  const errors: IValidationResult[] = [];
+  if (isUrlChanged && config.actual.init.password === MASK) {
+    config.actual.init.password = '';
+    const error = fail('actual.init.password', 'Destination changed — re-enter the Actual server password');
+    errors.push(error);
+  }
+  if ((isUrlChanged || isSyncChanged) && config.actual.budget.password === MASK) {
+    config.actual.budget.password = null;
+    const error = fail('actual.budget.password', 'Destination changed — re-enter the budget password');
+    errors.push(error);
+  }
+  return errors;
+}
+
+/**
+ * Normalises a stored destination value for exact comparison.
+ * @param value - Stored destination value, possibly missing.
+ * @returns Trimmed text, or empty for a missing/non-string value.
+ */
+function destinationOf(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+/**
+ * Clears a masked Telegram bot token when the chat destination changed.
+ * @param config - Mutable config copy.
+ * @param prev - Stored config that supplied the mask.
+ * @returns The destination error, or false when unchanged.
+ */
+function clearTelegramMask(
+  config: IImporterConfig, prev: IImporterConfig,
+): IValidationResult | false {
+  const nextTg = config.notifications?.telegram;
+  const prevTg = prev.notifications?.telegram;
+  if (nextTg?.botToken === MASK && prevTg?.chatId !== nextTg.chatId) {
+    nextTg.botToken = '';
+    return fail('telegram.botToken', 'Telegram chat changed — re-enter the bot token');
+  }
+  return false;
+}
+
+/**
+ * Binds masked Actual/budget/Telegram secrets to their destination.
+ * @param next - Incoming config with possible MASK values.
+ * @param prev - Stored config that supplied the mask.
+ * @returns The config with changed-destination masks cleared and any errors.
+ */
+export function bindMaskedDestinations(
+  next: IImporterConfig, prev: IImporterConfig,
+): { config: IImporterConfig; errors: IValidationResult[] } {
+  const config = structuredClone(next);
+  const prevActual = prev.actual as {
+    init?: { serverURL?: unknown };
+    budget?: { syncId?: unknown };
+  } | undefined;
+  const prevUrl = destinationOf(prevActual?.init?.serverURL);
+  const nextUrl = destinationOf(config.actual.init.serverURL);
+  const prevSync = destinationOf(prevActual?.budget?.syncId);
+  const nextSync = destinationOf(config.actual.budget.syncId);
+  const errors = clearDestinationMasks(config, prevUrl !== nextUrl, prevSync !== nextSync);
+  const telegramError = clearTelegramMask(config, prev);
+  if (telegramError) errors.push(telegramError);
+  return { config, errors };
 }
 
 /**

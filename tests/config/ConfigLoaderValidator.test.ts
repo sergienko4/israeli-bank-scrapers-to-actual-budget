@@ -116,13 +116,16 @@ describe('validateNotifications', () => {
     expect(isFail(result) && result.message).toContain('chatId is required');
   });
 
-  it('throws for invalid webhook URL', () => {
+  it('throws for invalid webhook URL without echoing it', () => {
+    const url = 'ftp://hooks.slack.com/services/SECRETVALUE';
     const result = validateNotifications({
       enabled: true,
-      webhook: { url: 'ftp://bad', format: 'slack' },
+      webhook: { url, format: 'slack' },
     });
     expect(result.success).toBe(false);
     expect(isFail(result) && result.message).toContain('Invalid webhook url format');
+    expect(isFail(result) && result.message).not.toContain(url);
+    expect(isFail(result) && result.message).not.toContain('SECRETVALUE');
   });
 
   it('does not throw for valid telegram config', () => {
@@ -208,10 +211,13 @@ describe('validateProxy', () => {
     expect(isFail(result) && result.message).toContain('proxy.server is required');
   });
 
-  it('throws for unsupported protocol', () => {
-    const result = validateProxy({ server: 'ftp://proxy:8080' });
+  it('throws for unsupported protocol without echoing userinfo', () => {
+    const server = 'ftp://user:secret@proxy:8080';
+    const result = validateProxy({ server });
     expect(result.success).toBe(false);
     expect(isFail(result) && result.message).toContain('Invalid proxy.server format');
+    expect(isFail(result) && result.message).not.toContain(server);
+    expect(isFail(result) && result.message).not.toContain('secret');
   });
 
   it('does not throw for socks5 proxy', () => {
@@ -298,15 +304,17 @@ describe('validateBank', () => {
     expect(isFail(result) && result.message).toContain('Invalid reconcile for');
   });
 
-  it('throws for invalid email format', () => {
+  it('throws for invalid email format without echoing it', () => {
+    const email = 'leaky-email-SECRET';
     const config = fakeBankConfig({
-      email: 'not-an-email',
+      email,
       daysBack: 7, startDate: undefined,
       targets: [fakeBankTarget({ actualAccountId: VALID_UUID, accounts: 'all' })],
     });
     const result = validateBank('discount', config);
     expect(result.success).toBe(false);
     expect(isFail(result) && result.message).toContain('Invalid email format');
+    expect(isFail(result) && result.message).not.toContain(email);
   });
 
   it('rejects a non-array targets value instead of silently accepting it', () => {
@@ -398,15 +406,17 @@ describe('validateBank', () => {
     },
   );
 
-  it('rejects a numeric card6Digits value', () => {
+  it('rejects a numeric card6Digits value without echoing it', () => {
+    const card6Digits = 654321;
     const config = fakeBankConfig({
-      card6Digits: 123456 as never,
+      card6Digits: card6Digits as never,
       daysBack: 7, startDate: undefined,
       targets: [fakeBankTarget({ actualAccountId: VALID_UUID, accounts: 'all' })],
     });
     const result = validateBank('discount', config);
     expect(result.success).toBe(false);
     expect(isFail(result) && result.message).toContain('Invalid card6Digits format');
+    expect(isFail(result) && result.message).not.toContain(String(card6Digits));
   });
 
   it('rejects a non-string actualAccountId instead of coercing it through the UUID check', () => {

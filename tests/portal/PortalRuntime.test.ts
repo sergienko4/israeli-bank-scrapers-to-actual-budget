@@ -229,6 +229,8 @@ describe('PortalRuntime', () => {
       expect(isSessionSecretWeak('')).toBe(true);
       expect(isSessionSecretWeak('short')).toBe(true);
       expect(isSessionSecretWeak('change-me-portal-secret')).toBe(true);
+      // Public example placeholder: must stay rejected even after the example is replaced.
+      expect(isSessionSecretWeak('long_random_string_for_cookie_signing')).toBe(true);
     });
 
     it('accepts a sufficiently long, non-placeholder secret', () => {

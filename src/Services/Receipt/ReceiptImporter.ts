@@ -82,7 +82,6 @@ async function runImport(
   const accName = await resolveName(api, 'accounts', req.accountId);
   const catName = await resolveName(api, 'categories', req.categoryId);
   getLogger().info('Receipt import completed');
-  getLogger().debug(`Receipt import: ${fields.merchant} -> ${accName} / ${catName}`);
   await sendConfirmation(notifier, { fields, accName, catName });
   return succeed({ status: 'receipt-imported' });
 }

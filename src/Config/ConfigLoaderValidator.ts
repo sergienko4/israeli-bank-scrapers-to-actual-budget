@@ -141,8 +141,7 @@ export function validateProxy(proxy: IProxyConfig): Procedure<{ valid: true }> {
   const validPrefixes = ['socks5://', 'socks4://', 'http://', 'https://'];
   if (!validPrefixes.some(prefix => proxy.server.startsWith(prefix))) {
     return fail(
-      `Invalid proxy.server format "${proxy.server}". ` +
-      'Must start with socks5://, socks4://, http://, or https://'
+      'Invalid proxy.server format. Must start with socks5://, socks4://, http://, or https://'
     );
   }
   return succeed({ valid: true as const });

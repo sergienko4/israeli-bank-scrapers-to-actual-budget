@@ -136,12 +136,12 @@ function succeededOrWarn<T>(watch: IWarmTokenWatch, outcome: Procedure<T>): bool
  * @returns The same flag.
  */
 function reportRetirement(watch: IWarmTokenWatch, sent: ISentDigest, isRecorded: boolean): boolean {
-  const token = `The ${sent.source} long-term token for ${watch.storeKey}`;
+  const notice = `The ${sent.source} long-term token for ${watch.storeKey}`;
   const outcome = isRecorded
     ? 'was not accepted; it is retired, so the next run logs in without it'
     : 'was not accepted and could not be retired, '
       + 'so the next run may repeat this — remove otpLongTermToken';
-  watch.logger.warn(`  ⚠️  ${token} ${outcome}`);
+  watch.logger.warn(`  ⚠️  ${notice} ${outcome}`);
   return isRecorded;
 }
 

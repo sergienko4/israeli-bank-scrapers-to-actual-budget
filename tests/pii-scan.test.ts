@@ -84,11 +84,143 @@ describe('check-pii.sh', () => {
     expect(scan([fixtureRoot]).status).toBe(0);
   });
 
+  it.each(['config.card6Digits', 'email', 'wh.url', 'tg.botToken', 'proxy.server', 'password', 'config.password', 'token'])(
+    'blocks %s interpolated into a pass/warn message',
+    (expr) => {
+      writeSource('Conf/Leak.ts', `pass(\`value ${slot(expr)}\`);`);
+      const result = scan([fixtureRoot]);
+      expect(result.status).toBe(1);
+      expect(result.output).toContain('Conf/Leak.ts:1:');
+    },
+  );
+
+  it('blocks PII in a multiline fail call', () => {
+    writeSource('Conf/MultilineFail.ts', [
+      'const result = fail(',
+      "  'webhook.url',",
+      `  \`bad ${slot('wh.url')}\``,
+      ');',
+    ].join('\n'));
+    const result = scan([fixtureRoot]);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('Conf/MultilineFail.ts:1:');
+  });
+
+  it('blocks PII in a multiline warn call', () => {
+    writeSource('Conf/MultilineWarn.ts', [
+      'warn(',
+      "  'telegram.token',",
+      `  \`bad ${slot('tg.botToken')}\``,
+      ');',
+    ].join('\n'));
+    const result = scan([fixtureRoot]);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('Conf/MultilineWarn.ts:1:');
+  });
+
+  it('blocks a credential in a multiline thrown error', () => {
+    writeSource('Auth/MultilineThrow.ts', [
+      'throw new Error(',
+      `  \`login failed ${slot('password')}\``,
+      ');',
+    ].join('\n'));
+    const result = scan([fixtureRoot]);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('Auth/MultilineThrow.ts:1:');
+  });
+
+  it('blocks PII after a comment inside a multiline call', () => {
+    writeSource('Conf/MultilineComment.ts', [
+      'fail(',
+      "  'webhook.url',",
+      '  // explain the failure',
+      `  \`bad ${slot('wh.url')}\``,
+      ');',
+    ].join('\n'));
+    const result = scan([fixtureRoot]);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('Conf/MultilineComment.ts:1:');
+  });
+
+  it('blocks a credential after a semicolon inside a multiline template', () => {
+    writeSource('Auth/TemplateSemicolon.ts', [
+      'throw new Error(`Login failed;',
+      `${slot('token')}\`);`,
+    ].join('\n'));
+    const result = scan([fixtureRoot]);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('Auth/TemplateSemicolon.ts:1:');
+  });
+
+  it('blocks a leak after a regex literal containing comment markers', () => {
+    writeSource('Auth/Regex.ts', [
+      'const punctuation = /[/*]/;',
+      `throw new Error(\`bad ${slot('password')}\`);`,
+    ].join('\n'));
+    const result = scan([fixtureRoot]);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('Auth/Regex.ts:2:');
+  });
+
+  it('blocks a credential after a brace-only line inside a template', () => {
+    writeSource('Auth/TemplateBrace.ts', [
+      'throw new Error(`bad',
+      '}',
+      `${slot('token')}\`);`,
+    ].join('\n'));
+    const result = scan([fixtureRoot]);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('Auth/TemplateBrace.ts:1:');
+  });
+
+  it('ignores credential interpolation when a logger is only a parameter', () => {
+    writeSource('Clean/LoggerParam.ts', [
+      'function render(logger: ILogger) {',
+      `  const header = \`Bearer ${slot('token')}\`;`,
+      '  return header;',
+      '}',
+    ].join('\n'));
+    expect(scan([fixtureRoot]).status).toBe(0);
+  });
+
+  it('fails closed when a file cannot be parsed', () => {
+    writeSource('Broken/Leak.ts', `fail(\`bad ${slot('password')}\`;`);
+    const result = scan([fixtureRoot]);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('Broken/Leak.ts:1:');
+  });
+
+  it('blocks a credential in an error subclass constructed before throwing', () => {
+    writeSource('Auth/Subclass.ts', [
+      `const err = new TypeError(\`bad ${slot('password')}\`);`,
+      'throw err;',
+    ].join('\n'));
+    const result = scan([fixtureRoot]);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('Auth/Subclass.ts:1:');
+  });
+
+  it('ignores PII in a multiline non-sink expression', () => {
+    writeSource('Auth/MultilineHeader.ts', [
+      'const header = [',
+      `  \`Bearer ${slot('token')}\`,`,
+      "].join(' ');",
+    ].join('\n'));
+    expect(scan([fixtureRoot]).status).toBe(0);
+  });
+
   it('blocks a proxy value interpolated into a log line', () => {
     writeSource('Net/Proxy.ts', `logger.warn(\`using ${slot('proxyUrl')}\`);`);
     const result = scan([fixtureRoot]);
     expect(result.status).toBe(1);
     expect(result.output).toContain('Net/Proxy.ts:1:');
+  });
+
+  it('blocks a proxy value on a case-insensitive logger sink', () => {
+    writeSource('Net/Debug.ts', `getLogger().debug(\`using ${slot('proxyUrl')}\`);`);
+    const result = scan([fixtureRoot]);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('Net/Debug.ts:1:');
   });
 
   it.each(['txn.merchant', 'txn.amount', 'txn.payee', 'customerName', 'payeeName'])(

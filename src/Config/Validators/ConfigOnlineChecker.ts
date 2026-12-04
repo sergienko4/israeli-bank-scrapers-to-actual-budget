@@ -23,6 +23,16 @@ function fetchWithTimeout(url: string, init?: RequestInit): Promise<Response> {
 }
 
 /**
+ * Masks URL text through the end of its line so malformed endpoints are never echoed.
+ * @param text - Error text that may contain a URL.
+ * @returns The text with URL text through end of line redacted.
+ */
+function redactUrls(text: string): string {
+  const withoutUrls = text.replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\r\n]*/gi, '[REDACTED:url]');
+  return withoutUrls.replace(/\d{6,12}:[\w-]{20,}\b/g, '[REDACTED:telegram-token]');
+}
+
+/**
  * Authenticates with the Actual Budget server and returns a session token.
  * @param serverURL - The Actual server base URL.
  * @param password - The Actual server password.
@@ -171,6 +181,17 @@ function telegramTokenResult(data: ITelegramMe): IValidationResult {
 }
 
 /**
+ * Builds a redacted Telegram failure result.
+ * @param error - The caught error.
+ * @returns A fail result with the token URL redacted.
+ */
+function telegramErrorResult(error: unknown): IValidationResult {
+  const rawMessage = errorMessage(error);
+  const safeMessage = redactUrls(rawMessage);
+  return fail('telegram.token', `Telegram check failed: ${safeMessage}`);
+}
+
+/**
  * Verifies the Telegram bot token via the getMe API endpoint.
  * @param tg - The Telegram config containing the bot token to verify.
  * @returns A IValidationResult indicating whether the token is valid.
@@ -182,22 +203,33 @@ export async function checkTelegramToken(
     const data = await fetchTelegramMe(tg.botToken);
     return telegramTokenResult(data);
   } catch (e: unknown) {
-    return fail('telegram.token', `Telegram check failed: ${errorMessage(e)}`);
+    return telegramErrorResult(e);
   }
 }
 
 /**
+ * Builds the webhook status result without echoing the URL.
+ * @param resp - The HEAD response.
+ * @returns A pass or warning result.
+ */
+function webhookStatusResult(resp: Response): IValidationResult {
+  const status = String(resp.status);
+  return resp.ok
+    ? pass('webhook.url', `Webhook reachable (${status})`)
+    : warn('webhook.url', `Webhook returned ${status} — may not accept HEAD`);
+}
+
+/**
  * Checks whether the webhook URL responds to an HTTP HEAD request.
+ * Failures stay generic so a malformed endpoint is never echoed.
  * @param url - The webhook URL to probe.
  * @returns A IValidationResult indicating webhook reachability.
  */
 export async function checkWebhookUrl(url: string): Promise<IValidationResult> {
   try {
     const resp = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(5000) });
-    return resp.ok
-      ? pass('webhook.url', `Webhook reachable (${String(resp.status)})`)
-      : warn('webhook.url', `Webhook returned ${String(resp.status)} — may not accept HEAD`);
-  } catch (e: unknown) {
-    return fail('webhook.url', `Cannot reach webhook: ${errorMessage(e)}`);
+    return webhookStatusResult(resp);
+  } catch {
+    return fail('webhook.url', 'Cannot reach webhook');
   }
 }

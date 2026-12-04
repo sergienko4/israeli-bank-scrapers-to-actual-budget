@@ -18,10 +18,23 @@ import { loadFullConfig } from '../ConfigBootstrap.js';
  *
  * @returns Array of bank name strings (empty array if config cannot be loaded).
  */
+/**
+ * Masks URL text through the end of its line in scheduler log/report text.
+ * @param text - Text that may contain a URL.
+ * @returns The text with URL text through end of line redacted.
+ */
+function redactUrls(text: string): string {
+  return text.replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\r\n]*/gi, '[REDACTED:url]');
+}
+
+/**
+ * Returns the configured bank names for Telegram commands.
+ * @returns Bank name strings, or an empty array when config cannot load.
+ */
 export function getConfiguredBankNames(): string[] {
   const cfg = loadFullConfig();
   if (!cfg.success) {
-    getLogger().warn(`getBankNames: config load failed — ${cfg.message}`);
+    getLogger().warn(`getBankNames: config load failed — ${redactUrls(cfg.message)}`);
     return [];
   }
   return Object.keys(cfg.data.banks);
@@ -51,7 +64,7 @@ async function loadValidationDeps(): Promise<{
 export async function runConfigValidation(): Promise<string> {
   const rawResult = loadFullConfig();
   if (!rawResult.success) {
-    return `[FAIL] Cannot load config: ${rawResult.message}`;
+    return `[FAIL] Cannot load config: ${redactUrls(rawResult.message)}`;
   }
   const { configValidatorModule } = await loadValidationDeps();
   const validator = new configValidatorModule.ConfigValidator();
