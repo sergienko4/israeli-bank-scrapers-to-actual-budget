@@ -6,6 +6,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SessionEpochStore from '../../src/Portal/SessionEpochStore.js';
+import { credentialFingerprint } from '../../src/Portal/PortalRuntime.js';
 import { logout } from '../../src/Portal/PortalSessionLifecycle.js';
 import {
   createSession, readSession, readSessionIgnoringExpiry,
@@ -65,7 +66,7 @@ describe('logout', () => {
   it('revokes the cookie and clears it', async () => {
     const rt = fakePortalRuntime();
     const token = createSession(
-      { google: false, password: true, fingerprint: 'fp', typ: 'cookie' },
+      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
       rt.sessionSecret, HOUR,
     );
     const { reply, clearCookie } = replyDouble();
@@ -76,7 +77,7 @@ describe('logout', () => {
   it('bumps past the cookie when revocation fails but the epoch is writable', async () => {
     const rt = fakePortalRuntime();
     const token = createSession(
-      { google: false, password: true, fingerprint: 'fp', typ: 'cookie' },
+      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
       rt.sessionSecret, HOUR,
     );
     writeFileSync(join(dir, 'revocations.json'), 'not-json{');
@@ -99,7 +100,7 @@ describe('logout', () => {
     vi.setSystemTime(NOW);
     const rt = fakePortalRuntime();
     const token = createSession(
-      { google: false, password: true, fingerprint: 'fp', typ: 'cookie' },
+      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
       rt.sessionSecret, HOUR,
     );
     const parsed = readSessionIgnoringExpiry(token, rt.sessionSecret);
@@ -115,10 +116,59 @@ describe('logout', () => {
     expect(isFail(state.check(parsed.data))).toBe(true);
   });
 
+  it('does not keep bumping the epoch for the same expired cookie', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    const rt = fakePortalRuntime();
+    const expired = createSession(
+      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
+      rt.sessionSecret, HOUR,
+    );
+    vi.setSystemTime(NOW + 2 * HOUR);
+    const firstReply = replyDouble();
+    await logout(reqWith(expired), firstReply.reply, { rt, state });
+    const first = epoch.current();
+    if (!isSuccess(first)) throw new Error(first.message);
+
+    const newer = createSession(
+      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
+      rt.sessionSecret, HOUR,
+    );
+    const parsedNewer = readSessionIgnoringExpiry(newer, rt.sessionSecret);
+    if (!isSuccess(parsedNewer)) throw new Error(parsedNewer.message);
+
+    vi.setSystemTime(NOW + 3 * HOUR);
+    const secondReply = replyDouble();
+    await logout(reqWith(expired), secondReply.reply, { rt, state });
+    const second = epoch.current();
+    if (!isSuccess(second)) throw new Error(second.message);
+    expect(second.data).toBe(first.data);
+    expect(isSuccess(state.check(parsedNewer.data))).toBe(true);
+  });
+
+  it('does not bump for a cookie whose fingerprint is stale', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    const rt = fakePortalRuntime();
+    const token = createSession(
+      { google: false, password: true, fingerprint: 'stale', typ: 'cookie' },
+      rt.sessionSecret, HOUR,
+    );
+    const before = epoch.current();
+    if (!isSuccess(before)) throw new Error(before.message);
+    vi.setSystemTime(NOW + 2 * HOUR);
+    const { reply, clearCookie } = replyDouble();
+    await logout(reqWith(token), reply, { rt, state });
+    expect(clearCookie).toHaveBeenCalled();
+    const after = epoch.current();
+    if (!isSuccess(after)) throw new Error(after.message);
+    expect(after.data).toBe(before.data);
+  });
+
   it('keeps the cookie and fails when revocation and the epoch bump both fail', async () => {
     const rt = fakePortalRuntime();
     const token = createSession(
-      { google: false, password: true, fingerprint: 'fp', typ: 'cookie' },
+      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
       rt.sessionSecret, HOUR,
     );
     writeFileSync(join(dir, 'revocations.json'), 'not-json{');

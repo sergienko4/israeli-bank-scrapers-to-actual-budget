@@ -5,8 +5,8 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { isFail, isSuccess, type Procedure,succeed } from '../Types/Index.js';
-import type { IPortalRuntime, RuntimeAccessor } from './PortalRuntime.js';
-import { type ISessionPayload,readSessionIgnoringExpiry } from './PortalSession.js';
+import { credentialFingerprint, type IPortalRuntime, type RuntimeAccessor } from './PortalRuntime.js';
+import { type ISessionPayload, readSessionIgnoringExpiry } from './PortalSession.js';
 import type { IPortalStores } from './PortalStores.js';
 import type { FamilyStatus } from './PortalTokenAuth.js';
 import SessionState from './SessionState.js';
@@ -53,7 +53,8 @@ export async function logout(
   const raw = req.cookies[PORTAL_SESSION_COOKIE];
   if (raw) {
     const session = readSessionIgnoringExpiry(raw, ctx.rt.sessionSecret);
-    if (isSuccess(session) && session.data.typ === 'cookie' && session.data.jti !== undefined) {
+    if (isSuccess(session) && session.data.typ === 'cookie' && session.data.jti !== undefined
+      && session.data.fingerprint === credentialFingerprint(ctx.rt)) {
       const now = Date.now();
       const secured = secureSession(session.data, ctx.state, now);
       if (isFail(secured)) return await reply.code(500).send({ error: 'Logout failed' });
