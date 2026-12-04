@@ -11,8 +11,8 @@ import type SessionRevocationStore from './SessionRevocationStore.js';
 
 /** Checks and mutations the auth routes need from durable session state. */
 export default class SessionState {
-  /** Whether a damage-triggered epoch bump has already succeeded. */
-  private _damageEpochBumped = false;
+  /** Whether a damage-triggered epoch bump is still owed. */
+  private _damagePending = false;
 
   /**
    * Binds the state to the two durable stores.
@@ -37,9 +37,11 @@ export default class SessionState {
     if (payload.jti !== undefined) {
       const revoked = this._revocations.isRevoked(payload.jti, now);
       if (isFail(revoked)) {
-        this.noteRevocationDamage();
+        this.noteRevocationDamage(now);
         return revoked;
       }
+      const isStable = this.settleDamage(now);
+      if (isFail(isStable)) return isStable;
       if (revoked.data) return fail('Session revoked');
     }
     return this.checkEpoch(payload, now);
@@ -80,15 +82,29 @@ export default class SessionState {
   }
 
   /**
-   * Advances the epoch once when revocation state is lost, so repairing the
-   * list cannot revive cookies revoked before the damage.
-   * @returns Whether the bump succeeded.
+   * Marks damage and attempts the epoch bump immediately, keeping it pending
+   * when the write fails so the next healthy read retries before accepting.
+   * @param now - Current epoch milliseconds.
+   * @returns Whether a bump is still owed.
    */
-  private noteRevocationDamage(): { bumped: boolean } {
-    if (this._damageEpochBumped) return { bumped: true };
-    const bumped = this._epoch.bump();
-    if (bumped.success) this._damageEpochBumped = true;
-    return { bumped: bumped.success };
+  private noteRevocationDamage(now: number): { pending: boolean } {
+    this._damagePending = true;
+    const bumped = this._epoch.bump(now);
+    if (bumped.success) this._damagePending = false;
+    return { pending: this._damagePending };
+  }
+
+  /**
+   * Requires a pending damage bump to succeed before accepting a cookie.
+   * @param now - Current epoch milliseconds.
+   * @returns Procedure success when no bump is owed or it succeeded.
+   */
+  private settleDamage(now: number): Procedure<{ valid: true }> {
+    if (!this._damagePending) return succeed({ valid: true as const });
+    const bumped = this._epoch.bump(now);
+    if (isFail(bumped)) return fail('Revocation state is unavailable');
+    this._damagePending = false;
+    return succeed({ valid: true as const });
   }
 
   /**

@@ -90,4 +90,16 @@ describe('SessionState', () => {
     writeFileSync(revocationsPath, JSON.stringify({ revoked: [] }));
     expect(isFail(state.check(cookie({ iat: NOW }), NOW + 1))).toBe(true);
   });
+
+  it('bumps again on a second damage-and-repair cycle', () => {
+    writeFileSync(revocationsPath, 'not-json{');
+    expect(isFail(state.check(cookie(), NOW))).toBe(true);
+    writeFileSync(revocationsPath, JSON.stringify({ revoked: [] }));
+    const live = cookie({ jti: 'jti-b', iat: NOW + 10 });
+    expect(isSuccess(state.check(live, NOW + 11))).toBe(true);
+    writeFileSync(revocationsPath, 'not-json{');
+    expect(isFail(state.check(live, NOW + 12))).toBe(true);
+    writeFileSync(revocationsPath, JSON.stringify({ revoked: [] }));
+    expect(isFail(state.check(live, NOW + 13))).toBe(true);
+  });
 });
