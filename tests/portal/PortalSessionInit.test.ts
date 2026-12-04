@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -44,11 +44,19 @@ afterEach(() => {
 });
 
 describe('portal session initialization', () => {
-  it('rejects a previously initialized store whose revocation file is missing', async () => {
+  it('advances the epoch when repairing a missing revocation file', async () => {
     writeFileSync(epochPath, JSON.stringify({ epoch: NOW }));
-    await expect(
-      buildPortal(fakePortalRuntime(), new PortalConfigStore(configPath)),
-    ).rejects.toThrow(/revocation/i);
+    const app = await buildPortal(fakePortalRuntime(), new PortalConfigStore(configPath));
+    await app.close();
+    const epochStore = new SessionEpochStore(createNodeFileSystem(), epochPath);
+    const current = epochStore.current();
+    if (!current.success) throw new Error(current.message);
+    expect(current.data).toBeGreaterThan(NOW);
+    const revoked = JSON.parse(readFileSync(revocationsPath, 'utf8')) as {
+      revoked: unknown[]; epoch: number;
+    };
+    expect(revoked.revoked).toEqual([]);
+    expect(revoked.epoch).toBe(current.data);
   });
 
   it('can complete a first start after a transient revocation write failure', async () => {

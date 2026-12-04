@@ -13,6 +13,9 @@ import { fail, succeed } from '../Types/ProcedureHelpers.js';
 /** Record key holding the revoked entries. */
 const REVOKED_RECORD = 'revoked';
 
+/** Record key holding the epoch this file was built for. */
+const EPOCH_RECORD = 'epoch';
+
 /** One revoked session identifier. */
 interface IRevokedEntry {
   readonly jti: string;
@@ -22,6 +25,7 @@ interface IRevokedEntry {
 /** The revocation list as read. */
 interface ILoadedRevocations {
   readonly entries: IRevokedEntry[];
+  readonly marker: number | false;
   readonly isIntact: boolean;
 }
 
@@ -55,6 +59,15 @@ function toEntries(value: unknown): IRevokedEntry[] | false {
 }
 
 /**
+ * Parses the file's epoch marker.
+ * @param value - The stored `epoch` record.
+ * @returns The epoch, or false when absent/invalid.
+ */
+function toMarker(value: unknown): number | false {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : false;
+}
+
+/**
  * Drops entries whose cookie can no longer be presented.
  * @param entries - Stored entries.
  * @param now - Current epoch milliseconds.
@@ -71,9 +84,29 @@ function prune(entries: readonly IRevokedEntry[], now: number): IRevokedEntry[] 
  */
 function isIntactSnapshot(snapshot: IStoreSnapshot): boolean {
   if (snapshot.state !== 'healthy') return snapshot.state === 'absent';
-  return Object.keys(snapshot.records).length === 1
-    && toEntries(snapshot.records[REVOKED_RECORD]) !== false;
+  return Object.keys(snapshot.records).length === 2
+    && toEntries(snapshot.records[REVOKED_RECORD]) !== false
+    && toMarker(snapshot.records[EPOCH_RECORD]) !== false;
 }
+
+/**
+ * Validates an existing revocation file against the epoch marker.
+ * @param loaded - Loaded revocation state.
+ * @param expectedEpoch - Persisted epoch, when known.
+ * @returns Procedure success, or a stale failure.
+ */
+function validateExisting(
+loaded: ILoadedRevocations, expectedEpoch?: number,
+): Procedure<{ initialized: true }> {
+  if (loaded.marker === false) {
+    return fail('Session revocation store has no epoch marker', { status: 'stale' });
+  }
+  if (expectedEpoch !== undefined && loaded.marker > expectedEpoch) {
+    return fail('Session revocation store is from a newer epoch', { status: 'stale' });
+  }
+  return succeed({ initialized: true as const });
+}
+
 
 /** Persists revoked session identifiers on the portal volume. */
 export default class SessionRevocationStore {
@@ -89,25 +122,37 @@ export default class SessionRevocationStore {
   }
 
   /**
-   * Creates the empty revocation file on first deploy. Call at portal boot.
+   * Creates or validates the revocation file at portal boot.
    * @param now - Current epoch milliseconds.
-   * @param hadEpoch - Whether the epoch file already existed, meaning a
-   *   missing revocation file is damage rather than a cold start.
-   * @returns Procedure success when initialized, or a failure when damaged.
+   * @param expectedEpoch - Persisted epoch, when the store already existed.
+   * @returns Procedure success when initialized, or a failure when damaged/stale.
    */
-  public initialize(now: number = Date.now(), hadEpoch = false): Procedure<{ initialized: true }> {
+  public initialize(
+    now: number = Date.now(), expectedEpoch?: number,
+  ): Procedure<{ initialized: true }> {
     const loaded = this.load(now);
-    if (loaded.success) return succeed({ initialized: true as const });
+    if (loaded.success) return validateExisting(loaded.data, expectedEpoch);
     if (loaded.status !== 'absent') return fail(loaded.message);
-    if (hadEpoch) {
-      return fail('Session revocation store is missing after initialization', { status: 'missing' });
-    }
-    const created = this._store.commitNew({ [REVOKED_RECORD]: [] });
-    if (created.success) return succeed({ initialized: true as const });
-    const retry = this.load(now);
-    return retry.success
+    return this.initializeAbsent(now, expectedEpoch);
+  }
+
+
+  /**
+   * Rebuilds an empty revocation list for a specific epoch after damage.
+   * @param epoch - Newly advanced epoch to stamp on the file.
+   * @returns Procedure success, or a failure when the store cannot be written.
+   */
+  public reset(epoch: number): Procedure<{ initialized: true }> {
+    const snapshot = this._store.read();
+    if (!snapshot.success) return snapshot;
+    const isDamaged = snapshot.data.state === 'damaged' || snapshot.data.state === 'stripped';
+    const committed = this._store.commit({
+      records: { [REVOKED_RECORD]: [], [EPOCH_RECORD]: epoch },
+      shouldQuarantine: isDamaged,
+    });
+    return committed.success
       ? succeed({ initialized: true as const })
-      : fail('Could not initialize the session revocation store');
+      : fail('Could not reset the session revocation store');
   }
 
   /**
@@ -135,10 +180,12 @@ export default class SessionRevocationStore {
   ): Procedure<{ revoked: true }> {
     const loaded = this.load(now);
     if (!loaded.success) return fail('Session revocation store is unavailable');
+    if (loaded.data.marker === false) return fail('Session revocation store is stale');
     const kept = prune(loaded.data.entries, now).filter((entry) => entry.jti !== jti);
     const entries = [...kept, { jti, expiresAt }];
     const committed = this._store.commit({
-      records: { [REVOKED_RECORD]: entries }, shouldQuarantine: false,
+      records: { [REVOKED_RECORD]: entries, [EPOCH_RECORD]: loaded.data.marker },
+      shouldQuarantine: false,
     });
     return committed.success
       ? succeed({ revoked: true as const })
@@ -152,6 +199,26 @@ export default class SessionRevocationStore {
   public sweepStagedLeftovers(): Procedure<ISweepReport> {
     return this._store.sweepStagedLeftovers();
   }
+
+/**
+ * Creates the revocation file on a confirmed first start.
+ * @param now - Current epoch milliseconds.
+ * @param expectedEpoch - Persisted epoch; a value means this is not a first start.
+ * @returns Procedure success, or a missing/failed initialization.
+ */
+private initializeAbsent(
+  now: number, expectedEpoch?: number,
+): Procedure<{ initialized: true }> {
+  if (expectedEpoch !== undefined) {
+    return fail('Session revocation store is missing after initialization', { status: 'missing' });
+  }
+  const created = this._store.commitNew({ [REVOKED_RECORD]: [], [EPOCH_RECORD]: now });
+  if (created.success) return succeed({ initialized: true as const });
+  const retry = this.load(now);
+  return retry.success && retry.data.marker !== false
+    ? succeed({ initialized: true as const })
+    : fail('Could not initialize the session revocation store');
+}
 
   /**
    * Reads and validates the revocation list, pruning expired entries.
@@ -168,6 +235,9 @@ export default class SessionRevocationStore {
     if (snapshot.data.state !== 'healthy' || entries === false) {
       return fail('Session revocation store is damaged', { status: 'damaged' });
     }
-    return succeed({ entries: prune(entries, now), isIntact: isIntactSnapshot(snapshot.data) });
+    const marker = toMarker(snapshot.data.records[EPOCH_RECORD]);
+    return succeed({
+      entries: prune(entries, now), marker, isIntact: isIntactSnapshot(snapshot.data),
+    });
   }
 }

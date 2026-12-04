@@ -27,16 +27,16 @@ afterEach(() => {
 
 describe('SessionRevocationStore', () => {
   it('creates an empty list on first deploy', () => {
-    const created = store.initialize(NOW, false);
+    const created = store.initialize(NOW);
     expect(isSuccess(created)).toBe(true);
-    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ revoked: [] });
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ revoked: [], epoch: NOW });
     const revoked = store.isRevoked('jti-a', NOW);
     if (isFail(revoked)) throw new Error(revoked.message);
     expect(revoked.data).toBe(false);
   });
 
   it('revokes a jti until its expiry and persists it', () => {
-    store.initialize(NOW, false);
+    store.initialize(NOW);
     expect(isSuccess(store.revoke('jti-a', NOW + HOUR, NOW))).toBe(true);
     const reopened = new SessionRevocationStore(createNodeFileSystem(), path);
     const revoked = reopened.isRevoked('jti-a', NOW + 1);
@@ -45,7 +45,7 @@ describe('SessionRevocationStore', () => {
   });
 
   it('forgets a jti after the cookie expiry', () => {
-    store.initialize(NOW, false);
+    store.initialize(NOW);
     store.revoke('jti-a', NOW + HOUR, NOW);
     const revoked = store.isRevoked('jti-a', NOW + HOUR + 1);
     if (isFail(revoked)) throw new Error(revoked.message);
@@ -53,7 +53,7 @@ describe('SessionRevocationStore', () => {
   });
 
   it('treats a missing file as damage when the epoch already existed', () => {
-    const initialized = store.initialize(NOW, true);
+    const initialized = store.initialize(NOW, NOW);
     expect(isFail(initialized)).toBe(true);
     if (isFail(initialized)) expect(initialized.status).toBe('missing');
     expect(isFail(store.isRevoked('jti-a', NOW))).toBe(true);
@@ -66,14 +66,28 @@ describe('SessionRevocationStore', () => {
     expect(readFileSync(path, 'utf8')).toBe('not-json{');
   });
 
+  it('resets to an empty list stamped with the new epoch', () => {
+    store.initialize(NOW);
+    store.revoke('jti-a', NOW + HOUR, NOW);
+    expect(isSuccess(store.reset(NOW + 10))).toBe(true);
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ revoked: [], epoch: NOW + 10 });
+  });
+
+  it('rejects a file without an epoch marker on initialization', () => {
+    writeFileSync(path, JSON.stringify({ revoked: [] }));
+    const initialized = store.initialize(NOW, NOW);
+    expect(isFail(initialized)).toBe(true);
+    if (isFail(initialized)) expect(initialized.status).toBe('stale');
+  });
+
   it('rejects an entry with an invalid shape', () => {
-    store.initialize(NOW, false);
+    store.initialize(NOW);
     writeFileSync(path, JSON.stringify({ revoked: [{ jti: 'x' }] }));
     expect(isFail(store.isRevoked('x', NOW))).toBe(true);
   });
 
   it('sweeps staged leftovers', () => {
-    store.initialize(NOW, false);
+    store.initialize(NOW);
     expect(isSuccess(store.sweepStagedLeftovers())).toBe(true);
   });
 });

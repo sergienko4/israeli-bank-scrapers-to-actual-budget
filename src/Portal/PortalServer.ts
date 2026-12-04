@@ -22,6 +22,8 @@ import {
 } from './PortalRuntime.js';
 import openPortalStores, { type IPortalStores, sweepPortalStores } from './PortalStores.js';
 import { handlePortalError } from './PortalValidationError.js';
+import type SessionEpochStore from './SessionEpochStore.js';
+import type SessionRevocationStore from './SessionRevocationStore.js';
 
 /**
  * Resolves the static UI directory (compiled dist or source fallback).
@@ -182,16 +184,54 @@ function initializeSessionStores(
 ): { isReady: boolean; reason: string } {
   const epochStore = stores.sessionEpoch();
   const epochExists = epochStore.exists();
-  if (!epochExists.success) getLogger().warn('Session epoch store is unreadable');
-  const revocationInit = stores.sessionRevocations().initialize(
-    now, !epochExists.success || epochExists.data,
-  );
+  if (!epochExists.success) return sessionStoreFailure('Session epoch store is unreadable');
+  const revocations = stores.sessionRevocations();
+  if (!epochExists.data) return initializeFirstStart(revocations, epochStore, now);
+  const current = epochStore.current(now);
+  if (!current.success) return sessionStoreFailure('Session epoch store is unreadable');
+  const revocationInit = revocations.initialize(now, current.data);
+  if (revocationInit.success) return { isReady: true, reason: '' };
+  return repairRevocations(revocations, epochStore, now);
+}
+
+/**
+ * Initializes both session stores on a first deployment.
+ * @param revocations - Revocation store.
+ * @param epochStore - Epoch store.
+ * @param now - Current epoch milliseconds.
+ * @returns The initialization result.
+ */
+function initializeFirstStart(
+  revocations: SessionRevocationStore, epochStore: SessionEpochStore, now: number,
+): { isReady: boolean; reason: string } {
+  const revocationInit = revocations.initialize(now);
   if (!revocationInit.success) {
     return sessionStoreFailure(`Session revocation store unavailable: ${revocationInit.message}`);
   }
   const epochInit = epochStore.initialize(now);
   if (!epochInit.success) {
     return sessionStoreFailure(`Session epoch store unavailable: ${epochInit.message}`);
+  }
+  return { isReady: true, reason: '' };
+}
+
+/**
+ * Repairs a missing/damaged/stale revocation list by advancing the epoch first.
+ * @param revocations - Revocation store.
+ * @param epochStore - Epoch store.
+ * @param now - Current epoch milliseconds.
+ * @returns The initialization result.
+ */
+function repairRevocations(
+  revocations: SessionRevocationStore, epochStore: SessionEpochStore, now: number,
+): { isReady: boolean; reason: string } {
+  const bumped = epochStore.bump(now);
+  if (!bumped.success) {
+    return sessionStoreFailure(`Session epoch store cannot advance: ${bumped.message}`);
+  }
+  const reset = revocations.reset(bumped.data);
+  if (!reset.success) {
+    return sessionStoreFailure(`Session revocation reset failed: ${reset.message}`);
   }
   return { isReady: true, reason: '' };
 }
