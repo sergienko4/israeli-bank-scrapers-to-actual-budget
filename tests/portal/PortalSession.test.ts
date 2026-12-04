@@ -40,6 +40,46 @@ describe('PortalSession', () => {
       expect(result.data.typ).toBe('access');
       expect(result.data.expires).toBe(before + ACCESS_TTL_MS);
     });
+
+    it('uses an explicit issue time without extending expiry', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+      const before = Date.now();
+      const issuedAt = before + 60_000;
+      const token = createSession(
+        { google: true, password: true, fingerprint: 'fp', typ: 'access' },
+        SECRET, { ttlMs: ACCESS_TTL_MS, issuedAt },
+      );
+      const result = readSession(token, SECRET);
+      if (!isSuccess(result)) throw new Error(result.message);
+      expect(result.data.iat).toBe(issuedAt);
+      expect(result.data.expires).toBe(before + ACCESS_TTL_MS);
+    });
+
+    it('defaults iat to creation time and gives each token a unique jti', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+      const before = Date.now();
+      const payload = {
+        google: true, password: true, fingerprint: 'fp', typ: 'access' as const,
+      };
+      const numeric = readSession(
+        createSession(payload, SECRET, ACCESS_TTL_MS), SECRET,
+      );
+      const object = readSession(
+        createSession(payload, SECRET, { ttlMs: ACCESS_TTL_MS }), SECRET,
+      );
+      if (!isSuccess(numeric) || !isSuccess(object)) {
+        throw new Error('expected both tokens to parse');
+      }
+      expect(numeric.data.iat).toBe(before);
+      expect(object.data.iat).toBe(before);
+      expect(numeric.data.jti).toMatch(/^[0-9a-f-]{36}$/i);
+      expect(object.data.jti).toMatch(/^[0-9a-f-]{36}$/i);
+      expect(numeric.data.jti).not.toBe(object.data.jti);
+      expect(numeric.data.expires).toBe(before + ACCESS_TTL_MS);
+      expect(object.data.expires).toBe(before + ACCESS_TTL_MS);
+    });
   });
 
   describe('readSession', () => {
