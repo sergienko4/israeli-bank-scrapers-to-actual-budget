@@ -29,16 +29,59 @@ function leak(s, low) {
   if (low ~ /(throw|error|fail[[:space:]]*\(|pass[[:space:]]*\(|warn[[:space:]]*\(|logger|\.info[[:space:]]*\(|\.warn[[:space:]]*\(|\.error[[:space:]]*\()/ && s ~ /\$\{[^}]*(password|token|otp|otpLongTermToken|botToken|secret|digits|creditCard|\.url|\.server|card6Digits|email|userCode|nationalID)/) return 1
   return 0
 }
+function scan_line(line,    i, c, n, nextc, code, sq) {
+  sq = sprintf("%c", 39)
+  n = length(line); code = ""
+  for (i = 1; i <= n; i++) {
+    c = substr(line, i, 1)
+    nextc = (i < n) ? substr(line, i+1, 1) : ""
+    if (in_block) {
+      if (c == "*" && nextc == "/") { in_block = 0; i++ }
+      continue
+    }
+    if (in_single) {
+      code = code c
+      if (c == "\\") { i++; if (i <= n) code = code substr(line, i, 1); continue }
+      if (c == sq) in_single = 0
+      continue
+    }
+    if (in_double) {
+      code = code c
+      if (c == "\\") { i++; if (i <= n) code = code substr(line, i, 1); continue }
+      if (c == "\"") in_double = 0
+      continue
+    }
+    if (in_template) {
+      code = code c
+      if (c == "\\") { i++; if (i <= n) code = code substr(line, i, 1); continue }
+      if (c == "`") in_template = 0
+      continue
+    }
+    if (c == "/" && nextc == "/") break
+    if (c == "/" && nextc == "*") { in_block = 1; i++; continue }
+    code = code c
+    if (c == sq) in_single = 1
+    else if (c == "\"") in_double = 1
+    else if (c == "`") in_template = 1
+    else if (c == ";") boundary = 1
+  }
+  return code
+}
 function flush() {
   if (stmt != "" && leak(stmt)) print file ":" start ":" first
   stmt = ""
 }
-FNR == 1 { flush(); file = FILENAME }
+FNR == 1 {
+  flush(); file = FILENAME
+  in_block = 0; in_single = 0; in_double = 0; in_template = 0
+}
 {
-  if ($0 ~ /^[[:space:]]*(\/\/|\/\*|\*|\*\/)/) next
+  boundary = 0
+  code = scan_line($0)
+  if (code ~ /^[[:space:]]*$/) next
   if (stmt == "") { start = FNR; first = $0 }
-  stmt = stmt "\n" $0
-  if ($0 ~ /;/ || $0 ~ /^[[:space:]]*[})][[:space:]]*$/) flush()
+  stmt = stmt "\n" code
+  if (boundary || code ~ /^[[:space:]]*[})][[:space:]]*$/) flush()
 }
 END { flush() }
 ' {} +)
