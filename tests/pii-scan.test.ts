@@ -145,11 +145,49 @@ describe('check-pii.sh', () => {
   it('blocks a credential after a semicolon inside a multiline template', () => {
     writeSource('Auth/TemplateSemicolon.ts', [
       'throw new Error(`Login failed;',
-      `\${${slot('token')}}\`);`,
+      `${slot('token')}\`);`,
     ].join('\n'));
     const result = scan([fixtureRoot]);
     expect(result.status).toBe(1);
     expect(result.output).toContain('Auth/TemplateSemicolon.ts:1:');
+  });
+
+  it('blocks a leak after a regex literal containing comment markers', () => {
+    writeSource('Auth/Regex.ts', [
+      'const punctuation = /[/*]/;',
+      `throw new Error(\`bad ${slot('password')}\`);`,
+    ].join('\n'));
+    const result = scan([fixtureRoot]);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('Auth/Regex.ts:2:');
+  });
+
+  it('blocks a credential after a brace-only line inside a template', () => {
+    writeSource('Auth/TemplateBrace.ts', [
+      'throw new Error(`bad',
+      '}',
+      `${slot('token')}\`);`,
+    ].join('\n'));
+    const result = scan([fixtureRoot]);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('Auth/TemplateBrace.ts:1:');
+  });
+
+  it('ignores credential interpolation when a logger is only a parameter', () => {
+    writeSource('Clean/LoggerParam.ts', [
+      'function render(logger: ILogger) {',
+      `  const header = \`Bearer ${slot('token')}\`;`,
+      '  return header;',
+      '}',
+    ].join('\n'));
+    expect(scan([fixtureRoot]).status).toBe(0);
+  });
+
+  it('fails closed when a file cannot be parsed', () => {
+    writeSource('Broken/Leak.ts', `fail(\`bad ${slot('password')}\`;`);
+    const result = scan([fixtureRoot]);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('Broken/Leak.ts:1:');
   });
 
   it('ignores PII in a multiline non-sink expression', () => {
