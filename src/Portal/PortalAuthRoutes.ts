@@ -6,14 +6,17 @@
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
-import type { PortalAuthMode, Procedure } from '../Types/Index.js';
-import { fail, isFail } from '../Types/Index.js';
+import type { Procedure } from '../Types/Index.js';
+import { isFail } from '../Types/Index.js';
 import registerAppRoutes from './AppRoutes.js';
-import { isAuthorized } from './PortalAuthPolicy.js';
+import {
+  type ISessionChecks,
+  PORTAL_SESSION_COOKIE, registerGuardHook, registerStatusRoute, sessionOf,
+} from './PortalAuthGuard.js';
 import type PortalConfigStore from './PortalConfigStore.js';
 import { type IGrantArgs, registerGoogleRoutes } from './PortalGoogleRoutes.js';
 import { verifyPassword } from './PortalPassword.js';
-import { LOGIN_MAX, RATE_WINDOW, STATUS_MAX } from './PortalRateLimit.js';
+import { LOGIN_MAX, RATE_WINDOW } from './PortalRateLimit.js';
 import {
   credentialFingerprint, type IPortalRuntime, portalCookieOptions,
   resolveLiveRuntime, type RuntimeAccessor,
@@ -23,55 +26,12 @@ import {
   ACCESS_TTL_MS, COOKIE_TTL_MS, createSession,
 } from './PortalSession.js';
 import type { IPortalStores } from './PortalStores.js';
-import { bearerSessionOf, type FamilyStatus, verifyToken } from './PortalTokenAuth.js';
-
-const COOKIE = 'portal_session';
+import type { FamilyStatus } from './PortalTokenAuth.js';
+import SessionState from './SessionState.js';
 
 /** What the legacy token route says when a password alone cannot be enough. */
 export const BOTH_MODE_REFUSAL =
   "Password alone cannot satisfy authMode 'both'. Use /auth/app/authorize.";
-
-/** Public auth status for the login UI: configured mode + satisfied factors. */
-export interface IAuthStatus {
-  authMode: PortalAuthMode;
-  google: boolean;
-  password: boolean;
-  email: string | null;
-  authorized: boolean;
-}
-
-/**
- * Reads and verifies the session cookie from a request, then rejects it unless
- * it was minted as a cookie session and its embedded credential fingerprint
- * still matches the live credentials — so a password rotation or allow-list
- * change evicts every session issued before it, and an API access token cannot
- * be pasted into the cookie to impersonate one.
- * @param req - Incoming request.
- * @param rt - Live runtime carrying the session secret + current credentials.
- * @returns Procedure with the session payload, or failure when absent/invalid/stale.
- */
-export function sessionOf(req: FastifyRequest, rt: IPortalRuntime): Procedure<ISessionPayload> {
-  const raw = req.cookies[COOKIE];
-  if (!raw) return fail('No session cookie');
-  return verifyToken(raw, rt, { expected: 'cookie' });
-}
-
-/**
- * Resolves the request's session from either transport: the `portal_session`
- * cookie (web SPA) first, then an `Authorization: Bearer` token (native/API
- * clients). Each transport only accepts a token minted for it, but both prove
- * the same factors to the guard.
- * @param req - Incoming request.
- * @param rt - Live runtime carrying the session secret + current credentials.
- * @param familyStatus - Live refresh-family checker for bearer tokens.
- * @returns Procedure with the session payload, or failure when neither is valid.
- */
-function resolveSession(
-  req: FastifyRequest, rt: IPortalRuntime, familyStatus?: FamilyStatus,
-): Procedure<ISessionPayload> {
-  const cookie = sessionOf(req, rt);
-  return isFail(cookie) ? bearerSessionOf(req, rt, { familyStatus }) : cookie;
-}
 
 /**
  * Writes a session cookie, merging the new factor onto any existing one and
@@ -88,64 +48,8 @@ function grant(args: IGrantArgs): { granted: true } {
   const payload = { ...base, ...factor, fingerprint, typ: 'cookie' as const };
   const token = createSession(payload, runtime.sessionSecret, COOKIE_TTL_MS);
   const cookieOpts = portalCookieOptions(runtime);
-  reply.setCookie(COOKIE, token, cookieOpts);
+  reply.setCookie(PORTAL_SESSION_COOKIE, token, cookieOpts);
   return { granted: true };
-}
-
-/**
- * Whether the request matched a protected `/api/*` route. Decided from the
- * router's matched route template, not the raw URL, so a percent-encoded path
- * like `/%61pi/config` — which Fastify decodes to `/api/config` before route
- * matching — cannot slip past a raw-prefix check and reach a handler unguarded.
- * @param req - Incoming request (this global preHandler runs after routing).
- * @returns True when the matched route path is under `/api/`.
- */
-function isApiRoute(req: FastifyRequest): boolean {
-  return (req.routeOptions.url ?? '').startsWith('/api/');
-}
-
-/**
- * Guards /api/* paths: denies unless the session satisfies the auth mode.
- * @param req - Request.
- * @param reply - Reply.
- * @param ctx - Runtime and live family checker.
- * @param ctx.rt - Live runtime.
- * @param ctx.familyStatus - Live refresh-family checker.
- * @returns True when the request may proceed; sends 401 and returns false otherwise.
- */
-function guardApi(
-  req: FastifyRequest, reply: FastifyReply,
-  ctx: { rt: IPortalRuntime; familyStatus?: FamilyStatus },
-): boolean {
-  if (!isApiRoute(req)) return true;
-  const result = resolveSession(req, ctx.rt, ctx.familyStatus);
-  const isAllowed = isFail(result) ? false : isAuthorized(result.data, ctx.rt.authMode);
-  if (!isAllowed) reply.code(401).send({ error: 'Unauthorized' });
-  return isAllowed;
-}
-
-/**
- * Reports the configured auth mode plus which factors the caller's current
- * session already satisfies, so the login UI can show the right next step and
- * acknowledge a completed factor (e.g. Google done, password still pending in
- * `both` mode) instead of re-showing an identical login form.
- * @param req - Incoming request (carries the session cookie).
- * @param rt - Resolved portal runtime.
- * @param familyStatus - Live refresh-family checker for bearer tokens.
- * @returns Auth mode, per-factor flags, email, and overall authorization.
- */
-function authStatus(
-  req: FastifyRequest, rt: IPortalRuntime, familyStatus?: FamilyStatus,
-): IAuthStatus {
-  const result = resolveSession(req, rt, familyStatus);
-  const session = isFail(result) ? null : result.data;
-  return {
-    authMode: rt.authMode,
-    google: session?.google ?? false,
-    password: session?.password ?? false,
-    email: session?.email ?? null,
-    authorized: session ? isAuthorized(session, rt.authMode) : false,
-  };
 }
 
 /**
@@ -265,40 +169,38 @@ function liveAccessor(boot: IPortalRuntime, store: PortalConfigStore): RuntimeAc
 }
 
 /**
- * Registers the rate-limited `/auth/status` route reporting the live auth mode
- * plus the caller's satisfied factors.
- * @param app - Fastify instance.
- * @param live - Accessor returning the current per-request portal runtime.
- * @param familyStatus - Live refresh-family checker for bearer tokens.
- * @returns Confirmation that the status route is registered.
+ * Builds the live refresh-family checker from the portal store bag.
+ * @param stores - The portal's runtime stores.
+ * @param live - Accessor returning the current runtime.
+ * @returns The family checker used by the guard and app routes.
  */
-function registerStatusRoute(
-  app: FastifyInstance, live: RuntimeAccessor, familyStatus?: FamilyStatus,
-): { registered: true } {
-  const statusLimit = { config: { rateLimit: { max: STATUS_MAX, timeWindow: RATE_WINDOW } } };
-  app.get('/auth/status', statusLimit, (req, reply) => {
+function buildFamilyStatus(
+  stores: IPortalStores, live: RuntimeAccessor,
+): FamilyStatus {
+  return (family) => {
     const rt = live();
-    const status = authStatus(req, rt, familyStatus);
-    return reply.send(status);
-  });
-  return { registered: true };
+    return stores.appTokens(rt.app.refreshTokenTtlDays).familyStatus(family);
+  };
 }
 
 /**
- * Registers the global preHandler that guards `/api/*` against the live auth mode.
- * @param app - Fastify instance.
- * @param live - Accessor returning the current per-request portal runtime.
- * @param familyStatus - Live refresh-family checker for bearer tokens.
- * @returns Confirmation that the guard hook is registered.
+ * Builds one durable session state from the portal store bag.
+ * @param stores - The portal's runtime stores.
+ * @returns The revocation/epoch checker.
  */
-function registerGuardHook(
-  app: FastifyInstance, live: RuntimeAccessor, familyStatus?: FamilyStatus,
-): { registered: true } {
-  app.addHook('preHandler', (req, reply, done) => {
-    const rt = live();
-    if (guardApi(req, reply, { rt, familyStatus })) done();
-  });
-  return { registered: true };
+function buildSessionState(stores: IPortalStores): SessionState {
+  return new SessionState(stores.sessionRevocations(), stores.sessionEpoch());
+}
+
+/**
+ * Binds the exported cookie reader to one durable state instance.
+ * @param state - Durable revocation/epoch state.
+ * @returns A cookie reader that checks that state.
+ */
+function statefulSessionOf(
+  state: SessionState,
+): (req: FastifyRequest, rt: IPortalRuntime) => Procedure<ISessionPayload> {
+  return (req, rt) => sessionOf(req, rt, { state });
 }
 
 /** What the auth routes need. */
@@ -325,24 +227,18 @@ export function registerAuthRoutes(
   app: FastifyInstance, deps: IAuthRouteDeps,
 ): { registered: true } {
   const live = liveAccessor(deps.boot, deps.config);
-  /**
-   * Checks whether an access token's refresh family is still live.
-   * @param family - Family id from the access token.
-   * @returns Procedure with true when the family is live.
-   */
-  const familyStatus: FamilyStatus = (family) => {
-    const rt = live();
-    const tokens = deps.stores.appTokens(rt.app.refreshTokenTtlDays);
-    return tokens.familyStatus(family);
-  };
-  registerStatusRoute(app, live, familyStatus);
+  const familyStatus = buildFamilyStatus(deps.stores, live);
+  const state = buildSessionState(deps.stores);
+  const checks: ISessionChecks = { state, familyStatus };
+  const appSessionOf = statefulSessionOf(state);
+  registerStatusRoute(app, live, checks);
   registerLoginRoute(app, live);
   registerTokenRoute(app, live);
-  app.post('/auth/logout', (_req, reply) => reply.clearCookie(COOKIE, { path: '/' }).send({ ok: true }));
+  app.post('/auth/logout', (_req, reply) => reply.clearCookie(PORTAL_SESSION_COOKIE, { path: '/' }).send({ ok: true }));
   registerGoogleRoutes(app, live, grant);
   registerAppRoutes(app, {
-    live, sessionOf, stores: deps.stores, familyStatus,
+    live, sessionOf: appSessionOf, stores: deps.stores, familyStatus,
   });
-  registerGuardHook(app, live, familyStatus);
+  registerGuardHook(app, live, checks);
   return { registered: true };
 }

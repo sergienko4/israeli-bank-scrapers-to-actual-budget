@@ -5,6 +5,7 @@ import { credentialFingerprint, type IPortalRuntime } from '../../src/Portal/Por
 import { hashPassword } from '../../src/Portal/PortalPassword.js';
 import { ACCESS_TTL_MS, COOKIE_TTL_MS, createSession } from '../../src/Portal/PortalSession.js';
 import { bearerSessionOf, verifyToken } from '../../src/Portal/PortalTokenAuth.js';
+import type SessionState from '../../src/Portal/SessionState.js';
 import { fail, isFail, succeed } from '../../src/Types/Index.js';
 import { fakePortalConfig, fakePortalRuntime } from '../helpers/portalFactories.js';
 
@@ -133,6 +134,21 @@ describe('verifyToken', () => {
     });
     expect(isFail(result)).toBe(true);
     if (isFail(result)) expect(result.message).toBe('App token store is damaged');
+  });
+
+  it('rejects a cookie whose durable state check fails', () => {
+    const rt = fakePortalRuntime();
+    const state = { check: () => fail('Session revoked') } as unknown as SessionState;
+    const result = verifyToken(cookieTokenFor(rt), rt, { expected: 'cookie', state });
+    expect(isFail(result)).toBe(true);
+    if (isFail(result)) expect(result.message).toBe('Session revoked');
+  });
+
+  it('accepts a cookie whose durable state check succeeds', () => {
+    const rt = fakePortalRuntime();
+    const state = { check: () => succeed({ valid: true as const }) } as unknown as SessionState;
+    const result = verifyToken(cookieTokenFor(rt), rt, { expected: 'cookie', state });
+    expect(result.success).toBe(true);
   });
 });
 

@@ -4,9 +4,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 
 import { AppTokenStore } from '../../src/Portal/AppTokenStore.js';
+import { readSession } from '../../src/Portal/PortalSession.js';
 import PortalConfigStore from '../../src/Portal/PortalConfigStore.js';
 import { buildPortal, startPortal } from '../../src/Portal/PortalServer.js';
 import openPortalStores from '../../src/Portal/PortalStores.js';
+import SessionRevocationStore from '../../src/Portal/SessionRevocationStore.js';
+import createNodeFileSystem from '../../src/Storage/NodeFileSystem.js';
+import { isFail, isSuccess } from '../../src/Types/Index.js';
 import { fakeBankConfig, fakeValidBankConfigFor } from '../helpers/factories.js';
 import { fakePortalConfig, fakePortalRuntime, PORTAL_TEST_PASSWORD, seedConfigDir } from '../helpers/portalFactories.js';
 import FakeFileSystem from '../storage/FakeFileSystem.js';
@@ -84,6 +88,23 @@ describe('PortalServer routes (password mode)', () => {
 
   it('guards /api/config with 401 when no cookie is present', async () => {
     const res = await app.inject({ method: 'GET', url: '/api/config' });
+    expect(res.statusCode).toBe(401);
+  });
+
+  it('rejects a cookie whose jti was revoked', async () => {
+    const cookie = await loginCookie();
+    const session = readSession(cookie, fakePortalRuntime().sessionSecret);
+    if (!isSuccess(session)) throw new Error(session.message);
+    const { jti, iat, expires } = session.data;
+    if (jti === undefined || iat === undefined) throw new Error('missing session identity');
+    const revocations = new SessionRevocationStore(
+      createNodeFileSystem(), process.env.SESSION_REVOCATIONS_PATH ?? '',
+    );
+    const revoked = revocations.revoke(jti, expires, { iat, now: Date.now() });
+    if (isFail(revoked)) throw new Error(revoked.message);
+    const res = await app.inject({
+      method: 'GET', url: '/api/config', cookies: { portal_session: cookie },
+    });
     expect(res.statusCode).toBe(401);
   });
 
