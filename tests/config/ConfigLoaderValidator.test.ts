@@ -500,4 +500,17 @@ describe('validateDataDirContainment', () => {
     if (isFail(result)) throw new Error(result.message);
     expect(result.data.resolved).toMatch(/[/\\]data$/);
   });
+
+  it('treats an empty data directory base as the default', () => {
+    process.env.ACTUAL_DATA_DIR = '';
+    expect(isFail(validateDataDirContainment('./config'))).toBe(true);
+  });
+
+  it('normalizes surrounding whitespace in the configured data directory', () => {
+    delete process.env.ACTUAL_DATA_DIR;
+    const clean = validateDataDirContainment('./data');
+    const spaced = validateDataDirContainment(' ./data ');
+    if (isFail(clean) || isFail(spaced)) throw new Error('expected both to be contained');
+    expect(spaced.data.resolved).toBe(clean.data.resolved);
+  });
 });

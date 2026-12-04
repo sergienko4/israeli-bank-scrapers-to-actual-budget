@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import resolveWithin from '../../src/Storage/PathContainment.js';
+import resolveWithin, { resolveDataDir, resolveLogDir } from '../../src/Storage/PathContainment.js';
 
 const roots: string[] = [];
 
@@ -91,5 +91,31 @@ describe('resolveWithin', () => {
     const { base, outside } = makeRoots();
     symlinkSync(join(outside, 'missing'), join(base, 'dangling'));
     expect(() => resolveWithin(base, `${join(base, 'dangling')}${sep}${sep}child`)).toThrow(/dangling/);
+  });
+
+  it('trims surrounding whitespace in the data directory', () => {
+    expect(resolveDataDir(' ./data ')).toBe(resolveDataDir('./data'));
+  });
+
+  it('ignores an empty ACTUAL_DATA_DIR base', () => {
+    const previous = process.env.ACTUAL_DATA_DIR;
+    process.env.ACTUAL_DATA_DIR = '';
+    try {
+      expect(() => resolveDataDir('./config')).toThrow(/escapes/);
+    } finally {
+      if (previous === undefined) delete process.env.ACTUAL_DATA_DIR;
+      else process.env.ACTUAL_DATA_DIR = previous;
+    }
+  });
+
+  it('ignores an empty LOG_DIR base', () => {
+    const previous = process.env.LOG_DIR;
+    process.env.LOG_DIR = '';
+    try {
+      expect(() => resolveLogDir('./config')).toThrow(/escapes/);
+    } finally {
+      if (previous === undefined) delete process.env.LOG_DIR;
+      else process.env.LOG_DIR = previous;
+    }
   });
 });

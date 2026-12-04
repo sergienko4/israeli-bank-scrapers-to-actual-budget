@@ -158,8 +158,9 @@ export function validateProxy(proxy: IProxyConfig): Procedure<{ valid: true }> {
 export function validateDataDirContainment(
   dataDir?: string,
 ): Procedure<{ valid: true; resolved: string }> {
-  const base = process.env.ACTUAL_DATA_DIR ?? './data';
-  const candidate = typeof dataDir === 'string' && dataDir.trim() ? dataDir : './data';
+  const base = process.env.ACTUAL_DATA_DIR || './data';
+  const trimmed = typeof dataDir === 'string' ? dataDir.trim() : '';
+  const candidate = trimmed || './data';
   try {
     const resolved = resolveWithin(base, candidate);
     return succeed({ valid: true as const, resolved });

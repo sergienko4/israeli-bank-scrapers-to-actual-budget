@@ -120,7 +120,7 @@ export default function resolveWithin(base: string, candidate: string): string {
  */
 export function resolveDataDir(dataDir?: string): string {
   const candidate = dataDir?.trim() || './data';
-  return resolveWithin(process.env.ACTUAL_DATA_DIR ?? './data', candidate);
+  return resolveWithin(process.env.ACTUAL_DATA_DIR || './data', candidate);
 }
 
 /**
@@ -129,6 +129,6 @@ export function resolveDataDir(dataDir?: string): string {
  * @returns The real resolved log path.
  */
 export function resolveLogDir(logDir: string): string {
-  const base = process.env.LOG_DIR ?? './logs';
+  const base = process.env.LOG_DIR || './logs';
   return resolveWithin(base, logDir);
 }
