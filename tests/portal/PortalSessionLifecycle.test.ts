@@ -146,6 +146,39 @@ describe('logout', () => {
     expect(isSuccess(state.check(parsedNewer.data))).toBe(true);
   });
 
+  it('keeps a live session when an old expired cookie is replayed after logout', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    const rt = fakePortalRuntime();
+    const expired = createSession(
+      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
+      rt.sessionSecret, HOUR,
+    );
+    vi.setSystemTime(NOW + 2 * HOUR);
+    await logout(reqWith(expired), replyDouble().reply, { rt, state });
+
+    const newer = createSession(
+      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
+      rt.sessionSecret, 2 * HOUR,
+    );
+    const live = createSession(
+      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
+      rt.sessionSecret, 2 * HOUR,
+    );
+    const liveSession = readSessionIgnoringExpiry(live, rt.sessionSecret);
+    if (!isSuccess(liveSession)) throw new Error(liveSession.message);
+
+    vi.setSystemTime(NOW + 3 * HOUR);
+    await logout(reqWith(newer), replyDouble().reply, { rt, state });
+    const before = epoch.current();
+    if (!isSuccess(before)) throw new Error(before.message);
+    await logout(reqWith(expired), replyDouble().reply, { rt, state });
+    const after = epoch.current();
+    if (!isSuccess(after)) throw new Error(after.message);
+    expect(after.data).toBe(before.data);
+    expect(isSuccess(state.check(liveSession.data))).toBe(true);
+  });
+
   it('does not bump for a cookie whose fingerprint is stale', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);

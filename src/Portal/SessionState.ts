@@ -98,7 +98,7 @@ export default class SessionState {
     const floor = Math.max(iat, bound.data);
     const current = this._epoch.current();
     if (isFail(current)) return fail('Session epoch store is unavailable');
-    if (current.data > floor) return succeed(current.data);
+    if (current.data > iat) return this._epoch.reconcile(current.data, bound.data);
     const target = Math.max(now, floor + 1);
     return this._epoch.reconcile(target, floor);
   }
