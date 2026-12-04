@@ -54,7 +54,7 @@ function isSink(node) {
   if (ts.isThrowStatement(node)) return true;
   if (ts.isNewExpression(node) || ts.isCallExpression(node)) {
     const callee = node.expression.getText();
-    if (callee === 'Error') return true;
+    if (/Error$/.test(callee)) return true;
     if (/^(fail|pass|warn)$/.test(callee)) return true;
     if (/\.(warn|info|error|debug)$/.test(callee)) return true;
   }

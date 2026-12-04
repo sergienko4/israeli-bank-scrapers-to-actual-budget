@@ -190,6 +190,16 @@ describe('check-pii.sh', () => {
     expect(result.output).toContain('Broken/Leak.ts:1:');
   });
 
+  it('blocks a credential in an error subclass constructed before throwing', () => {
+    writeSource('Auth/Subclass.ts', [
+      `const err = new TypeError(\`bad ${slot('password')}\`);`,
+      'throw err;',
+    ].join('\n'));
+    const result = scan([fixtureRoot]);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('Auth/Subclass.ts:1:');
+  });
+
   it('ignores PII in a multiline non-sink expression', () => {
     writeSource('Auth/MultilineHeader.ts', [
       'const header = [',
