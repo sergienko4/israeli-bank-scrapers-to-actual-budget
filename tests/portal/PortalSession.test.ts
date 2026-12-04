@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { isFail, isSuccess } from '../../src/Types/Index.js';
 import {
-  ACCESS_TTL_MS, COOKIE_TTL_MS, createSession, readSession,
+  ACCESS_TTL_MS, COOKIE_TTL_MS, createSession, readSession, readSessionIgnoringExpiry,
 } from '../../src/Portal/PortalSession.js';
 
 const SECRET = 'portal-test-secret';
@@ -79,6 +79,22 @@ describe('PortalSession', () => {
       expect(numeric.data.jti).not.toBe(object.data.jti);
       expect(numeric.data.expires).toBe(before + ACCESS_TTL_MS);
       expect(object.data.expires).toBe(before + ACCESS_TTL_MS);
+    });
+  });
+
+  describe('readSessionIgnoringExpiry', () => {
+    it('returns an expired payload that readSession rejects', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+      const token = createSession(
+        { google: false, password: true, fingerprint: 'fp', typ: 'cookie' },
+        SECRET, COOKIE_TTL_MS,
+      );
+      vi.setSystemTime(new Date('2026-01-02T00:00:00Z'));
+      expect(isFail(readSession(token, SECRET))).toBe(true);
+      const ignored = readSessionIgnoringExpiry(token, SECRET);
+      expect(isSuccess(ignored)).toBe(true);
+      if (isSuccess(ignored)) expect(ignored.data.jti).toBeDefined();
     });
   });
 
