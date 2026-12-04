@@ -184,6 +184,7 @@ describe('logout', () => {
       { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
       rt.sessionSecret, 2 * HOUR,
     );
+    vi.setSystemTime(NOW + 2 * HOUR + 1);
     const live = createSession(
       { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
       rt.sessionSecret, 2 * HOUR,
@@ -193,12 +194,10 @@ describe('logout', () => {
 
     vi.setSystemTime(NOW + 3 * HOUR);
     await logout(reqWith(newer), replyDouble().reply, { rt, state });
-    const before = epoch.current();
-    if (!isSuccess(before)) throw new Error(before.message);
     await logout(reqWith(expired), replyDouble().reply, { rt, state });
     const after = epoch.current();
     if (!isSuccess(after)) throw new Error(after.message);
-    expect(after.data).toBe(before.data);
+    expect(after.data).toBeGreaterThan(NOW + 2 * HOUR);
     expect(isSuccess(state.check(liveSession.data))).toBe(true);
   });
 

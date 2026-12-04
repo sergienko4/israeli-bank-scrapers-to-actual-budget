@@ -87,29 +87,15 @@ export default class SessionState {
   }
 
   /**
-   * Advances the epoch strictly past a cookie's issue time.
+   * Advances the epoch past a cookie's issue time and the revoked bound.
    * @param iat - Cookie issue time that must stop being accepted.
-   * @param now - Current epoch milliseconds.
    * @returns Procedure with the new epoch, or a failure when unavailable.
    */
-  public bumpPast(iat: number, now: number = Date.now()): Procedure<number> {
+  public bumpPast(iat: number): Procedure<number> {
     const bound = this._epoch.revokedThrough();
     if (isFail(bound)) return fail('Session epoch store is unavailable');
     const floor = Math.max(iat, bound.data);
-    const current = this._epoch.current();
-    if (isFail(current)) return fail('Session epoch store is unavailable');
-    if (current.data > iat) return this._epoch.reconcile(current.data, bound.data);
-    const target = Math.max(now, floor + 1);
-    return this._epoch.reconcile(target, floor);
-  }
-
-  /**
-   * Advances the epoch just past one cookie's issue time.
-   * @param iat - Cookie issue time that must stop being accepted.
-   * @returns Procedure with the resulting epoch, or a failure.
-   */
-  public cutPast(iat: number): Procedure<number> {
-    return this._epoch.reconcile(iat + 1, 0);
+    return this._epoch.reconcile(floor + 1, floor);
   }
 
   /**
