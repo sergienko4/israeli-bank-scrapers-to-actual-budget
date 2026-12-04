@@ -87,7 +87,9 @@ describe('AppTokenRoutes', () => {
     const openTokens = (ttlDays: number): AppTokenStore =>
       new AppTokenStore(createNodeFileSystem(), path, ttlDays);
     app = Fastify({ logger: false });
-    registerAppTokenRoutes(app, { live: () => runtime, codes, openTokens });
+    registerAppTokenRoutes(app, {
+      live: () => runtime, codes, openTokens, issueTime: () => succeed(Date.now()),
+    });
     await app.ready();
   });
   afterEach(async () => {

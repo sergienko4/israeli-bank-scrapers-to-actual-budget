@@ -4,23 +4,23 @@
  * rejected even after a restart.
  */
 import type { Procedure } from '../Types/Index.js';
-import { fail, isFail,succeed } from '../Types/ProcedureHelpers.js';
+import { fail, isFail, succeed } from '../Types/ProcedureHelpers.js';
 import type { ISessionPayload } from './PortalSession.js';
 import type SessionEpochStore from './SessionEpochStore.js';
 import type SessionRevocationStore from './SessionRevocationStore.js';
 
 /** Checks and mutations the auth routes need from durable session state. */
 export default class SessionState {
-  /** Whether a damage-triggered epoch bump is still owed. */
+  /** Whether a damage-triggered epoch repair is still owed. */
   private _damagePending = false;
 
-  /** Minimum epoch to use for a damage bump, strictly past a cookie iat. */
+  /** Highest issue time that triggered the pending repair. */
   private _damageFloor = 0;
 
   /**
    * Binds the state to the two durable stores.
    * @param _revocations - Logout revocation list.
-   * @param _epoch - Minimum accepted issue time.
+   * @param _epoch - Minimum accepted issue time and revoked issue-time bound.
    */
   constructor(
     private readonly _revocations: SessionRevocationStore,
@@ -37,30 +37,35 @@ export default class SessionState {
     if (payload.typ === 'cookie' && (payload.jti === undefined || payload.iat === undefined)) {
       return fail('Legacy cookie session rejected');
     }
+    const stable = this.settleDamage(now);
+    if (isFail(stable)) return stable;
     if (payload.jti !== undefined) {
       const revoked = this._revocations.isRevoked(payload.jti, now);
       if (isFail(revoked)) {
         this.noteRevocationDamage(payload, now);
         return revoked;
       }
-      const isStable = this.settleDamage(payload, now);
-      if (isFail(isStable)) return isStable;
       if (revoked.data) return fail('Session revoked');
     }
-    return this.checkEpoch(payload);
+    return this.checkEpoch(payload, now);
   }
 
   /**
    * Durably revokes a cookie identifier until its expiry.
    * @param jti - Session identifier.
    * @param expiresAt - Cookie expiry.
-   * @param now - Current epoch milliseconds.
+   * @param timing - Cookie issue time and the current time.
+   * @param timing.iat - Cookie issue time.
+   * @param timing.now - Current epoch milliseconds.
    * @returns Procedure success, or a failure when the store cannot save.
    */
   public revoke(
-    jti: string, expiresAt: number, now: number = Date.now(),
+    jti: string, expiresAt: number,
+    timing: { iat: number; now?: number },
   ): Procedure<{ revoked: true }> {
-    return this._revocations.revoke(jti, expiresAt, now);
+    const noted = this._epoch.noteRevoked(timing.iat);
+    if (isFail(noted)) return fail('Session epoch store is unavailable');
+    return this._revocations.revoke(jti, expiresAt, timing);
   }
 
   /**
@@ -79,65 +84,77 @@ export default class SessionState {
    * @returns Procedure with the new epoch, or a failure when unavailable.
    */
   public bumpPast(iat: number, now: number = Date.now()): Procedure<number> {
-    const minimum = iat + 1;
-    const target = Math.max(now, minimum);
-    return this._epoch.bump(target);
+    const target = Math.max(now, iat + 1);
+    return this._epoch.reconcile(target, iat);
   }
 
   /**
-   * Marks damage and attempts the epoch bump immediately, keeping it pending
-   * when the write fails so the next healthy read retries before accepting.
-   * @param payload - Session payload whose iat sets the floor.
-   * @param now - Current epoch milliseconds.
-   * @returns Whether a bump is still owed.
+   * Returns the issue time a new token may use without predating the epoch.
+   * @param now - Current wall-clock milliseconds.
+   * @returns Procedure with the issue time, or a failure when state is unusable.
    */
-  private noteRevocationDamage(
-    payload: ISessionPayload, now: number,
-  ): { pending: boolean } {
+  public issueTime(now: number = Date.now()): Procedure<number> {
+    if (this._damagePending) return fail('Session state is unavailable');
+    const epoch = this._epoch.current();
+    if (isFail(epoch)) return epoch;
+    const marker = this._revocations.marker(now);
+    if (isFail(marker)) return marker;
+    if (epoch.data < marker.data) return fail('Session state is inconsistent');
+    const issuedAt = Math.max(now, epoch.data);
+    return succeed(issuedAt);
+  }
+
+  /**
+   * Marks damage and raises the epoch past every revoked cookie.
+   * @param payload - Session payload whose iat raises the floor.
+   * @param now - Current epoch milliseconds.
+   */
+  private noteRevocationDamage(payload: ISessionPayload, now: number): void {
     this._damagePending = true;
-    this.raiseDamageFloor(payload);
-    const target = Math.max(now, this._damageFloor);
-    const bumped = this._epoch.bump(target);
-    if (bumped.success) this._damagePending = false;
-    return { pending: this._damagePending };
+    const bound = this._epoch.revokedThrough();
+    const floor = Math.max(
+      this._damageFloor, bound.success ? bound.data : 0, payload.iat ?? 0,
+    );
+    this._damageFloor = floor;
+    const target = Math.max(now, floor + 1);
+    this._epoch.reconcile(target, floor);
   }
 
   /**
-   * Requires a pending damage bump to succeed before accepting a cookie.
-   * @param payload - Session payload whose iat sets the floor.
+   * Requires a pending damage repair to succeed before accepting a session.
    * @param now - Current epoch milliseconds.
-   * @returns Procedure success when no bump is owed or it succeeded.
+   * @returns Procedure success when no repair is owed or it succeeded.
    */
-  private settleDamage(
-    payload: ISessionPayload, now: number,
-  ): Procedure<{ valid: true }> {
+  private settleDamage(now: number): Procedure<{ valid: true }> {
     if (!this._damagePending) return succeed({ valid: true as const });
-    this.raiseDamageFloor(payload);
-    const target = Math.max(now, this._damageFloor);
-    const bumped = this._epoch.bump(target);
-    if (isFail(bumped)) return fail('Revocation state is unavailable');
+    const marker = this._revocations.marker(now);
+    if (isFail(marker)) return fail('Revocation state is unavailable');
+    const bound = this._epoch.revokedThrough();
+    if (isFail(bound)) return fail('Revocation state is unavailable');
+    const floor = Math.max(bound.data, this._damageFloor);
+    const target = Math.max(floor + 1, marker.data);
+    const raised = this._epoch.reconcile(target, floor);
+    if (isFail(raised)) return fail('Revocation state is unavailable');
     this._damagePending = false;
+    this._damageFloor = 0;
     return succeed({ valid: true as const });
   }
 
   /**
-   * Raises the damage floor strictly past the payload's issue time.
-   * @param payload - Session payload being checked.
-   */
-  private raiseDamageFloor(payload: ISessionPayload): void {
-    if (payload.iat === undefined) return;
-    this._damageFloor = Math.max(this._damageFloor, payload.iat + 1);
-  }
-
-  /**
-   * Checks the payload's issue time against the durable epoch.
+   * Checks the payload's issue time against the durable epoch and marker.
    * @param payload - Signature-verified session payload.
+   * @param now - Current epoch milliseconds.
    * @returns Procedure success when the issue time is current.
    */
-  private checkEpoch(payload: ISessionPayload): Procedure<{ valid: true }> {
-    if (payload.iat === undefined) return succeed({ valid: true as const });
+  private checkEpoch(
+    payload: ISessionPayload, now: number,
+  ): Procedure<{ valid: true }> {
     const epoch = this._epoch.current();
     if (isFail(epoch)) return epoch;
+    const marker = this._revocations.marker(now);
+    if (isFail(marker)) return marker;
+    if (epoch.data < marker.data) return fail('Session state is inconsistent');
+    if (payload.iat === undefined) return succeed({ valid: true as const });
     if (payload.iat < epoch.data) return fail('Session epoch changed');
     return succeed({ valid: true as const });
   }

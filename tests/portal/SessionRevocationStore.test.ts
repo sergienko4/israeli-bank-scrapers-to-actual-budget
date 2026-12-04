@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import SessionRevocationStore from '../../src/Portal/SessionRevocationStore.js';
+import { COOKIE_TTL_MS } from '../../src/Portal/PortalSession.js';
 import createNodeFileSystem from '../../src/Storage/NodeFileSystem.js';
 import { isFail, isSuccess } from '../../src/Types/Index.js';
 
@@ -37,7 +38,7 @@ describe('SessionRevocationStore', () => {
 
   it('revokes a jti until its expiry and persists it', () => {
     store.initialize(NOW);
-    expect(isSuccess(store.revoke('jti-a', NOW + HOUR, NOW))).toBe(true);
+    expect(isSuccess(store.revoke('jti-a', NOW + HOUR, { iat: NOW, now: NOW }))).toBe(true);
     const reopened = new SessionRevocationStore(createNodeFileSystem(), path);
     const revoked = reopened.isRevoked('jti-a', NOW + 1);
     if (isFail(revoked)) throw new Error(revoked.message);
@@ -46,10 +47,38 @@ describe('SessionRevocationStore', () => {
 
   it('forgets a jti after the cookie expiry', () => {
     store.initialize(NOW);
-    store.revoke('jti-a', NOW + HOUR, NOW);
+    store.revoke('jti-a', NOW + HOUR, { iat: NOW, now: NOW });
     const revoked = store.isRevoked('jti-a', NOW + HOUR + 1);
     if (isFail(revoked)) throw new Error(revoked.message);
     expect(revoked.data).toBe(false);
+  });
+
+  it('reports whether the file exists without creating one', () => {
+    const absent = store.exists(NOW);
+    if (isFail(absent)) throw new Error(absent.message);
+    expect(absent.data).toBe(false);
+    store.initialize(NOW);
+    const present = store.exists(NOW);
+    if (isFail(present)) throw new Error(present.message);
+    expect(present.data).toBe(true);
+  });
+
+  it('returns the newest revoked issue time', () => {
+    store.initialize(NOW);
+    store.revoke('jti-a', NOW + HOUR, { iat: NOW + 10, now: NOW });
+    store.revoke('jti-b', NOW + HOUR, { iat: NOW + 20, now: NOW });
+    const latest = store.latestIssuedAt(NOW);
+    if (isFail(latest)) throw new Error(latest.message);
+    expect(latest.data).toBe(NOW + 20);
+  });
+
+  it('derives an issue time for a legacy entry that stored only its expiry', () => {
+    writeFileSync(path, JSON.stringify({
+      revoked: [{ jti: 'jti-a', expiresAt: NOW + HOUR }], epoch: NOW,
+    }));
+    const latest = store.latestIssuedAt(NOW);
+    if (isFail(latest)) throw new Error(latest.message);
+    expect(latest.data).toBe(NOW + HOUR - COOKIE_TTL_MS);
   });
 
   it('treats a missing file as damage when the epoch already existed', () => {
@@ -62,13 +91,13 @@ describe('SessionRevocationStore', () => {
   it('fails closed on a damaged file and refuses to write it', () => {
     writeFileSync(path, 'not-json{');
     expect(isFail(store.isRevoked('jti-a', NOW))).toBe(true);
-    expect(isFail(store.revoke('jti-a', NOW + HOUR, NOW))).toBe(true);
+    expect(isFail(store.revoke('jti-a', NOW + HOUR, { iat: NOW, now: NOW }))).toBe(true);
     expect(readFileSync(path, 'utf8')).toBe('not-json{');
   });
 
   it('resets to an empty list stamped with the new epoch', () => {
     store.initialize(NOW);
-    store.revoke('jti-a', NOW + HOUR, NOW);
+    store.revoke('jti-a', NOW + HOUR, { iat: NOW, now: NOW });
     expect(isSuccess(store.reset(NOW + 10))).toBe(true);
     expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ revoked: [], epoch: NOW + 10 });
   });

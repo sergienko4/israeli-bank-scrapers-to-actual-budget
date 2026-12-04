@@ -85,6 +85,11 @@ export SESSION_EPOCH_PATH="$PWD/data/session-epoch.json"
 export SESSION_REVOCATIONS_PATH="$PWD/data/session-revocations.json"
 ```
 
+Once the revocation file exists, losing the epoch file is treated as damage:
+the portal refuses to start rather than recreate a lower cutoff that could
+revive logged-out cookies. To reset every browser session, delete both files
+together and restart.
+
 ## Run in Docker
 
 The portal turns the importer's Docker deployment into a web-managed one: instead

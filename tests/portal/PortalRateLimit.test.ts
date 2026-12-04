@@ -15,7 +15,7 @@ import {
   LOGIN_MAX, OAUTH_MAX, RATE_WINDOW, REFRESH_MAX, STATUS_MAX,
 } from '../../src/Portal/PortalRateLimit.js';
 import createNodeFileSystem from '../../src/Storage/NodeFileSystem.js';
-import { fail } from '../../src/Types/Index.js';
+import { fail, succeed } from '../../src/Types/Index.js';
 import { fakePortalRuntime } from '../helpers/portalFactories.js';
 
 let app: FastifyInstance;
@@ -58,8 +58,10 @@ describe('PortalRateLimit app routes', () => {
     await app.register(rateLimit, { global: false });
     registerAppAuthRoutes(app, { live, codes, sessionOf: () => fail('No session') });
     const openTokens = (): AppTokenStore => tokens;
-    registerAppTokenRoutes(app, { live, codes, openTokens });
-    registerAppRefreshRoutes(app, { live, openTokens });
+    registerAppTokenRoutes(app, {
+      live, codes, openTokens, issueTime: () => succeed(Date.now()),
+    });
+    registerAppRefreshRoutes(app, { live, openTokens, issueTime: () => succeed(Date.now()) });
     await app.ready();
   });
   afterEach(async () => {

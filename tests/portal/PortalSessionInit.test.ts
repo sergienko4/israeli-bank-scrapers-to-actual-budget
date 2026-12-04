@@ -2,12 +2,17 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import PortalConfigStore from '../../src/Portal/PortalConfigStore.js';
+import { createSession } from '../../src/Portal/PortalSession.js';
+import { logout } from '../../src/Portal/PortalSessionLifecycle.js';
 import { buildPortal } from '../../src/Portal/PortalServer.js';
 import createNodeFileSystem from '../../src/Storage/NodeFileSystem.js';
 import SessionEpochStore from '../../src/Portal/SessionEpochStore.js';
+import SessionRevocationStore from '../../src/Portal/SessionRevocationStore.js';
+import SessionState from '../../src/Portal/SessionState.js';
 import { seedConfigDir } from '../helpers/portalFactories.js';
 import { fakePortalRuntime } from '../helpers/portalFactories.js';
 
@@ -35,6 +40,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   if (previousEpoch === undefined) delete process.env.SESSION_EPOCH_PATH;
   else process.env.SESSION_EPOCH_PATH = previousEpoch;
   if (previousRevocations === undefined) delete process.env.SESSION_REVOCATIONS_PATH;
@@ -52,16 +58,51 @@ describe('portal session initialization', () => {
     expect(readFileSync(epochPath, 'utf8')).toBe(JSON.stringify({ epoch: NOW }));
   });
 
-  it('rebuilds a missing epoch above a surviving revocation marker', async () => {
-    writeFileSync(revocationsPath, JSON.stringify({ revoked: [], epoch: NOW + 60 }));
-    const app = await buildPortal(fakePortalRuntime(), new PortalConfigStore(configPath));
-    await app.close();
+  it('fails closed when the epoch is missing after deployment', async () => {
+    const revocations = JSON.stringify({ revoked: [], epoch: NOW + 60 });
+    writeFileSync(revocationsPath, revocations);
+    await expect(
+      buildPortal(fakePortalRuntime(), new PortalConfigStore(configPath)),
+    ).rejects.toThrow(/epoch/i);
+    expect(readFileSync(revocationsPath, 'utf8')).toBe(revocations);
+  });
+
+  it('fails closed after a logout fallback bump loses the epoch', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW + 60);
+    const runtime = fakePortalRuntime();
     const epochStore = new SessionEpochStore(createNodeFileSystem(), epochPath);
-    const current = epochStore.current();
-    if (!current.success) throw new Error(current.message);
-    expect(current.data).toBeGreaterThan(NOW + 60);
-    const revoked = JSON.parse(readFileSync(revocationsPath, 'utf8')) as { epoch: number };
-    expect(revoked.epoch).toBe(NOW + 60);
+    const revocations = new SessionRevocationStore(createNodeFileSystem(), revocationsPath);
+    epochStore.initialize(NOW);
+    revocations.initialize(NOW);
+    const state = new SessionState(revocations, epochStore);
+    const token = createSession(
+      { google: false, password: true, fingerprint: 'fp', typ: 'cookie' },
+      runtime.sessionSecret, { ttlMs: 60_000, issuedAt: NOW + 60 },
+    );
+    writeFileSync(revocationsPath, 'not-json{');
+    const clearCookie = vi.fn();
+    const code = vi.fn();
+    const send = vi.fn();
+    const reply = { clearCookie, code, send } as unknown as FastifyReply;
+    clearCookie.mockReturnValue(reply);
+    code.mockReturnValue(reply);
+    send.mockReturnValue(reply);
+    await logout(
+      { cookies: { portal_session: token } } as unknown as FastifyRequest,
+      reply, { rt: runtime, state },
+    );
+    const bumped = epochStore.current();
+    if (!bumped.success) throw new Error(bumped.message);
+    expect(bumped.data).toBeGreaterThan(NOW + 60);
+    writeFileSync(
+      revocationsPath, JSON.stringify({ revoked: [], epoch: bumped.data }),
+    );
+    rmSync(epochPath);
+    vi.setSystemTime(NOW + 10);
+    await expect(
+      buildPortal(runtime, new PortalConfigStore(configPath)),
+    ).rejects.toThrow(/epoch/i);
   });
 
   it('can complete a first start after a transient revocation write failure', async () => {

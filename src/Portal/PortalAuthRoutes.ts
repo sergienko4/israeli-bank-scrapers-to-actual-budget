@@ -7,7 +7,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 import type { PortalAuthMode, Procedure } from '../Types/Index.js';
-import { fail, isFail } from '../Types/Index.js';
+import { fail, isFail, succeed } from '../Types/Index.js';
 import registerAppRoutes from './AppRoutes.js';
 import { isAuthorized } from './PortalAuthPolicy.js';
 import type PortalConfigStore from './PortalConfigStore.js';
@@ -91,21 +91,27 @@ function resolveSession(
 /**
  * Writes a session cookie, merging the new factor onto any existing one and
  * stamping it with the current credential fingerprint so a later credential
- * change evicts it.
+ * change evicts it. A session state failure aborts the grant instead of
+ * minting a token that the guard would immediately reject.
  * @param args - Request, reply, runtime, and partial factor flags to merge.
  * @param state - Durable session state used to reject a revoked prior cookie.
- * @returns Confirmation that the cookie was granted.
+ * @returns Procedure success when the cookie was granted.
  */
-function grant(args: IGrantArgs, state?: SessionState): { granted: true } {
+function grant(args: IGrantArgs, state?: SessionState): Procedure<{ granted: true }> {
+  const wallClock = Date.now();
+  const issued = state ? state.issueTime() : succeed(wallClock);
+  if (isFail(issued)) return fail('Session state is unavailable');
   const { req, reply, rt: runtime, factor } = args;
   const prior = sessionOf(req, runtime, { state });
   const base = isFail(prior) ? { google: false, password: false } : prior.data;
   const fingerprint = credentialFingerprint(runtime);
   const payload = { ...base, ...factor, fingerprint, typ: 'cookie' as const };
-  const token = createSession(payload, runtime.sessionSecret, COOKIE_TTL_MS);
+  const token = createSession(payload, runtime.sessionSecret, {
+    ttlMs: COOKIE_TTL_MS, issuedAt: issued.data,
+  });
   const cookieOpts = portalCookieOptions(runtime);
   reply.setCookie(PORTAL_SESSION_COOKIE, token, cookieOpts);
-  return { granted: true };
+  return succeed({ granted: true as const });
 }
 
 /**
@@ -236,7 +242,7 @@ export function registerAuthRoutes(
   app: FastifyInstance, deps: IAuthRouteDeps,
 ): { registered: true } {
   const live = liveAccessor(deps.boot, deps.config);
-  const { state, familyStatus } = authSessionDeps(deps.stores, live);
+  const { state, familyStatus, issueTime } = authSessionDeps(deps.stores, live);
   const checks = { state, familyStatus };
   /**
    * Reads the portal cookie using durable session state.
@@ -251,12 +257,14 @@ export function registerAuthRoutes(
    * @param args - Cookie grant arguments.
    * @returns Confirmation that the cookie was granted.
    */
-  const grantWithState = (args: IGrantArgs): { granted: true } => grant(args, state);
+  const grantWithState = (args: IGrantArgs): Procedure<{ granted: true }> => grant(args, state);
   registerStatusRoute(app, live, checks);
   registerLoginRoutes(app, { live, state, grant: grantWithState });
   app.post('/auth/logout', async (req, reply) => await logout(req, reply, { rt: live(), state }));
   registerGoogleRoutes(app, live, (args) => grant(args, state));
-  registerAppRoutes(app, { live, sessionOf: appSessionOf, stores: deps.stores });
+  registerAppRoutes(app, {
+    live, sessionOf: appSessionOf, stores: deps.stores, familyStatus, issueTime,
+  });
   registerGuardHook(app, live, checks);
   return { registered: true };
 }

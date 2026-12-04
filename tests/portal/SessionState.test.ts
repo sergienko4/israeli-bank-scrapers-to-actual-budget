@@ -2,9 +2,11 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ISessionPayload } from '../../src/Portal/PortalSession.js';
+import {
+  createSession, readSession, type ISessionPayload,
+} from '../../src/Portal/PortalSession.js';
 import SessionEpochStore from '../../src/Portal/SessionEpochStore.js';
 import SessionRevocationStore from '../../src/Portal/SessionRevocationStore.js';
 import SessionState from '../../src/Portal/SessionState.js';
@@ -43,6 +45,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -64,7 +67,7 @@ describe('SessionState', () => {
   });
 
   it('rejects a revoked jti', () => {
-    state.revoke('jti-a', NOW + HOUR, NOW);
+    state.revoke('jti-a', NOW + HOUR, { iat: NOW, now: NOW });
     expect(isFail(state.check(cookie(), NOW + 1))).toBe(true);
   });
 
@@ -137,5 +140,56 @@ describe('SessionState', () => {
     if (isFail(recovered)) throw new Error(recovered.message);
     const fresh = cookie({ jti: 'jti-c', iat: recovered.data });
     expect(isSuccess(state.check(fresh, NOW + 4))).toBe(true);
+  });
+
+  it('rejects a runtime repair whose marker is newer than the epoch', () => {
+    const live = cookie({ jti: 'jti-a', iat: NOW + 10 });
+    writeFileSync(
+      revocationsPath, JSON.stringify({ revoked: [], epoch: NOW + 20 }),
+    );
+    expect(isFail(state.check(live, NOW + 11))).toBe(true);
+  });
+
+  it('invalidates a revoked cookie issued after the damage trigger', () => {
+    const revoked = cookie({
+      jti: 'jti-revoked', iat: NOW + 60, expires: NOW + 60 + HOUR,
+    });
+    const trigger = cookie({
+      jti: 'jti-trigger', iat: NOW + 10, expires: NOW + 10 + HOUR,
+    });
+    state.revoke(revoked.jti ?? '', revoked.expires, { iat: revoked.iat ?? 0, now: NOW + 60 });
+    writeFileSync(revocationsPath, 'not-json{');
+    expect(isFail(state.check(trigger, NOW + 10))).toBe(true);
+    const current = epoch.current();
+    if (isFail(current)) throw new Error(current.message);
+    expect(current.data).toBeGreaterThan(NOW + 60);
+    writeFileSync(revocationsPath, JSON.stringify({ revoked: [], epoch: current.data }));
+    expect(isFail(state.check(revoked, NOW + 11))).toBe(true);
+    const fresh = cookie({
+      jti: 'jti-fresh', iat: current.data, expires: current.data + HOUR,
+    });
+    expect(isSuccess(state.check(fresh, NOW + 12))).toBe(true);
+  });
+
+  it('issues new sessions at or after a persisted future epoch', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    state.bump(NOW + 60);
+    const issued = state.issueTime(NOW + 10);
+    if (isFail(issued)) throw new Error(issued.message);
+    expect(issued.data).toBe(NOW + 60);
+    const token = createSession(
+      { google: false, password: true, fingerprint: 'fp', typ: 'cookie' },
+      'secret', { ttlMs: HOUR, issuedAt: issued.data },
+    );
+    const parsed = readSession(token, 'secret');
+    if (isFail(parsed)) throw new Error(parsed.message);
+    expect(parsed.data.iat).toBe(NOW + 60);
+    expect(isSuccess(state.check(parsed.data, NOW + 11))).toBe(true);
+  });
+
+  it('fails issuance when the epoch store is missing', () => {
+    rmSync(epochPath);
+    expect(isFail(state.issueTime(NOW))).toBe(true);
   });
 });

@@ -83,7 +83,9 @@ describe('AppRefreshRoutes', () => {
     const openTokens = (ttlDays: number): AppTokenStore =>
       new AppTokenStore(createNodeFileSystem(), path, ttlDays);
     app = Fastify({ logger: false });
-    registerAppRefreshRoutes(app, { live: () => runtime, openTokens });
+    registerAppRefreshRoutes(app, {
+      live: () => runtime, openTokens, issueTime: () => succeed(Date.now()),
+    });
     await app.ready();
   });
   afterEach(async () => {
@@ -224,7 +226,9 @@ describe('AppRefreshRoutes', () => {
       unreadableToken = issueToken();
       fileSystem.forcedFailures.set('openForRead', 'EACCES');
       app = Fastify({ logger: false });
-      registerAppRefreshRoutes(app, { live: () => runtime, openTokens: () => seeded });
+      registerAppRefreshRoutes(app, {
+        live: () => runtime, openTokens: () => seeded, issueTime: () => succeed(Date.now()),
+      });
       await app.ready();
     });
 

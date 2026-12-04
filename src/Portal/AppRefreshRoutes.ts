@@ -41,6 +41,8 @@ export interface IAppRefreshDeps {
   live: RuntimeAccessor;
   /** Opens the refresh-token store with the lifetime new tokens get. */
   openTokens: AppTokenOpener;
+  /** Earliest issue time for a new access token. */
+  issueTime: () => Procedure<number>;
 }
 
 /**
@@ -100,22 +102,25 @@ function validateRotation(
  * Rotates a refresh token and mints the access token that goes with it.
  * @param token - The refresh token presented by the app.
  * @param tokens - The token store opened for this request.
- * @param runtime - Live portal runtime.
+ * @param context - Live runtime and access-token issue time.
+ * @param context.runtime - Live portal runtime.
+ * @param context.issuedAt - Issue time for the access token.
  * @returns Procedure with the response body, or a failure naming `invalid_grant`.
  */
 export function rotateTokens(
   token: string,
   tokens: AppTokenStore,
-  runtime: IPortalRuntime,
+  context: { runtime: IPortalRuntime; issuedAt?: number },
 ): Procedure<IGrantedTokens> {
+  const { runtime, issuedAt = Date.now() } = context;
   const rotated = tokens.rotate(token);
   if (isFail(rotated)) return fail(INVALID_GRANT);
   const checked = validateRotation(rotated.data, tokens, runtime);
   if (isFail(checked)) return checked;
   const minutes = runtime.app.accessTokenTtlMinutes;
   const ttlMs = minutes * MINUTE_MS;
-  const claims = sessionOfRecord(checked.data.record, Date.now() + ttlMs);
-  const accessToken = createSession(claims, runtime.sessionSecret, ttlMs);
+  const claims = sessionOfRecord(checked.data.record, issuedAt + ttlMs);
+  const accessToken = createSession(claims, runtime.sessionSecret, { ttlMs, issuedAt });
   const body = tokenResponse(checked.data, accessToken, minutes);
   return succeed(body);
 }
@@ -136,8 +141,10 @@ function handleRefresh(
   if (!runtime.app.enabled) return reply.code(503).send({ error: APP_UNCONFIGURED });
   const parsed = parseRefreshBody(req.body);
   if (isFail(parsed)) return reply.code(400).send({ error: INVALID_REQUEST });
+  const issuedAt = deps.issueTime();
+  if (isFail(issuedAt)) return reply.code(500).send({ error: 'Token issuance failed' });
   const tokens = deps.openTokens(runtime.app.refreshTokenTtlDays);
-  const granted = rotateTokens(parsed.data, tokens, runtime);
+  const granted = rotateTokens(parsed.data, tokens, { runtime, issuedAt: issuedAt.data });
   if (isFail(granted)) return reply.code(400).send({ error: INVALID_GRANT });
   return reply.code(200).send(granted.data);
 }

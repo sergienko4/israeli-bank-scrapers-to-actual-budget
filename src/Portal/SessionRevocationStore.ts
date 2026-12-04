@@ -9,6 +9,7 @@ import SecureJsonStore from '../Storage/SecureJsonStore.js';
 import type { IStoreSnapshot, ISweepReport } from '../Storage/StoreTypes.js';
 import type { Procedure } from '../Types/Index.js';
 import { fail, succeed } from '../Types/ProcedureHelpers.js';
+import { COOKIE_TTL_MS } from './PortalSession.js';
 
 /** Record key holding the revoked entries. */
 const REVOKED_RECORD = 'revoked';
@@ -20,26 +21,40 @@ const EPOCH_RECORD = 'epoch';
 interface IRevokedEntry {
   readonly jti: string;
   readonly expiresAt: number;
+  /** Issue time, when the writer recorded it. */
+  readonly iat?: number;
 }
 
 /** The revocation list as read. */
 interface ILoadedRevocations {
   readonly entries: IRevokedEntry[];
   readonly marker: number | false;
-  readonly isIntact: boolean;
+}
+
+/**
+ * Reports whether an optional stored issue time is valid.
+ * @param value - Candidate issue time.
+ * @returns True when absent, or a finite non-negative number.
+ */
+function isValidIat(value: unknown): boolean {
+  return value === undefined
+    || (typeof value === 'number' && Number.isFinite(value) && value >= 0);
 }
 
 /**
  * Parses one stored revocation entry.
  * @param value - A candidate entry.
- * @returns The entry, or null when its shape is invalid.
+ * @returns The entry, or false when its shape is invalid.
  */
 function toEntry(value: unknown): IRevokedEntry | false {
   if (typeof value !== 'object' || value === null) return false;
   const entry = value as Record<string, unknown>;
   if (typeof entry.jti !== 'string' || entry.jti.length === 0) return false;
   if (typeof entry.expiresAt !== 'number' || !Number.isFinite(entry.expiresAt)) return false;
-  return { jti: entry.jti, expiresAt: entry.expiresAt };
+  if (!isValidIat(entry.iat)) return false;
+  return entry.iat === undefined
+    ? { jti: entry.jti, expiresAt: entry.expiresAt }
+    : { jti: entry.jti, expiresAt: entry.expiresAt, iat: entry.iat as number };
 }
 
 /**
@@ -89,25 +104,6 @@ function isIntactSnapshot(snapshot: IStoreSnapshot): boolean {
     && toMarker(snapshot.records[EPOCH_RECORD]) !== false;
 }
 
-/**
- * Validates an existing revocation file against the epoch marker.
- * @param loaded - Loaded revocation state.
- * @param expectedEpoch - Persisted epoch, when known.
- * @returns Procedure success, or a stale failure.
- */
-function validateExisting(
-loaded: ILoadedRevocations, expectedEpoch?: number,
-): Procedure<{ initialized: true }> {
-  if (loaded.marker === false) {
-    return fail('Session revocation store has no epoch marker', { status: 'stale' });
-  }
-  if (expectedEpoch !== undefined && loaded.marker > expectedEpoch) {
-    return fail('Session revocation store is from a newer epoch', { status: 'stale' });
-  }
-  return succeed({ initialized: true as const });
-}
-
-
 /** Persists revoked session identifiers on the portal volume. */
 export default class SessionRevocationStore {
   private readonly _store: SecureJsonStore;
@@ -131,11 +127,39 @@ export default class SessionRevocationStore {
     now: number = Date.now(), expectedEpoch?: number,
   ): Procedure<{ initialized: true }> {
     const loaded = this.load(now);
-    if (loaded.success) return validateExisting(loaded.data, expectedEpoch);
+    if (loaded.success) return succeed({ initialized: true as const });
     if (loaded.status !== 'absent') {
       return fail(loaded.message, { status: loaded.status });
     }
     return this.initializeAbsent(now, expectedEpoch);
+  }
+
+  /**
+   * Reports whether the revocation file exists and is readable.
+   * @param now - Current epoch milliseconds.
+   * @returns Procedure with true when present, or a failure when damaged.
+   */
+  public exists(now: number = Date.now()): Procedure<boolean> {
+    const loaded = this.load(now);
+    if (loaded.success) return succeed(true);
+    if (loaded.status === 'absent') return succeed(false);
+    return fail(loaded.message, { status: loaded.status });
+  }
+
+  /**
+   * Returns the newest issue time among the revoked cookies.
+   * @param now - Current epoch milliseconds.
+   * @returns Procedure with the bound, or a failure when unreadable.
+   */
+  public latestIssuedAt(now: number = Date.now()): Procedure<number> {
+    const loaded = this.load(now);
+    if (!loaded.success) return loaded;
+    let latest = 0;
+    for (const entry of loaded.data.entries) {
+      const issuedAt = entry.iat ?? Math.max(0, entry.expiresAt - COOKIE_TTL_MS);
+      if (issuedAt > latest) latest = issuedAt;
+    }
+    return succeed(latest);
   }
 
 
@@ -188,17 +212,22 @@ export default class SessionRevocationStore {
    * Durably revokes a session identifier until the cookie expires.
    * @param jti - Session identifier to revoke.
    * @param expiresAt - The cookie's expiry, in epoch milliseconds.
-   * @param now - Current epoch milliseconds.
+   * @param timing - The cookie's issue time and the current time.
+   * @param timing.iat - The cookie's issue time.
+   * @param timing.now - Current epoch milliseconds.
    * @returns Procedure success, or a failure when the store cannot be written.
    */
   public revoke(
-    jti: string, expiresAt: number, now: number = Date.now(),
+    jti: string, expiresAt: number,
+    timing: { iat: number; now?: number },
   ): Procedure<{ revoked: true }> {
+    const { iat, now = Date.now() } = timing;
+    if (!Number.isFinite(iat) || iat < 0) return fail('Invalid session issue time');
     const loaded = this.load(now);
     if (!loaded.success) return fail('Session revocation store is unavailable');
     if (loaded.data.marker === false) return fail('Session revocation store is stale');
     const kept = prune(loaded.data.entries, now).filter((entry) => entry.jti !== jti);
-    const entries = [...kept, { jti, expiresAt }];
+    const entries = [...kept, { jti, expiresAt, iat }];
     const committed = this._store.commit({
       records: { [REVOKED_RECORD]: entries, [EPOCH_RECORD]: loaded.data.marker },
       shouldQuarantine: false,
@@ -255,8 +284,9 @@ private initializeAbsent(
     if (marker === false) {
       return fail('Session revocation store has no epoch marker', { status: 'stale' });
     }
-    return succeed({
-      entries: prune(entries, now), marker, isIntact: isIntactSnapshot(snapshot.data),
-    });
+    if (!isIntactSnapshot(snapshot.data)) {
+      return fail('Session revocation store is damaged', { status: 'damaged' });
+    }
+    return succeed({ entries: prune(entries, now), marker });
   }
 }

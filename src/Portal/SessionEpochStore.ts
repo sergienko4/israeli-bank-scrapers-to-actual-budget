@@ -1,8 +1,10 @@
 /**
  * Durable session epoch. A cookie is accepted only when its `iat` is not older
- * than this value. The value is initialized once and preserved across
- * restarts; deleting the revocation file never resets it, so a repaired
- * revocation store cannot revive old sessions.
+ * than this value. The store also records the newest issue time of a revoked
+ * cookie, so a damaged revocation list cannot revive it after recovery. The
+ * value is initialized once and preserved across restarts; deleting the
+ * revocation file never resets it, and a missing epoch after deployment is
+ * treated as damage rather than a first start.
  */
 import type { IFileSystem } from '../Storage/FileSystemPort.js';
 import SecureJsonStore from '../Storage/SecureJsonStore.js';
@@ -13,30 +15,45 @@ import { fail, succeed } from '../Types/ProcedureHelpers.js';
 /** Record key holding the epoch. */
 const EPOCH_RECORD = 'epoch';
 
+/** Record key holding the newest revoked issue time. */
+const REVOKED_THROUGH_RECORD = 'revokedThrough';
+
 /** The epoch as read, and whether the file holds only what this store writes. */
 interface ILoadedEpoch {
   readonly epoch: number;
-  readonly isIntact: boolean;
+  readonly revokedThrough: number;
 }
 
 /**
- * Parses a stored epoch.
- * @param value - The stored `epoch` record.
- * @returns The epoch, or false when it is not a finite non-negative number.
+ * Parses a stored epoch-like value.
+ * @param value - The stored record.
+ * @returns The value, or false when it is not a finite non-negative number.
  */
 function toEpoch(value: unknown): number | false {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : false;
 }
 
 /**
+ * Parses the stored revoked issue-time bound.
+ * @param records - The store's records.
+ * @returns The bound (0 when absent), or false when present and invalid.
+ */
+function toRevokedThrough(records: Readonly<Record<string, unknown>>): number | false {
+  const value = records[REVOKED_THROUGH_RECORD];
+  return value === undefined ? 0 : toEpoch(value);
+}
+
+/**
  * Reports whether a snapshot holds exactly what this store writes.
  * @param snapshot - The store's snapshot.
- * @returns True when the file is absent, or holds only a valid epoch.
+ * @returns True when the file is absent, or holds only valid fields.
  */
 function isIntactSnapshot(snapshot: IStoreSnapshot): boolean {
   if (snapshot.state !== 'healthy') return snapshot.state === 'absent';
-  return Object.keys(snapshot.records).length === 1
-    && toEpoch(snapshot.records[EPOCH_RECORD]) !== false;
+  const keys = Object.keys(snapshot.records);
+  return keys.every((key) => key === EPOCH_RECORD || key === REVOKED_THROUGH_RECORD)
+    && toEpoch(snapshot.records[EPOCH_RECORD]) !== false
+    && toRevokedThrough(snapshot.records) !== false;
 }
 
 /** Persists the session epoch on the portal volume. */
@@ -55,19 +72,23 @@ export default class SessionEpochStore {
   /**
    * Reads the epoch, creating it on first use.
    * @param now - Current epoch milliseconds, used for first initialization.
-   * @param minimum - Lower bound for a newly created epoch (e.g. a surviving revocation marker).
+   * @param minimum - Lower bound for a newly created epoch (e.g. a revocation marker).
+   * @param revokedThrough - Newest revoked issue time to record with a new epoch.
    * @returns Procedure with the epoch and whether this call created the file.
    */
   public initialize(
-    now: number = Date.now(), minimum = 0,
+    now: number = Date.now(), minimum = 0, revokedThrough = 0,
   ): Procedure<{ epoch: number; created: boolean }> {
     const loaded = this.load();
     if (!loaded.success) return loaded;
-    if (loaded.data.isIntact && loaded.data.epoch >= 0) {
+    if (loaded.data.epoch >= 0) {
       return succeed({ epoch: loaded.data.epoch, created: false });
     }
     const initial = Math.max(now, minimum);
-    const created = this._store.commitNew({ [EPOCH_RECORD]: initial });
+    const bound = Math.max(loaded.data.revokedThrough, revokedThrough);
+    const created = this._store.commitNew({
+      [EPOCH_RECORD]: initial, [REVOKED_THROUGH_RECORD]: bound,
+    });
     if (created.success) return succeed({ epoch: initial, created: true });
     const retry = this.load();
     if (!retry.success || retry.data.epoch < 0) {
@@ -84,8 +105,7 @@ export default class SessionEpochStore {
     const snapshot = this._store.read();
     if (!snapshot.success) return snapshot;
     if (snapshot.data.state === 'absent') return succeed(false);
-    const epoch = toEpoch(snapshot.data.records[EPOCH_RECORD]);
-    if (snapshot.data.state !== 'healthy' || epoch === false) {
+    if (snapshot.data.state !== 'healthy' || !isIntactSnapshot(snapshot.data)) {
       return fail('Session epoch store is damaged');
     }
     return succeed(true);
@@ -103,18 +123,61 @@ export default class SessionEpochStore {
   }
 
   /**
+   * Returns the newest issue time of a revoked cookie.
+   * @returns Procedure with the bound, or a failure when missing/damaged.
+   */
+  public revokedThrough(): Procedure<number> {
+    const loaded = this.load();
+    if (!loaded.success) return loaded;
+    if (loaded.data.epoch < 0) return fail('Session epoch store is missing');
+    return succeed(loaded.data.revokedThrough);
+  }
+
+  /**
    * Advances the epoch so every session issued before `now` is rejected.
    * @param now - Current epoch milliseconds.
+   * @param revokedThrough - Newest revoked issue time to record.
    * @returns Procedure with the new epoch, or a failure when the store is damaged.
    */
-  public bump(now: number = Date.now()): Procedure<number> {
-    const current = this.current();
-    if (!current.success) return current;
-    const next = Math.max(now, current.data + 1);
-    const committed = this._store.commit({
-      records: { [EPOCH_RECORD]: next }, shouldQuarantine: false,
-    });
-    return committed.success ? succeed(next) : committed;
+  public bump(now: number = Date.now(), revokedThrough = 0): Procedure<number> {
+    const loaded = this.load();
+    if (!loaded.success) return loaded;
+    if (loaded.data.epoch < 0) return fail('Session epoch store is missing');
+    const next = Math.max(now, loaded.data.epoch + 1);
+    const bound = Math.max(loaded.data.revokedThrough, revokedThrough);
+    return this.commit(next, bound);
+  }
+
+  /**
+   * Raises the epoch and bound without lowering either value.
+   * @param minimumEpoch - Epoch the store must be at least.
+   * @param revokedThrough - Newest revoked issue time to record.
+   * @returns Procedure with the resulting epoch, or a failure.
+   */
+  public reconcile(minimumEpoch: number, revokedThrough: number): Procedure<number> {
+    const loaded = this.load();
+    if (!loaded.success) return loaded;
+    if (loaded.data.epoch < 0) return fail('Session epoch store is missing');
+    const next = Math.max(loaded.data.epoch, minimumEpoch);
+    const bound = Math.max(loaded.data.revokedThrough, revokedThrough);
+    if (next === loaded.data.epoch && bound === loaded.data.revokedThrough) {
+      return succeed(next);
+    }
+    return this.commit(next, bound);
+  }
+
+  /**
+   * Records a revoked cookie's issue time without changing the epoch.
+   * @param iat - Issue time of the revoked cookie.
+   * @returns Procedure with the resulting bound, or a failure.
+   */
+  public noteRevoked(iat: number): Procedure<number> {
+    if (!Number.isFinite(iat) || iat < 0) return fail('Invalid session issue time');
+    const loaded = this.load();
+    if (!loaded.success) return loaded;
+    if (loaded.data.epoch < 0) return fail('Session epoch store is missing');
+    if (iat <= loaded.data.revokedThrough) return succeed(loaded.data.revokedThrough);
+    return this.commit(loaded.data.epoch, iat);
   }
 
   /**
@@ -126,17 +189,35 @@ export default class SessionEpochStore {
   }
 
   /**
+   * Writes the epoch and bound.
+   * @param epoch - Epoch to persist.
+   * @param revokedThrough - Revoked issue-time bound to persist.
+   * @returns Procedure with the epoch, or the commit failure.
+   */
+  private commit(epoch: number, revokedThrough: number): Procedure<number> {
+    const committed = this._store.commit({
+      records: { [EPOCH_RECORD]: epoch, [REVOKED_THROUGH_RECORD]: revokedThrough },
+      shouldQuarantine: false,
+    });
+    return committed.success ? succeed(epoch) : committed;
+  }
+
+  /**
    * Reads the epoch once.
-   * @returns The epoch and whether the snapshot is intact, or a failure.
+   * @returns The epoch, bound and intactness, or a failure.
    */
   private load(): Procedure<ILoadedEpoch> {
     const snapshot = this._store.read();
     if (!snapshot.success) return snapshot;
-    if (snapshot.data.state === 'absent') return succeed({ epoch: -1, isIntact: true });
+    if (snapshot.data.state === 'absent') {
+      return succeed({ epoch: -1, revokedThrough: 0 });
+    }
     const epoch = toEpoch(snapshot.data.records[EPOCH_RECORD]);
-    if (snapshot.data.state !== 'healthy' || epoch === false) {
+    const revokedThrough = toRevokedThrough(snapshot.data.records);
+    if (snapshot.data.state !== 'healthy' || epoch === false || revokedThrough === false
+      || !isIntactSnapshot(snapshot.data)) {
       return fail('Session epoch store is damaged');
     }
-    return succeed({ epoch, isIntact: isIntactSnapshot(snapshot.data) });
+    return succeed({ epoch, revokedThrough });
   }
 }

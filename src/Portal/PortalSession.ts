@@ -53,18 +53,30 @@ function sign(payload: string, secret: string): string {
   return createHmac('sha256', secret).update(payload).digest('hex');
 }
 
+/** Lifetime and issue time for a new token. */
+export interface ISessionOptions {
+  /** Lifetime of the token, in milliseconds. */
+  readonly ttlMs: number;
+  /** Issue time to stamp; must not predate the durable epoch. */
+  readonly issuedAt?: number;
+}
+
 /**
  * Encodes a session payload into a signed token.
  * @param data - Factors, email, fingerprint, and transport to embed (expiry is added automatically).
  * @param secret - Portal session secret.
- * @param ttlMs - Lifetime of the token, in milliseconds.
+ * @param options - Token lifetime, or just the lifetime in milliseconds.
  * @returns Signed `payload.sig` token string.
  */
 export function createSession(
-  data: Omit<ISessionPayload, 'expires' | 'jti' | 'iat'>, secret: string, ttlMs: number,
+  data: Omit<ISessionPayload, 'expires' | 'jti' | 'iat'>,
+  secret: string,
+  options: number | ISessionOptions,
 ): string {
-  const now = Date.now();
-  const payload = { ...data, jti: randomUUID(), iat: now, expires: now + ttlMs };
+  const { ttlMs, issuedAt = Date.now() } = typeof options === 'number'
+    ? { ttlMs: options }
+    : options;
+  const payload = { ...data, jti: randomUUID(), iat: issuedAt, expires: issuedAt + ttlMs };
   const json = JSON.stringify(payload);
   const body = Buffer.from(json).toString('base64url');
   const signature = sign(body, secret);

@@ -29,7 +29,7 @@ describe('SessionEpochStore', () => {
     const created = store.initialize(NOW);
     if (isFail(created)) throw new Error(created.message);
     expect(created.data).toEqual({ epoch: NOW, created: true });
-    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ epoch: NOW });
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ epoch: NOW, revokedThrough: 0 });
 
     const current = store.current();
     if (isFail(current)) throw new Error(current.message);
@@ -50,6 +50,16 @@ describe('SessionEpochStore', () => {
     expect(present.data).toBe(true);
   });
 
+  it('reads a legacy epoch-only file as a zero revoked bound', () => {
+    writeFileSync(path, JSON.stringify({ epoch: NOW }));
+    const current = store.current();
+    if (isFail(current)) throw new Error(current.message);
+    expect(current.data).toBe(NOW);
+    const bound = store.revokedThrough();
+    if (isFail(bound)) throw new Error(bound.message);
+    expect(bound.data).toBe(0);
+  });
+
   it('bumps the epoch past the clock and persists it', () => {
     store.initialize(NOW);
     const bumped = store.bump(NOW + 5);
@@ -66,6 +76,41 @@ describe('SessionEpochStore', () => {
     const bumped = store.bump(NOW + 10);
     if (isFail(bumped)) throw new Error(bumped.message);
     expect(bumped.data).toBe(NOW + 101);
+  });
+
+  it('records the newest revoked issue time without moving the epoch', () => {
+    store.initialize(NOW);
+    expect(isSuccess(store.noteRevoked(NOW + 60))).toBe(true);
+    const epoch = store.current();
+    if (isFail(epoch)) throw new Error(epoch.message);
+    expect(epoch.data).toBe(NOW);
+    const bound = store.revokedThrough();
+    if (isFail(bound)) throw new Error(bound.message);
+    expect(bound.data).toBe(NOW + 60);
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({
+      epoch: NOW, revokedThrough: NOW + 60,
+    });
+  });
+
+  it('never lowers the revoked bound', () => {
+    store.initialize(NOW, 0, NOW + 60);
+    expect(isSuccess(store.noteRevoked(NOW + 10))).toBe(true);
+    const bound = store.revokedThrough();
+    if (isFail(bound)) throw new Error(bound.message);
+    expect(bound.data).toBe(NOW + 60);
+  });
+
+  it('raises the epoch and bound together without lowering either', () => {
+    store.initialize(NOW);
+    const raised = store.reconcile(NOW + 10, NOW + 60);
+    if (isFail(raised)) throw new Error(raised.message);
+    expect(raised.data).toBe(NOW + 10);
+    const bound = store.revokedThrough();
+    if (isFail(bound)) throw new Error(bound.message);
+    expect(bound.data).toBe(NOW + 60);
+    const again = store.reconcile(NOW + 5, NOW + 20);
+    if (isFail(again)) throw new Error(again.message);
+    expect(again.data).toBe(NOW + 10);
   });
 
   it('fails closed on a damaged file', () => {

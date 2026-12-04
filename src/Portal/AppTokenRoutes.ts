@@ -43,6 +43,8 @@ export interface IAppTokenDeps {
   codes: AppAuthCodes;
   /** Opens the refresh-token store with the lifetime new tokens get. */
   openTokens: AppTokenOpener;
+  /** Earliest issue time for a new access token. */
+  issueTime: () => Procedure<number>;
 }
 
 /** What one exchange works with: the code table and the store opened for it. */
@@ -201,14 +203,17 @@ export function tokenResponse(
  * Issues the token pair for a validated code.
  * @param record - The redeemed authorization code.
  * @param exchange - The code table and token store of this exchange.
- * @param runtime - Live portal runtime.
+ * @param context - Live runtime and access-token issue time.
+ * @param context.runtime - Live portal runtime.
+ * @param context.issuedAt - Issue time for the access token.
  * @returns The response body handed to the app.
  */
 function issueTokens(
   record: IAuthCodeRecord,
   exchange: IExchange,
-  runtime: IPortalRuntime,
+  context: { runtime: IPortalRuntime; issuedAt: number },
 ): IGrantedTokens {
+  const { runtime, issuedAt } = context;
   const minutes = runtime.app.accessTokenTtlMinutes;
   const grant = {
     deviceName: record.deviceName,
@@ -220,7 +225,7 @@ function issueTokens(
   exchange.codes.bindFamily(record.code, issued.record.familyId);
   const claims = { ...sessionOfCode(record), family: issued.record.familyId };
   const ttlMs = minutes * MINUTE_MS;
-  const accessToken = createSession(claims, runtime.sessionSecret, ttlMs);
+  const accessToken = createSession(claims, runtime.sessionSecret, { ttlMs, issuedAt });
   return tokenResponse(issued, accessToken, minutes);
 }
 
@@ -240,11 +245,13 @@ function handleToken(
   if (!runtime.app.enabled) return reply.code(503).send({ error: APP_UNCONFIGURED });
   const parsed = parseTokenBody(req.body);
   if (isFail(parsed)) return reply.code(400).send({ error: INVALID_REQUEST });
+  const issuedAt = deps.issueTime();
+  if (isFail(issuedAt)) return reply.code(500).send({ error: 'Token issuance failed' });
   const tokens = deps.openTokens(runtime.app.refreshTokenTtlDays);
   const exchange: IExchange = { codes: deps.codes, tokens };
   const granted = redeemCode(exchange, parsed.data, runtime);
   if (isFail(granted)) return reply.code(400).send({ error: INVALID_GRANT });
-  const body = issueTokens(granted.data, exchange, runtime);
+  const body = issueTokens(granted.data, exchange, { runtime, issuedAt: issuedAt.data });
   return reply.code(200).send(body);
 }
 

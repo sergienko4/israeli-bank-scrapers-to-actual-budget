@@ -35,7 +35,9 @@ export async function logout(
   if (raw) {
     const session = readSession(raw, ctx.rt.sessionSecret);
     if (isSuccess(session) && session.data.typ === 'cookie' && session.data.jti !== undefined) {
-      const revoked = ctx.state.revoke(session.data.jti, session.data.expires);
+      const revoked = ctx.state.revoke(
+        session.data.jti, session.data.expires, { iat: session.data.iat ?? 0 },
+      );
       if (isFail(revoked)) {
         const bumped = ctx.state.bumpPast(session.data.iat ?? 0);
         if (isFail(bumped)) {
@@ -51,11 +53,11 @@ export async function logout(
  * Builds the durable session state and family checker from the store bag.
  * @param stores - The portal's runtime stores.
  * @param live - Accessor returning the current runtime.
- * @returns The state and family checker used by the auth routes.
+ * @returns The state, family checker and issue-time source used by the auth routes.
  */
 export function authSessionDeps(
   stores: IPortalStores, live: RuntimeAccessor,
-): { state: SessionState; familyStatus: FamilyStatus } {
+): { state: SessionState; familyStatus: FamilyStatus; issueTime: () => Procedure<number> } {
   const state = new SessionState(stores.sessionRevocations(), stores.sessionEpoch());
   /**
    * Checks whether an access token's refresh family is still live.
@@ -67,5 +69,12 @@ export function authSessionDeps(
     const tokens = stores.appTokens(rt.app.refreshTokenTtlDays);
     return tokens.familyStatus(family);
   }
-  return { state, familyStatus };
+  /**
+   * Returns the earliest issue time a new token may use.
+   * @returns Procedure with the issue time.
+   */
+  function issueTime(): Procedure<number> {
+    return state.issueTime();
+  }
+  return { state, familyStatus, issueTime };
 }

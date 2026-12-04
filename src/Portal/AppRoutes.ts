@@ -17,6 +17,7 @@ import { registerAppSessionRoutes } from './AppSessionRoutes.js';
 import { registerAppTokenRoutes } from './AppTokenRoutes.js';
 import type { RuntimeAccessor } from './PortalRuntime.js';
 import type { IPortalStores } from './PortalStores.js';
+import type { FamilyStatus } from './PortalTokenAuth.js';
 
 /** What the app sign-in routes need. */
 export interface IAppRouteDeps {
@@ -26,35 +27,29 @@ export interface IAppRouteDeps {
   readonly sessionOf: SessionResolver;
   /** The store bag the refresh-token store is opened from. */
   readonly stores: Pick<IPortalStores, 'appTokens'>;
+  /** Live refresh-family check shared with the API guard. */
+  readonly familyStatus: FamilyStatus;
+  /** Earliest issue time for a new access token. */
+  readonly issueTime: () => Procedure<number>;
 }
 
 /**
  * Registers every app sign-in route against one shared code table and one
  * shared refresh-token store.
  * @param app - Fastify instance to register on.
- * @param deps - The runtime accessor, session resolver and store bag.
+ * @param deps - The runtime accessor, session resolver, store bag and checks.
  * @returns A marker confirming registration ran.
  */
 export default function registerAppRoutes(
   app: FastifyInstance,
   deps: IAppRouteDeps,
 ): { registered: true } {
-  const { live, sessionOf } = deps;
+  const { live, sessionOf, familyStatus, issueTime } = deps;
   const codes = new AppAuthCodes();
   const openTokens = deps.stores.appTokens;
-  /**
-   * Checks whether an access token's refresh family is still live.
-   * @param family - Family id from the access token.
-   * @returns Procedure with true when the family is live.
-   */
-  function familyStatus(family: string): Procedure<boolean> {
-    const rt = live();
-    const tokens = openTokens(rt.app.refreshTokenTtlDays);
-    return tokens.familyStatus(family);
-  }
   registerAppAuthRoutes(app, { live, codes, sessionOf });
-  registerAppTokenRoutes(app, { live, codes, openTokens });
-  registerAppRefreshRoutes(app, { live, openTokens });
+  registerAppTokenRoutes(app, { live, codes, openTokens, issueTime });
+  registerAppRefreshRoutes(app, { live, openTokens, issueTime });
   registerAppSessionRoutes(app, { live, openTokens, familyStatus });
   return { registered: true };
 }
