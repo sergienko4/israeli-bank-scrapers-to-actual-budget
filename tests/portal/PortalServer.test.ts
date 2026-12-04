@@ -286,6 +286,10 @@ describe('PortalServer routes (password mode)', () => {
     expect(Array.isArray(report.json())).toBe(true);
     const out = await app.inject({ method: 'POST', url: '/auth/logout', cookies: { portal_session: cookie } });
     expect(out.statusCode).toBe(200);
+    const reused = await app.inject({
+      method: 'GET', url: '/api/config', cookies: { portal_session: cookie },
+    });
+    expect(reused.statusCode).toBe(401);
     const setCookie = out.headers['set-cookie'];
     const cleared = (Array.isArray(setCookie) ? setCookie : [String(setCookie)])
       .find(entry => entry.startsWith('portal_session='));

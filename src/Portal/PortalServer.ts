@@ -80,6 +80,8 @@ function limiterKey(req: FastifyRequest): string {
 export async function buildPortal(
   rt: IPortalRuntime, store: PortalConfigStore, stores: IPortalStores = openPortalStores(),
 ): Promise<FastifyInstance> {
+  const now = Date.now();
+  initializeSessionStores(stores, now);
   const app = Fastify({ logger: false, trustProxy: rt.trustProxy });
   await app.register(rateLimit, {
     max: 100, timeWindow: '1 minute', keyGenerator: limiterKey,
@@ -144,6 +146,30 @@ function bootWarnings(rt: IPortalRuntime): string[] {
   const exposed = exposedHostWarning(rt.host);
   warnings.push(exposed);
   return warnings;
+}
+
+/**
+ * Initializes the durable session stores used by the auth guard and logout.
+ * @param stores - The portal's runtime stores.
+ * @param now - Current epoch milliseconds.
+ * @returns Whether both stores are usable.
+ */
+function initializeSessionStores(stores: IPortalStores, now: number): { ready: boolean } {
+  const epochStore = stores.sessionEpoch();
+  const epochInit = epochStore.initialize(now);
+  if (!epochInit.success) {
+    getLogger().warn(
+      `Session epoch store unavailable; sessions will be rejected: ${epochInit.message}`,
+    );
+  }
+  const revocationStore = stores.sessionRevocations();
+  const hasEpoch = epochInit.success && !epochInit.data.created;
+  const revocationInit = revocationStore.initialize(now, hasEpoch);
+  if (!revocationInit.success) {
+    getLogger().warn(`Session revocation store unavailable: ${revocationInit.message}`);
+    if (epochInit.success) epochStore.bump(now);
+  }
+  return { ready: epochInit.success && revocationInit.success };
 }
 
 /**

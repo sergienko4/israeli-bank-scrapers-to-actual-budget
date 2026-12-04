@@ -9,6 +9,7 @@
 
 import type { FastifyInstance } from 'fastify';
 
+import type { Procedure } from '../Types/Index.js';
 import { AppAuthCodes } from './AppAuthCodes.js';
 import { registerAppAuthRoutes, type SessionResolver } from './AppAuthRoutes.js';
 import { registerAppRefreshRoutes } from './AppRefreshRoutes.js';
@@ -41,9 +42,19 @@ export default function registerAppRoutes(
   const { live, sessionOf } = deps;
   const codes = new AppAuthCodes();
   const openTokens = deps.stores.appTokens;
+  /**
+   * Checks whether an access token's refresh family is still live.
+   * @param family - Family id from the access token.
+   * @returns Procedure with true when the family is live.
+   */
+  function familyStatus(family: string): Procedure<boolean> {
+    const rt = live();
+    const tokens = openTokens(rt.app.refreshTokenTtlDays);
+    return tokens.familyStatus(family);
+  }
   registerAppAuthRoutes(app, { live, codes, sessionOf });
   registerAppTokenRoutes(app, { live, codes, openTokens });
   registerAppRefreshRoutes(app, { live, openTokens });
-  registerAppSessionRoutes(app, { live, openTokens });
+  registerAppSessionRoutes(app, { live, openTokens, familyStatus });
   return { registered: true };
 }

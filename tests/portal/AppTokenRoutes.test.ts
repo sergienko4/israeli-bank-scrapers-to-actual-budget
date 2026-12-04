@@ -10,6 +10,7 @@ import { AppTokenStore } from '../../src/Portal/AppTokenStore.js';
 import { registerAppTokenRoutes } from '../../src/Portal/AppTokenRoutes.js';
 import { credentialFingerprint, type IPortalRuntime } from '../../src/Portal/PortalRuntime.js';
 import { verifyToken } from '../../src/Portal/PortalTokenAuth.js';
+import { succeed } from '../../src/Types/Index.js';
 import createNodeFileSystem from '../../src/Storage/NodeFileSystem.js';
 import { fakePortalConfig, fakePortalRuntime } from '../helpers/portalFactories.js';
 
@@ -173,8 +174,8 @@ describe('AppTokenRoutes', () => {
     const code = mintCode();
     const res = await post({ code, code_verifier: VERIFIER, redirect_uri: REDIRECT });
     const accessToken = res.json().accessToken;
-    const accepted = verifyToken(accessToken, runtime, 'access');
-    const rejected = verifyToken(accessToken, runtime, 'cookie');
+    const accepted = verifyToken(accessToken, runtime, { expected: 'access', familyStatus: () => succeed(true) });
+    const rejected = verifyToken(accessToken, runtime, { expected: 'cookie' });
     expect(accepted.success).toBe(true);
     expect(rejected.success).toBe(false);
   });

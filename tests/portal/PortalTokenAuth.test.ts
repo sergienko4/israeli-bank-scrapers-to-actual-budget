@@ -51,25 +51,25 @@ function cookieTokenFor(rt: IPortalRuntime): string {
 describe('verifyToken', () => {
   it('accepts a token signed for the runtime', () => {
     const rt = fakePortalRuntime();
-    const result = verifyToken(tokenFor(rt), rt, 'access');
+    const result = verifyToken(tokenFor(rt), rt, { expected: 'access' });
     expect(result.success).toBe(true);
     if (!isFail(result)) expect(result.data.password).toBe(true);
   });
 
   it('rejects a garbage token', () => {
-    expect(isFail(verifyToken('not.a.token', fakePortalRuntime(), 'access'))).toBe(true);
+    expect(isFail(verifyToken('not.a.token', fakePortalRuntime(), { expected: 'access' }))).toBe(true);
   });
 
   it('rejects a cookie session presented as an access token', () => {
     const rt = fakePortalRuntime();
-    const result = verifyToken(cookieTokenFor(rt), rt, 'access');
+    const result = verifyToken(cookieTokenFor(rt), rt, { expected: 'access' });
     expect(isFail(result)).toBe(true);
     if (isFail(result)) expect(result.message).toBe('Wrong token type');
   });
 
   it('rejects an access token presented as a cookie session', () => {
     const rt = fakePortalRuntime();
-    const result = verifyToken(tokenFor(rt), rt, 'cookie');
+    const result = verifyToken(tokenFor(rt), rt, { expected: 'cookie' });
     expect(isFail(result)).toBe(true);
     if (isFail(result)) expect(result.message).toBe('Wrong token type');
   });
@@ -80,7 +80,7 @@ describe('verifyToken', () => {
     const rotated = fakePortalRuntime({
       portal: fakePortalConfig({ passwordHash: hashPassword('a-different-password') }),
     });
-    const result = verifyToken(token, rotated, 'access');
+    const result = verifyToken(token, rotated, { expected: 'access' });
     expect(isFail(result)).toBe(true);
     if (isFail(result)) expect(result.message).toBe('Credentials changed');
   });

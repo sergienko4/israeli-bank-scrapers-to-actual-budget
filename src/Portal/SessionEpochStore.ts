@@ -1,0 +1,120 @@
+/**
+ * Durable session epoch. A cookie is accepted only when its `iat` is not older
+ * than this value. The value is initialized once and preserved across
+ * restarts; deleting the revocation file never resets it, so a repaired
+ * revocation store cannot revive old sessions.
+ */
+import type { IFileSystem } from '../Storage/FileSystemPort.js';
+import SecureJsonStore from '../Storage/SecureJsonStore.js';
+import type { IStoreSnapshot, ISweepReport } from '../Storage/StoreTypes.js';
+import type { Procedure } from '../Types/Index.js';
+import { fail, succeed } from '../Types/ProcedureHelpers.js';
+
+/** Record key holding the epoch. */
+const EPOCH_RECORD = 'epoch';
+
+/** The epoch as read, and whether the file holds only what this store writes. */
+interface ILoadedEpoch {
+  readonly epoch: number;
+  readonly isIntact: boolean;
+}
+
+/**
+ * Parses a stored epoch.
+ * @param value - The stored `epoch` record.
+ * @returns The epoch, or false when it is not a finite non-negative number.
+ */
+function toEpoch(value: unknown): number | false {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : false;
+}
+
+/**
+ * Reports whether a snapshot holds exactly what this store writes.
+ * @param snapshot - The store's snapshot.
+ * @returns True when the file is absent, or holds only a valid epoch.
+ */
+function isIntactSnapshot(snapshot: IStoreSnapshot): boolean {
+  if (snapshot.state !== 'healthy') return snapshot.state === 'absent';
+  return Object.keys(snapshot.records).length === 1
+    && toEpoch(snapshot.records[EPOCH_RECORD]) !== false;
+}
+
+/** Persists the session epoch on the portal volume. */
+export default class SessionEpochStore {
+  private readonly _store: SecureJsonStore;
+
+  /**
+   * Binds the store to one path on one filesystem.
+   * @param fileSystem - Injected filesystem access.
+   * @param filePath - Absolute path of the session-epoch JSON file.
+   */
+  constructor(fileSystem: IFileSystem, filePath: string) {
+    this._store = new SecureJsonStore(fileSystem, filePath);
+  }
+
+  /**
+   * Reads the epoch, creating it on first use.
+   * @param now - Current epoch milliseconds, used for first initialization.
+   * @returns Procedure with the epoch and whether this call created the file.
+   */
+  public initialize(now: number = Date.now()): Procedure<{ epoch: number; created: boolean }> {
+    const loaded = this.load();
+    if (!loaded.success) return loaded;
+    if (loaded.data.isIntact && loaded.data.epoch >= 0) {
+      return succeed({ epoch: loaded.data.epoch, created: false });
+    }
+    const created = this._store.commitNew({ [EPOCH_RECORD]: now });
+    if (created.success) return succeed({ epoch: now, created: true });
+    const retry = this.load();
+    if (!retry.success) return retry;
+    return succeed({ epoch: retry.data.epoch, created: false });
+  }
+
+  /**
+   * Returns the current epoch, initializing it when absent.
+   * @param now - Current epoch milliseconds, used for first initialization.
+   * @returns Procedure with the epoch, or a failure when the store is damaged.
+   */
+  public current(now: number = Date.now()): Procedure<number> {
+    const initialized = this.initialize(now);
+    return initialized.success ? succeed(initialized.data.epoch) : initialized;
+  }
+
+  /**
+   * Advances the epoch so every session issued before `now` is rejected.
+   * @param now - Current epoch milliseconds.
+   * @returns Procedure with the new epoch, or a failure when the store is damaged.
+   */
+  public bump(now: number = Date.now()): Procedure<number> {
+    const current = this.current(now);
+    if (!current.success) return current;
+    const next = Math.max(now, current.data + 1);
+    const committed = this._store.commit({
+      records: { [EPOCH_RECORD]: next }, shouldQuarantine: false,
+    });
+    return committed.success ? succeed(next) : committed;
+  }
+
+  /**
+   * Deletes staged files a killed write left beside the file.
+   * @returns How many were removed, or why the directory could not be read.
+   */
+  public sweepStagedLeftovers(): Procedure<ISweepReport> {
+    return this._store.sweepStagedLeftovers();
+  }
+
+  /**
+   * Reads the epoch once.
+   * @returns The epoch and whether the snapshot is intact, or a failure.
+   */
+  private load(): Procedure<ILoadedEpoch> {
+    const snapshot = this._store.read();
+    if (!snapshot.success) return snapshot;
+    if (snapshot.data.state === 'absent') return succeed({ epoch: -1, isIntact: true });
+    const epoch = toEpoch(snapshot.data.records[EPOCH_RECORD]);
+    if (snapshot.data.state !== 'healthy' || epoch === false) {
+      return fail('Session epoch store is damaged');
+    }
+    return succeed({ epoch, isIntact: isIntactSnapshot(snapshot.data) });
+  }
+}
