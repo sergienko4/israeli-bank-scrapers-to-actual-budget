@@ -180,6 +180,29 @@ describe('SessionEpochStore', () => {
     expect(isSuccess(reopened.initialize(NOW))).toBe(true);
   });
 
+  it('accepts the winner when another writer creates the epoch first', () => {
+    const real = createNodeFileSystem();
+    let inject = false;
+    const racing: IFileSystem = {
+      ...real,
+      publishExclusive: (stagePath, finalPath) => {
+        if (inject) {
+          inject = false;
+          writeFileSync(
+            finalPath, JSON.stringify({ epoch: NOW - 1, revokedThrough: 0 }),
+          );
+        }
+        return real.publishExclusive(stagePath, finalPath);
+      },
+    };
+    const racingStore = new SessionEpochStore(racing, path);
+    inject = true;
+    const created = racingStore.initialize(NOW);
+    if (isFail(created)) throw new Error(created.message);
+    expect(created.data.created).toBe(false);
+    expect(created.data.epoch).toBe(NOW - 1);
+  });
+
   it('rejects a healthy file without an epoch', () => {
     writeFileSync(path, JSON.stringify({ other: 1 }));
     expect(isFail(store.current())).toBe(true);
