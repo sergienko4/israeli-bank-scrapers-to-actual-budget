@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import PortalConfigStore from '../../src/Portal/PortalConfigStore.js';
 import { buildPortal } from '../../src/Portal/PortalServer.js';
@@ -34,6 +34,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   if (previousEpoch === undefined) delete process.env.SESSION_EPOCH_PATH;
   else process.env.SESSION_EPOCH_PATH = previousEpoch;
   if (previousRevocations === undefined) delete process.env.SESSION_REVOCATIONS_PATH;
@@ -59,6 +60,59 @@ describe('portal session initialization', () => {
       buildPortal(fakePortalRuntime(), new PortalConfigStore(configPath)),
     ).rejects.toThrow(/epoch/i);
     expect(readFileSync(revocationsPath, 'utf8')).toBe(revocations);
+  });
+
+  it('reconciles a newer marker without lowering the revoked bound', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW - 1_000);
+    writeFileSync(epochPath, JSON.stringify({ epoch: NOW, revokedThrough: NOW + 10 }));
+    writeFileSync(revocationsPath, JSON.stringify({ revoked: [], epoch: NOW + 20 }));
+    const app = await buildPortal(fakePortalRuntime(), new PortalConfigStore(configPath));
+    await app.close();
+    const epoch = JSON.parse(readFileSync(epochPath, 'utf8')) as {
+      epoch: number; revokedThrough: number;
+    };
+    expect(epoch).toEqual({ epoch: NOW + 20, revokedThrough: NOW + 10 });
+    const revocations = JSON.parse(readFileSync(revocationsPath, 'utf8')) as {
+      epoch: number;
+    };
+    expect(revocations.epoch).toBe(NOW + 20);
+  });
+
+  it('raises the revoked bound from the list without lowering the epoch', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW - 1_000);
+    writeFileSync(epochPath, JSON.stringify({ epoch: NOW, revokedThrough: NOW + 10 }));
+    writeFileSync(revocationsPath, JSON.stringify({
+      revoked: [{ jti: 'jti-a', expiresAt: NOW + 60_000, iat: NOW + 30 }],
+      epoch: NOW,
+    }));
+    const app = await buildPortal(fakePortalRuntime(), new PortalConfigStore(configPath));
+    await app.close();
+    const epoch = JSON.parse(readFileSync(epochPath, 'utf8')) as {
+      epoch: number; revokedThrough: number;
+    };
+    expect(epoch).toEqual({ epoch: NOW, revokedThrough: NOW + 30 });
+  });
+
+  it('clears a leftover bootstrap marker without losing the bounds', async () => {
+    writeFileSync(epochPath, JSON.stringify({ epoch: NOW, revokedThrough: NOW + 20 }));
+    writeFileSync(revocationsPath, JSON.stringify({
+      revoked: [{ jti: 'jti-a', expiresAt: NOW + 60_000, iat: NOW + 10 }],
+      epoch: NOW,
+      bootstrap: true,
+    }));
+    const app = await buildPortal(fakePortalRuntime(), new PortalConfigStore(configPath));
+    await app.close();
+    const revocations = JSON.parse(readFileSync(revocationsPath, 'utf8')) as {
+      epoch: number; bootstrap?: boolean;
+    };
+    expect(revocations.bootstrap).toBeUndefined();
+    expect(revocations.epoch).toBe(NOW);
+    const epoch = JSON.parse(readFileSync(epochPath, 'utf8')) as {
+      epoch: number; revokedThrough: number;
+    };
+    expect(epoch).toEqual({ epoch: NOW, revokedThrough: NOW + 20 });
   });
 
   it('resumes a first start after a transient epoch write failure', async () => {
