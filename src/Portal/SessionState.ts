@@ -66,8 +66,10 @@ export default class SessionState {
     const now = timing.now ?? Date.now();
     const expired = this._revocations.expiredIssuedAt(now);
     if (isFail(expired)) return fail('Session revocation store is unavailable');
-    if (expired.data > 0) {
-      const raised = this._epoch.reconcile(expired.data + 1, expired.data);
+    if (expired.data.hasExpired) {
+      const raised = this._epoch.reconcile(
+        expired.data.bound + 1, expired.data.bound,
+      );
       if (isFail(raised)) return fail('Session epoch store is unavailable');
     }
     const noted = this._epoch.noteRevoked(timing.iat);

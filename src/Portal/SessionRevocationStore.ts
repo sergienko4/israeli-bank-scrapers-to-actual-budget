@@ -26,11 +26,17 @@ interface IRevokedEntry {
   readonly iat: number;
 }
 
+/** The newest expired tombstone bound, and whether any expired. */
+export interface IExpiredBound {
+  readonly hasExpired: boolean;
+  readonly bound: number;
+}
+
 /** The revocation list as read. */
 interface ILoadedRevocations {
   readonly entries: IRevokedEntry[];
   readonly marker: number | false;
-  readonly expiredBound: number;
+  readonly expiredBound: IExpiredBound;
 }
 
 /**
@@ -97,14 +103,15 @@ function prune(entries: readonly IRevokedEntry[], now: number): IRevokedEntry[] 
  * @param now - Current epoch milliseconds.
  * @returns The newest issue time being discarded, or 0 when none expired.
  */
-function expiredBound(entries: readonly IRevokedEntry[], now: number): number {
+function expiredBound(entries: readonly IRevokedEntry[], now: number): IExpiredBound {
   let bound = 0;
+  let hasExpired = false;
   for (const entry of entries) {
     if (entry.expiresAt > now) continue;
-    const iat = entry.iat;
-    if (iat > bound) bound = iat;
+    if (!hasExpired || entry.iat > bound) bound = entry.iat;
+    hasExpired = true;
   }
-  return bound;
+  return { hasExpired, bound };
 }
 
 /**
@@ -193,7 +200,7 @@ export default class SessionRevocationStore {
    * @param now - Current epoch milliseconds.
    * @returns Procedure with the bound, or a failure when unreadable.
    */
-  public expiredIssuedAt(now: number = Date.now()): Procedure<number> {
+  public expiredIssuedAt(now: number = Date.now()): Procedure<IExpiredBound> {
     const loaded = this.load(now);
     return loaded.success ? succeed(loaded.data.expiredBound) : loaded;
   }

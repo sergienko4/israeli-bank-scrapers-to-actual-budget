@@ -189,6 +189,20 @@ describe('SessionState', () => {
     expect(isFail(state.check(first, NOW + 10))).toBe(true);
   });
 
+  it('raises the epoch for an expired tombstone issued at zero', () => {
+    writeFileSync(epochPath, JSON.stringify({ epoch: 0, revokedThrough: 0 }));
+    writeFileSync(revocationsPath, JSON.stringify({ revoked: [], epoch: 0 }));
+    const first = cookie({ jti: 'jti-zero', iat: 0, expires: NOW + HOUR });
+    state.revoke(first.jti ?? '', first.expires, { iat: 0, now: NOW });
+    const later = NOW + HOUR + 1;
+    const second = cookie({ jti: 'jti-next', iat: later, expires: later + HOUR });
+    state.revoke(second.jti ?? '', second.expires, { iat: second.iat ?? 0, now: later });
+    const current = epoch.current();
+    if (isFail(current)) throw new Error(current.message);
+    expect(current.data).toBeGreaterThan(0);
+    expect(isFail(state.check(first, NOW + 10))).toBe(true);
+  });
+
   it('cuts past the persisted revoked bound on logout fallback', () => {
     const revoked = cookie({
       jti: 'jti-revoked', iat: NOW + 60, expires: NOW + 60 + HOUR,

@@ -79,7 +79,15 @@ describe('SessionRevocationStore', () => {
     store.revoke('jti-a', NOW + HOUR, { iat: NOW + 10, now: NOW });
     const expired = store.expiredIssuedAt(NOW + HOUR + 1);
     if (isFail(expired)) throw new Error(expired.message);
-    expect(expired.data).toBe(NOW + 10);
+    expect(expired.data).toEqual({ hasExpired: true, bound: NOW + 10 });
+  });
+
+  it('reports a zero issue time as an expired boundary', () => {
+    store.initialize(0);
+    store.revoke('jti-zero', NOW + HOUR, { iat: 0, now: 0 });
+    const expired = store.expiredIssuedAt(NOW + HOUR + 1);
+    if (isFail(expired)) throw new Error(expired.message);
+    expect(expired.data).toEqual({ hasExpired: true, bound: 0 });
   });
 
   it('rejects an entry without a trustworthy issue time', () => {
