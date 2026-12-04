@@ -19,6 +19,10 @@ import type OtpSettingsStore from '../Services/TwoFactor/OtpSettingsStore.js';
 import openOtpSettingsStore from '../Services/TwoFactor/OtpSettingsStoreWiring.js';
 import { type AppTokenOpener, DEFAULT_REFRESH_TTL_DAYS } from './AppTokenStore.js';
 import openAppTokenStore from './AppTokenStoreWiring.js';
+import type SessionEpochStore from './SessionEpochStore.js';
+import openSessionEpochStore from './SessionEpochWiring.js';
+import type SessionRevocationStore from './SessionRevocationStore.js';
+import openSessionRevocationStore from './SessionRevocationWiring.js';
 
 /** One factory per runtime store the portal reads or writes. */
 export interface IPortalStores {
@@ -32,6 +36,10 @@ export interface IPortalStores {
   readonly otpRequests: () => OtpRequestStore;
   /** Opens the OTP delivery-channel store. */
   readonly otpSettings: () => OtpSettingsStore;
+  /** Opens the durable session-epoch store. */
+  readonly sessionEpoch: () => SessionEpochStore;
+  /** Opens the durable session-revocation store. */
+  readonly sessionRevocations: () => SessionRevocationStore;
 }
 
 /**
@@ -45,6 +53,8 @@ export default function openPortalStores(): IPortalStores {
     devices: openDeviceTokenStore,
     otpRequests: openOtpRequestStore,
     otpSettings: openOtpSettingsStore,
+    sessionEpoch: openSessionEpochStore,
+    sessionRevocations: openSessionRevocationStore,
   };
   return stores;
 }
@@ -65,6 +75,8 @@ export function sweepPortalStores(
     { label: 'OTP settings', open: stores.otpSettings },
     { label: 'device tokens', open: stores.devices },
     { label: 'OTP requests', open: stores.otpRequests },
+    { label: 'session revocations', open: stores.sessionRevocations },
+    { label: 'session epoch', open: stores.sessionEpoch },
     {
       label: 'app tokens',
       /**

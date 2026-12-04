@@ -7,6 +7,7 @@ export default defineConfig({
     environment: 'node',
     include: ['tests/**/*.test.ts'],
     exclude: ['tests/e2e/**'],
+    setupFiles: ['tests/setup/sessionStorePaths.ts'],
     hookTimeout: 30_000,
     // Every portal suite boots Fastify in a hook, so the 30s above covers it.
     // PortalBootWarnings cannot: each case sets PORTAL_TRUST_PROXY *before* the
