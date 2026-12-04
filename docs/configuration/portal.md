@@ -75,6 +75,16 @@ Then start the portal entry point: `node dist/Portal.js`. Open
 > See **Authentication** below to set them; after the first boot the UI hashes
 > new passwords for you.
 
+For a native (non-Docker) run, the default session-state files live under
+`/app/data`, which may not exist. Create the directory, then point both at writable files before
+starting; the portal refuses to start if it cannot initialize them:
+
+```bash
+mkdir -p data
+export SESSION_EPOCH_PATH="$PWD/data/session-epoch.json"
+export SESSION_REVOCATIONS_PATH="$PWD/data/session-revocations.json"
+```
+
 ## Run in Docker
 
 The portal turns the importer's Docker deployment into a web-managed one: instead

@@ -15,6 +15,7 @@ import type { IPortalRuntime } from './PortalRuntime.js';
 import { credentialFingerprint } from './PortalRuntime.js';
 import type { ISessionPayload, SessionType } from './PortalSession.js';
 import { readSession } from './PortalSession.js';
+import type SessionState from './SessionState.js';
 
 const BEARER = /^Bearer\s+(\S+)$/i;
 
@@ -23,6 +24,8 @@ export type FamilyStatus = (family: string) => Procedure<boolean>;
 
 /** Optional liveness checks applied after the signature/fingerprint checks. */
 export interface IVerifyOptions {
+  /** Durable revocation/epoch state for cookie sessions. */
+  readonly state?: SessionState;
   /** Family liveness for access tokens that carry a `family` claim. */
   readonly familyStatus?: FamilyStatus;
 }
@@ -68,6 +71,10 @@ export function verifyToken(
   if (isFail(result)) return result;
   if (result.data.typ !== args.expected) return fail('Wrong token type');
   if (result.data.fingerprint !== credentialFingerprint(rt)) return fail('Credentials changed');
+  if (args.state) {
+    const checked = args.state.check(result.data);
+    if (isFail(checked)) return checked;
+  }
   const family = checkFamily(result.data, args.familyStatus);
   return isFail(family) ? family : result;
 }

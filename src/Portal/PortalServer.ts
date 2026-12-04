@@ -12,6 +12,7 @@ import rateLimit from '@fastify/rate-limit';
 import fstatic from '@fastify/static';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 
+import ConfigurationError from '../Errors/ConfigurationError.js';
 import { getLogger } from '../Logger/Index.js';
 import registerApiRoutes from './PortalApiRoutes.js';
 import { registerAuthRoutes } from './PortalAuthRoutes.js';
@@ -21,6 +22,8 @@ import {
 } from './PortalRuntime.js';
 import openPortalStores, { type IPortalStores, sweepPortalStores } from './PortalStores.js';
 import { handlePortalError } from './PortalValidationError.js';
+import type SessionEpochStore from './SessionEpochStore.js';
+import type SessionRevocationStore from './SessionRevocationStore.js';
 
 /**
  * Resolves the static UI directory (compiled dist or source fallback).
@@ -80,6 +83,8 @@ function limiterKey(req: FastifyRequest): string {
 export async function buildPortal(
   rt: IPortalRuntime, store: PortalConfigStore, stores: IPortalStores = openPortalStores(),
 ): Promise<FastifyInstance> {
+  const now = Date.now();
+  requireSessionStores(stores, now);
   const app = Fastify({ logger: false, trustProxy: rt.trustProxy });
   await app.register(rateLimit, {
     max: 100, timeWindow: '1 minute', keyGenerator: limiterKey,
@@ -145,6 +150,73 @@ function bootWarnings(rt: IPortalRuntime): string[] {
   warnings.push(exposed);
   return warnings;
 }
+
+/**
+ * Requires both session stores to initialize, throwing otherwise.
+ * @param stores - The portal's runtime stores.
+ * @param now - Current epoch milliseconds.
+ * @returns Confirmation that the stores are ready.
+ */
+function requireSessionStores(stores: IPortalStores, now: number): { ready: true } {
+  const state = initializeSessionStores(stores, now);
+  if (!state.isReady) throw new ConfigurationError(`Portal cannot start: ${state.reason}`);
+  return { ready: true as const };
+}
+
+/**
+ * Logs a session-store failure and returns the startup failure.
+ * @param message - Operator-facing detail.
+ * @returns The failed initialization result.
+ */
+function sessionStoreFailure(message: string): { isReady: false; reason: string } {
+  getLogger().warn(message);
+  return { isReady: false, reason: message };
+}
+
+/**
+ * Initializes the durable session stores used by the auth guard and logout.
+ * @param stores - The portal's runtime stores.
+ * @param now - Current epoch milliseconds.
+ * @returns Whether both stores are usable, with a reason when not.
+ */
+function initializeSessionStores(
+  stores: IPortalStores, now: number,
+): { isReady: boolean; reason: string } {
+  const epochStore = stores.sessionEpoch();
+  const epochExists = epochStore.exists();
+  if (!epochExists.success) return sessionStoreFailure('Session epoch store is unreadable');
+  const revocations = stores.sessionRevocations();
+  if (!epochExists.data) return initializeFirstStart(revocations, epochStore, now);
+  const current = epochStore.current();
+  if (!current.success) return sessionStoreFailure('Session epoch store is unreadable');
+  const revocationInit = revocations.initialize(now, current.data);
+  if (revocationInit.success) return { isReady: true, reason: '' };
+  return sessionStoreFailure('Session revocation store cannot be recovered safely');
+}
+
+/**
+ * Initializes both session stores on a first deployment or retry.
+ * @param revocations - Revocation store.
+ * @param epochStore - Epoch store.
+ * @param now - Current epoch milliseconds.
+ * @returns The initialization result.
+ */
+function initializeFirstStart(
+  revocations: SessionRevocationStore, epochStore: SessionEpochStore, now: number,
+): { isReady: boolean; reason: string } {
+  const revocationInit = revocations.initialize(now);
+  if (!revocationInit.success) {
+    return sessionStoreFailure(`Session revocation store unavailable: ${revocationInit.message}`);
+  }
+  const marker = revocations.marker();
+  if (!marker.success) return sessionStoreFailure('Session revocation store has no epoch marker');
+  const epochInit = epochStore.initialize(now, marker.data + 1);
+  if (!epochInit.success) {
+    return sessionStoreFailure(`Session epoch store unavailable: ${epochInit.message}`);
+  }
+  return { isReady: true, reason: '' };
+}
+
 
 /**
  * Builds and starts the portal server, logging the bind address, then sweeps

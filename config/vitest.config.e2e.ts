@@ -21,6 +21,7 @@ export default defineConfig({
     globals: true,
     environment: 'node',
     include: ['tests/e2e/**/*.e2e.test.ts'],
+    setupFiles: ['tests/setup/sessionStorePaths.ts'],
     testTimeout: 30_000,
     hookTimeout: 60_000,
     sequence: {
