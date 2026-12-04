@@ -95,6 +95,21 @@ describe('portal session initialization', () => {
     expect(epoch).toEqual({ epoch: NOW, revokedThrough: NOW + 30 });
   });
 
+  it('preserves expired tombstones when clearing bootstrap', async () => {
+    writeFileSync(epochPath, JSON.stringify({ epoch: NOW, revokedThrough: NOW }));
+    const entry = { jti: 'jti-old', expiresAt: NOW - 1, iat: 0 };
+    writeFileSync(revocationsPath, JSON.stringify({
+      revoked: [entry], epoch: NOW, bootstrap: true,
+    }));
+    const app = await buildPortal(fakePortalRuntime(), new PortalConfigStore(configPath));
+    await app.close();
+    const revocations = JSON.parse(readFileSync(revocationsPath, 'utf8')) as {
+      revoked: unknown[]; bootstrap?: boolean;
+    };
+    expect(revocations.bootstrap).toBeUndefined();
+    expect(revocations.revoked).toEqual([entry]);
+  });
+
   it('clears a leftover bootstrap marker without losing the bounds', async () => {
     writeFileSync(epochPath, JSON.stringify({ epoch: NOW, revokedThrough: NOW + 20 }));
     writeFileSync(revocationsPath, JSON.stringify({

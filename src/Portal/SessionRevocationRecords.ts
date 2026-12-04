@@ -32,6 +32,7 @@ export interface IExpiredBound {
 /** The revocation list as read. */
 export interface ILoadedRevocations {
   readonly entries: IRevokedEntry[];
+  readonly allEntries: IRevokedEntry[];
   readonly marker: number | false;
   readonly isBootstrap: boolean;
   readonly expiredBound: IExpiredBound;
@@ -147,7 +148,7 @@ export function parseStored(
     return fail('Session revocation store has no epoch marker', { status: 'stale' });
   }
   return succeed({
-    entries: prune(entries, now), marker, isBootstrap: bootstrap === true,
-    expiredBound: expiredBound(entries, now),
+    entries: prune(entries, now), allEntries: entries, marker,
+    isBootstrap: bootstrap === true, expiredBound: expiredBound(entries, now),
   });
 }

@@ -98,7 +98,7 @@ export default class SessionRevocationStore {
     if (!loaded.success) return loaded;
     if (!loaded.data.isBootstrap) return this.durable({ initialized: true as const });
     const committed = this._store.commit({
-      records: { [REVOKED_RECORD]: loaded.data.entries, [EPOCH_RECORD]: loaded.data.marker },
+      records: { [REVOKED_RECORD]: loaded.data.allEntries, [EPOCH_RECORD]: loaded.data.marker },
       shouldQuarantine: false,
     });
     if (!committed.success) return fail('Could not complete the session revocation store');
