@@ -74,11 +74,43 @@ describe('AppAuthCodes', () => {
     });
   });
 
-  describe('redeem', () => {
+  describe('peek', () => {
+    it('returns the record without consuming it', () => {
+      const codes = new AppAuthCodes();
+      const minted = codes.mint(input(), NOW);
+      const first = codes.peek(minted.code, NOW + 1);
+      expect(isSuccess(first)).toBe(true);
+      const second = codes.peek(minted.code, NOW + 2);
+      expect(isSuccess(second)).toBe(true);
+      expect(codes.consume(minted.code, NOW + 3).success).toBe(true);
+    });
+
+    it('rejects an unknown code', () => {
+      expect(isFail(new AppAuthCodes().peek('nope', NOW))).toBe(true);
+    });
+
+    it('flags a consumed code as reuse', () => {
+      const codes = new AppAuthCodes();
+      const minted = codes.mint(input(), NOW);
+      codes.consume(minted.code, NOW);
+      const result = codes.peek(minted.code, NOW + 1);
+      expect(isFail(result)).toBe(true);
+      if (!isFail(result)) return;
+      expect(result.status).toBe('reused');
+    });
+
+    it('rejects an expired code', () => {
+      const codes = new AppAuthCodes();
+      const minted = codes.mint(input(), NOW);
+      expect(isFail(codes.peek(minted.code, NOW + CODE_TTL_MS))).toBe(true);
+    });
+  });
+
+  describe('consume', () => {
     it('returns the record bound at mint time', () => {
       const codes = new AppAuthCodes();
       const minted = codes.mint(input(), NOW);
-      const result = codes.redeem(minted.code, NOW + 1);
+      const result = codes.consume(minted.code, NOW + 1);
       expect(isSuccess(result)).toBe(true);
       if (!isSuccess(result)) return;
       expect(result.data.challenge).toBe(minted.challenge);
@@ -86,15 +118,15 @@ describe('AppAuthCodes', () => {
     });
 
     it('rejects an unknown code', () => {
-      const result = new AppAuthCodes().redeem('nope', NOW);
+      const result = new AppAuthCodes().consume('nope', NOW);
       expect(isFail(result)).toBe(true);
     });
 
-    it('rejects a second redemption and flags it as reuse', () => {
+    it('rejects a second consumption and flags it as reuse', () => {
       const codes = new AppAuthCodes();
       const minted = codes.mint(input(), NOW);
-      expect(isSuccess(codes.redeem(minted.code, NOW))).toBe(true);
-      const second = codes.redeem(minted.code, NOW + 1);
+      expect(isSuccess(codes.consume(minted.code, NOW))).toBe(true);
+      const second = codes.consume(minted.code, NOW + 1);
       expect(isFail(second)).toBe(true);
       if (!isFail(second)) return;
       expect(second.status).toBe('reused');
@@ -103,19 +135,19 @@ describe('AppAuthCodes', () => {
     it('rejects a code presented exactly at its expiry', () => {
       const codes = new AppAuthCodes();
       const minted = codes.mint(input(), NOW);
-      expect(isFail(codes.redeem(minted.code, NOW + CODE_TTL_MS))).toBe(true);
+      expect(isFail(codes.consume(minted.code, NOW + CODE_TTL_MS))).toBe(true);
     });
 
     it('rejects a code presented after its expiry', () => {
       const codes = new AppAuthCodes();
       const minted = codes.mint(input(), NOW);
-      expect(isFail(codes.redeem(minted.code, NOW + CODE_TTL_MS + 1))).toBe(true);
+      expect(isFail(codes.consume(minted.code, NOW + CODE_TTL_MS + 1))).toBe(true);
     });
 
-    it('keeps a redeemed code detectable for the rest of its window', () => {
+    it('keeps a consumed code detectable for the rest of its window', () => {
       const codes = new AppAuthCodes();
       const minted = codes.mint(input(), NOW);
-      codes.redeem(minted.code, NOW);
+      codes.consume(minted.code, NOW);
       expect(codes.size).toBe(1);
     });
   });

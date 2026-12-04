@@ -131,6 +131,20 @@ describe('AppTokenRoutes', () => {
     expect(res.json().error).toBe('invalid_grant');
   });
 
+  it('does not spend a code on a bad redirect URI', async () => {
+    const code = mintCode();
+    await post({ code, code_verifier: VERIFIER, redirect_uri: 'other://x' });
+    const retry = await post({ code, code_verifier: VERIFIER, redirect_uri: REDIRECT });
+    expect(retry.statusCode).toBe(200);
+  });
+
+  it('does not spend a code on a bad verifier', async () => {
+    const code = mintCode();
+    await post({ code, code_verifier: 'x'.repeat(43), redirect_uri: REDIRECT });
+    const retry = await post({ code, code_verifier: VERIFIER, redirect_uri: REDIRECT });
+    expect(retry.statusCode).toBe(200);
+  });
+
   it('rejects a code minted under different credentials', async () => {
     const code = mintCode({ fingerprint: 'stale-fingerprint' });
     const res = await post({ code, code_verifier: VERIFIER, redirect_uri: REDIRECT });

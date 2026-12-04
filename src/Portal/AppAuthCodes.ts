@@ -113,16 +113,32 @@ export class AppAuthCodes {
   }
 
   /**
-   * Redeems a code exactly once.
-   *
-   * A code that was already redeemed stays in the map so this call can report
-   * the reuse; the caller reacts by revoking the token family that the first
-   * redemption created.
+   * Inspects a code without consuming it. Used to validate the grant before a
+   * code is spent, so a bad redirect/verifier cannot burn the legitimate code.
    * @param code - The code presented at the token endpoint.
    * @param now - Current epoch milliseconds, injectable for tests.
    * @returns Procedure with the record, or a failure naming the reason.
    */
-  public redeem(code: string, now: number = Date.now()): Procedure<IAuthCodeRecord> {
+  public peek(code: string, now: number = Date.now()): Procedure<IAuthCodeRecord> {
+    this.sweep(now);
+    const record = this._codes.get(code);
+    if (!record) return fail('Unknown authorization code');
+    if (record.used) return fail('Authorization code already redeemed', { status: 'reused' });
+    if (record.expiresAt <= now) return fail('Authorization code expired');
+    return succeed(record);
+  }
+
+  /**
+   * Consumes a code exactly once, after its grant has been validated.
+   *
+   * A code that was already consumed stays in the map so this call can report
+   * the reuse; the caller reacts by revoking the token family that the first
+   * consumption created.
+   * @param code - The code presented at the token endpoint.
+   * @param now - Current epoch milliseconds, injectable for tests.
+   * @returns Procedure with the record, or a failure naming the reason.
+   */
+  public consume(code: string, now: number = Date.now()): Procedure<IAuthCodeRecord> {
     this.sweep(now);
     const record = this._codes.get(code);
     if (!record) return fail('Unknown authorization code');

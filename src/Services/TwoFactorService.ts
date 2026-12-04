@@ -74,7 +74,7 @@ export default class TwoFactorService implements ITwoFactorPrompter {
   private async confirmCodeReceived(bankName: string, code: string): Promise<string> {
     const masked = TwoFactorService.maskCode(code);
     getLogger().info(
-      `  🔐 Code for ${bankName}: ${masked} (${String(code.length)} digits)`
+      `  🔐 Code received for ${bankName} (${String(code.length)} digits)`
     );
     await this.notifier.sendMessage(
       `✅ Code received (<code>${masked}</code>) — ` +

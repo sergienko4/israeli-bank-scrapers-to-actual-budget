@@ -368,11 +368,12 @@ describe('portal app sign-in (both mode)', () => {
     expect(stolen.status).toBe(400);
     expect(stolen.body.error).toBe('invalid_grant');
 
-    // The code is spent either way, so the honest holder cannot recover it.
+    // A bad verifier is refused without spending the code, so the honest
+    // holder can still complete the exchange.
     const honest = await exchange({
       base: fx.server.baseUrl, code: handed.code, verifier: mine.verifier,
     });
-    expect(honest.status).toBe(400);
+    expect(honest.status).toBe(200);
   }, 120_000);
 
   it('treats a replayed code as a breach and kills what it issued', async () => {
