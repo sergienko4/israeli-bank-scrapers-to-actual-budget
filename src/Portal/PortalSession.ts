@@ -7,7 +7,7 @@
  * guard can evict it once those change.
  */
 
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 
 import type { Procedure } from '../Types/Index.js';
 import { fail, succeed } from '../Types/Index.js';
@@ -37,6 +37,10 @@ export interface ISessionPayload {
   typ: SessionType;
   /** Refresh-token family an app access token was minted from, when it was. */
   family?: string;
+  /** Unique session identifier, added to new tokens. */
+  jti?: string;
+  /** Issue time, added to new tokens. */
+  iat?: number;
 }
 
 /**
@@ -49,17 +53,31 @@ function sign(payload: string, secret: string): string {
   return createHmac('sha256', secret).update(payload).digest('hex');
 }
 
+/** Lifetime and issue time for a new token. */
+export interface ISessionOptions {
+  /** Lifetime of the token, in milliseconds, counted from creation. */
+  readonly ttlMs: number;
+  /** Issue time to stamp; must not predate the durable epoch. */
+  readonly issuedAt?: number;
+}
+
 /**
  * Encodes a session payload into a signed token.
  * @param data - Factors, email, fingerprint, and transport to embed (expiry is added automatically).
  * @param secret - Portal session secret.
- * @param ttlMs - Lifetime of the token, in milliseconds.
+ * @param options - Token lifetime, or just the lifetime in milliseconds.
  * @returns Signed `payload.sig` token string.
  */
 export function createSession(
-  data: Omit<ISessionPayload, 'expires'>, secret: string, ttlMs: number,
+  data: Omit<ISessionPayload, 'expires' | 'jti' | 'iat'>,
+  secret: string,
+  options: number | ISessionOptions,
 ): string {
-  const payload = { ...data, expires: Date.now() + ttlMs };
+  const now = Date.now();
+  const { ttlMs, issuedAt = now } = typeof options === 'number'
+    ? { ttlMs: options }
+    : options;
+  const payload = { ...data, jti: randomUUID(), iat: issuedAt, expires: now + ttlMs };
   const json = JSON.stringify(payload);
   const body = Buffer.from(json).toString('base64url');
   const signature = sign(body, secret);
@@ -85,6 +103,31 @@ function isOptionalString(value: unknown): boolean {
 }
 
 /**
+ * Narrows the required session claims.
+ * @param payload - Parsed token body.
+ * @returns True when the core claims have the expected types.
+ */
+function hasCoreClaims(payload: Record<string, unknown>): boolean {
+  return typeof payload.expires === 'number'
+    && typeof payload.google === 'boolean'
+    && typeof payload.password === 'boolean'
+    && typeof payload.fingerprint === 'string'
+    && isSessionType(payload.typ);
+}
+
+/**
+ * Narrow the optional session claims added by newer releases.
+ * @param payload - Parsed token body.
+ * @returns True when every present optional claim has the expected type.
+ */
+function hasOptionalClaims(payload: Record<string, unknown>): boolean {
+  return isOptionalString(payload.family)
+    && isOptionalString(payload.jti)
+    && (payload.iat === undefined || typeof payload.iat === 'number')
+    && isOptionalString(payload.email);
+}
+
+/**
  * Narrows untrusted parsed JSON to a well-formed session payload.
  *
  * The cookie body is attacker-controllable, so a tampered or truncated payload
@@ -96,13 +139,7 @@ function isOptionalString(value: unknown): boolean {
 function isSessionPayload(value: unknown): value is ISessionPayload {
   if (typeof value !== 'object' || value === null) return false;
   const payload = value as Record<string, unknown>;
-  return typeof payload.expires === 'number'
-    && typeof payload.google === 'boolean'
-    && typeof payload.password === 'boolean'
-    && typeof payload.fingerprint === 'string'
-    && isSessionType(payload.typ)
-    && isOptionalString(payload.family)
-    && isOptionalString(payload.email);
+  return hasCoreClaims(payload) && hasOptionalClaims(payload);
 }
 
 /**
