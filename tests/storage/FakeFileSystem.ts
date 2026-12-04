@@ -437,6 +437,24 @@ export default class FakeFileSystem implements IFileSystem {
   }
 
   /**
+   * Flushes a directory's entries, which the in-memory model treats as done.
+   * @param directoryPath - Directory to flush.
+   * @returns Confirmation, or a failure when the directory is absent.
+   */
+  public syncDirectory(
+    directoryPath: string,
+  ): Procedure<{ readonly synced: true }> {
+    this.calls.push('syncDirectory');
+    const forced = this.forced('syncDirectory');
+    if (forced) return forced;
+    const directory = this._entries.get(directoryPath);
+    if (directory?.kind !== 'directory') {
+      return fail(`Could not sync ${directoryPath}: ENOENT`, { status: 'ENOENT' });
+    }
+    return succeed({ synced: true as const });
+  }
+
+  /**
    * Removes a name, treating an already-absent name as success.
    * @param filePath - Name to remove.
    * @returns Whether anything was deleted, or why the name remains.

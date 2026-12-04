@@ -17,13 +17,15 @@ import {
   readSync, renameSync, type Stats, unlinkSync, writeFileSync,
 } from 'node:fs';
 
-import type { IProcedureFailure, Procedure } from '../Types/Procedure.js';
+import type { Procedure } from '../Types/Procedure.js';
 import { fail, succeed } from '../Types/ProcedureHelpers.js';
+import syncDirectory from './DirectorySync.js';
 import entryPath from './EntryPath.js';
 import type {
   ICloseOutcome, IFileSystem, IHardenOutcome, IMoveOutcome, IOpenFile, IRemoveOutcome,
   IWriteOutcome,
 } from './FileSystemPort.js';
+import { errnoOf, failed } from './FsFailure.js';
 
 /** Owner read/write only. Anything wider exposes a stored credential. */
 const OWNER_ONLY = 0o600;
@@ -52,32 +54,6 @@ export const READ_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.
  */
 const CREATE_FLAGS = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL
   | constants.O_NOFOLLOW;
-
-/**
- * Extracts the errno from a thrown filesystem error.
- * @param error - Value thrown by a `node:fs` call.
- * @returns The errno string, or a generic label when there is none.
- */
-function errnoOf(error: unknown): string {
-  if (!(error instanceof Error) || !('code' in error)) return 'EUNKNOWN';
-  const { code } = error;
-  return typeof code === 'string' ? code : 'EUNKNOWN';
-}
-
-/**
- * Converts a thrown filesystem error into a typed failure.
- *
- * <p>Carries the subject and the errno and nothing else: these failures are
- * logged, and the payloads being written are credentials.
- * @param action - What was being attempted, for the operator-facing message.
- * @param subject - Path or descriptor involved, which is not itself a secret.
- * @param error - Value thrown by the `node:fs` call.
- * @returns A failure carrying the errno in `status`.
- */
-function failed(action: string, subject: string, error: unknown): IProcedureFailure {
-  const code = errnoOf(error);
-  return fail(`Could not ${action} ${subject}: ${code}`, { status: code });
-}
 
 /**
  * Reads the facts an open descriptor reports about itself.
@@ -413,6 +389,7 @@ export default function createNodeFileSystem(): IFileSystem {
     rename,
     publishExclusive,
     listNames,
+    syncDirectory,
     remove,
   });
 }

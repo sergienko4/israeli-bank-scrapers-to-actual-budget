@@ -69,6 +69,7 @@ export function describeFileSystemContract(
     describeRenameAndRemove(makeSubject);
     describePublishExclusive(makeSubject);
     describeListNames(makeSubject);
+    describeSyncDirectory(makeSubject);
   });
 }
 
@@ -361,6 +362,25 @@ function describeListNames(makeSubject: () => IContractSubject): void {
       const { fileSystem, world } = makeSubject();
       const listed = fileSystem.listNames(world.path('no-such-directory'));
       expect(listed.success).toBe(false);
+    });
+  });
+}
+
+/**
+ * Covers directory flushing, which makes a published rename durable.
+ * @param makeSubject - Builds a fresh subject for each test.
+ * @returns Nothing; registers tests as a side effect.
+ */
+function describeSyncDirectory(makeSubject: () => IContractSubject): void {
+  describe('syncDirectory', () => {
+    it('syncs an existing directory', () => {
+      const { fileSystem, world } = makeSubject();
+      expect(fileSystem.syncDirectory(world.directory()).success).toBe(true);
+    });
+
+    it('reports a missing directory rather than throwing', () => {
+      const { fileSystem, world } = makeSubject();
+      expect(fileSystem.syncDirectory(world.path('no-such-directory')).success).toBe(false);
     });
   });
 }
