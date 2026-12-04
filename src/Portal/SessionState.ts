@@ -14,6 +14,9 @@ export default class SessionState {
   /** Whether a damage-triggered epoch bump is still owed. */
   private _damagePending = false;
 
+  /** Minimum epoch to use for a damage bump, strictly past a cookie iat. */
+  private _damageFloor = 0;
+
   /**
    * Binds the state to the two durable stores.
    * @param _revocations - Logout revocation list.
@@ -37,10 +40,10 @@ export default class SessionState {
     if (payload.jti !== undefined) {
       const revoked = this._revocations.isRevoked(payload.jti, now);
       if (isFail(revoked)) {
-        this.noteRevocationDamage(now);
+        this.noteRevocationDamage(payload, now);
         return revoked;
       }
-      const isStable = this.settleDamage(now);
+      const isStable = this.settleDamage(payload, now);
       if (isFail(isStable)) return isStable;
       if (revoked.data) return fail('Session revoked');
     }
@@ -84,27 +87,46 @@ export default class SessionState {
   /**
    * Marks damage and attempts the epoch bump immediately, keeping it pending
    * when the write fails so the next healthy read retries before accepting.
+   * @param payload - Session payload whose iat sets the floor.
    * @param now - Current epoch milliseconds.
    * @returns Whether a bump is still owed.
    */
-  private noteRevocationDamage(now: number): { pending: boolean } {
+  private noteRevocationDamage(
+    payload: ISessionPayload, now: number,
+  ): { pending: boolean } {
     this._damagePending = true;
-    const bumped = this._epoch.bump(now);
+    this.raiseDamageFloor(payload);
+    const target = Math.max(now, this._damageFloor);
+    const bumped = this._epoch.bump(target);
     if (bumped.success) this._damagePending = false;
     return { pending: this._damagePending };
   }
 
   /**
    * Requires a pending damage bump to succeed before accepting a cookie.
+   * @param payload - Session payload whose iat sets the floor.
    * @param now - Current epoch milliseconds.
    * @returns Procedure success when no bump is owed or it succeeded.
    */
-  private settleDamage(now: number): Procedure<{ valid: true }> {
+  private settleDamage(
+    payload: ISessionPayload, now: number,
+  ): Procedure<{ valid: true }> {
     if (!this._damagePending) return succeed({ valid: true as const });
-    const bumped = this._epoch.bump(now);
+    this.raiseDamageFloor(payload);
+    const target = Math.max(now, this._damageFloor);
+    const bumped = this._epoch.bump(target);
     if (isFail(bumped)) return fail('Revocation state is unavailable');
     this._damagePending = false;
     return succeed({ valid: true as const });
+  }
+
+  /**
+   * Raises the damage floor strictly past the payload's issue time.
+   * @param payload - Session payload being checked.
+   */
+  private raiseDamageFloor(payload: ISessionPayload): void {
+    if (payload.iat === undefined) return;
+    this._damageFloor = Math.max(this._damageFloor, payload.iat + 1);
   }
 
   /**

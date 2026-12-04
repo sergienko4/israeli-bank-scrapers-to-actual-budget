@@ -103,6 +103,27 @@ describe('SessionState', () => {
     expect(isFail(state.check(live, NOW + 13))).toBe(true);
   });
 
+  it('advances past a cookie issued in the damage millisecond', () => {
+    const live = cookie({ iat: NOW });
+    writeFileSync(revocationsPath, 'not-json{');
+    expect(isFail(state.check(live, NOW))).toBe(true);
+    const current = epoch.current();
+    if (isFail(current)) throw new Error(current.message);
+    writeFileSync(revocationsPath, JSON.stringify({ revoked: [], epoch: current.data }));
+    expect(isFail(state.check(live, NOW))).toBe(true);
+  });
+
+  it('advances past a cookie when the clock rolls back', () => {
+    const future = cookie({ jti: 'jti-d', iat: NOW + 10 });
+    writeFileSync(revocationsPath, 'not-json{');
+    expect(isFail(state.check(future, NOW))).toBe(true);
+    const current = epoch.current();
+    if (isFail(current)) throw new Error(current.message);
+    expect(current.data).toBeGreaterThan(future.iat ?? 0);
+    writeFileSync(revocationsPath, JSON.stringify({ revoked: [], epoch: current.data }));
+    expect(isFail(state.check(future, NOW + 1))).toBe(true);
+  });
+
   it('retries a failed damage bump before accepting a repaired session', () => {
     const old = cookie({ iat: NOW });
     writeFileSync(epochPath, 'not-json{');
