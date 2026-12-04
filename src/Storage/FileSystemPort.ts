@@ -179,6 +179,17 @@ export interface IFileSystem {
   listNames(directoryPath: string): Procedure<readonly string[]>;
 
   /**
+   * Flushes a directory's entries so a completed rename is durable.
+   *
+   * <p>A file write can be durable while the directory entry that names it is
+   * still in page cache. A store whose older state is unsafe to restore must
+   * call this after publishing and before reporting success.
+   * @param directoryPath - Directory to flush.
+   * @returns Confirmation, or a failure carrying the errno in `status`.
+   */
+  syncDirectory(directoryPath: string): Procedure<{ readonly synced: true }>;
+
+  /**
    * Removes a path if present, reporting rather than throwing on failure.
    * @param filePath - Absolute path to remove.
    * @returns Whether anything was deleted, or why the path remains.

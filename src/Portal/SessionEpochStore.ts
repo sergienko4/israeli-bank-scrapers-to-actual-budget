@@ -4,8 +4,11 @@
  * cookie, so a damaged revocation list cannot revive it after recovery. The
  * value is initialized once and preserved across restarts; deleting the
  * revocation file never resets it, and a missing epoch after deployment is
- * treated as damage rather than a first start.
+ * treated as damage rather than a first start. A file missing either the epoch
+ * or the revoked bound is damage, never a legacy zero.
  */
+import { dirname } from 'node:path';
+
 import type { IFileSystem } from '../Storage/FileSystemPort.js';
 import SecureJsonStore from '../Storage/SecureJsonStore.js';
 import type { IStoreSnapshot, ISweepReport } from '../Storage/StoreTypes.js';
@@ -39,8 +42,7 @@ function toEpoch(value: unknown): number | false {
  * @returns The bound (0 when absent), or false when present and invalid.
  */
 function toRevokedThrough(records: Readonly<Record<string, unknown>>): number | false {
-  const value = records[REVOKED_THROUGH_RECORD];
-  return value === undefined ? 0 : toEpoch(value);
+  return toEpoch(records[REVOKED_THROUGH_RECORD]);
 }
 
 /**
@@ -60,12 +62,18 @@ function isIntactSnapshot(snapshot: IStoreSnapshot): boolean {
 export default class SessionEpochStore {
   private readonly _store: SecureJsonStore;
 
+  private readonly _fileSystem: IFileSystem;
+
+  private readonly _directory: string;
+
   /**
    * Binds the store to one path on one filesystem.
    * @param fileSystem - Injected filesystem access.
    * @param filePath - Absolute path of the session-epoch JSON file.
    */
   constructor(fileSystem: IFileSystem, filePath: string) {
+    this._fileSystem = fileSystem;
+    this._directory = dirname(filePath);
     this._store = new SecureJsonStore(fileSystem, filePath);
   }
 
@@ -168,7 +176,8 @@ export default class SessionEpochStore {
     if (!loaded.success) return loaded;
     if (loaded.data.epoch < 0) return fail('Session epoch store is missing');
     if (iat <= loaded.data.revokedThrough) return succeed(loaded.data.revokedThrough);
-    return this.commit(loaded.data.epoch, iat);
+    const committed = this.commit(loaded.data.epoch, iat);
+    return committed.success ? succeed(iat) : committed;
   }
 
   /**
@@ -196,7 +205,7 @@ export default class SessionEpochStore {
     const created = this._store.commitNew({
       [EPOCH_RECORD]: initial, [REVOKED_THROUGH_RECORD]: revokedThrough,
     });
-    if (created.success) return succeed({ epoch: initial, created: true });
+    if (created.success) return this.created(initial);
     const retry = this.load();
     if (!retry.success || retry.data.epoch < 0) {
       return fail('Could not initialize the session epoch store');
@@ -218,7 +227,29 @@ export default class SessionEpochStore {
       records: { [EPOCH_RECORD]: epoch, [REVOKED_THROUGH_RECORD]: revokedThrough },
       shouldQuarantine: false,
     });
-    return committed.success ? succeed(epoch) : committed;
+    if (!committed.success) return committed;
+    const synced = this.syncDirectory();
+    return synced.success ? succeed(epoch) : fail('Could not sync the session epoch store');
+  }
+
+  /**
+   * Confirms a newly created epoch is durable.
+   * @param epoch - Epoch that was just created.
+   * @returns Procedure with the created epoch, or a sync failure.
+   */
+  private created(epoch: number): Procedure<{ epoch: number; created: boolean }> {
+    const synced = this.syncDirectory();
+    return synced.success
+      ? succeed({ epoch, created: true })
+      : fail('Could not sync the session epoch store');
+  }
+
+  /**
+   * Flushes the directory that names the epoch file.
+   * @returns Confirmation, or the filesystem failure.
+   */
+  private syncDirectory(): Procedure<{ readonly synced: true }> {
+    return this._fileSystem.syncDirectory(this._directory);
   }
 
   /**

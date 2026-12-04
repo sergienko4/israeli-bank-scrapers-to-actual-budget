@@ -5,8 +5,9 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import SessionEpochStore from '../../src/Portal/SessionEpochStore.js';
+import type { IFileSystem } from '../../src/Storage/FileSystemPort.js';
 import createNodeFileSystem from '../../src/Storage/NodeFileSystem.js';
-import { isFail, isSuccess } from '../../src/Types/Index.js';
+import { fail, isFail, isSuccess } from '../../src/Types/Index.js';
 
 const NOW = 1_700_000_000_000;
 
@@ -50,14 +51,13 @@ describe('SessionEpochStore', () => {
     expect(present.data).toBe(true);
   });
 
-  it('reads a legacy epoch-only file as a zero revoked bound', () => {
-    writeFileSync(path, JSON.stringify({ epoch: NOW }));
-    const current = store.current();
-    if (isFail(current)) throw new Error(current.message);
-    expect(current.data).toBe(NOW);
-    const bound = store.revokedThrough();
-    if (isFail(bound)) throw new Error(bound.message);
-    expect(bound.data).toBe(0);
+  it('rejects an epoch-only file as damage', () => {
+    const stored = JSON.stringify({ epoch: NOW });
+    writeFileSync(path, stored);
+    expect(isFail(store.current())).toBe(true);
+    expect(isFail(store.revokedThrough())).toBe(true);
+    expect(isFail(store.bump(NOW + 1))).toBe(true);
+    expect(readFileSync(path, 'utf8')).toBe(stored);
   });
 
   it('rejects non-finite initialization values', () => {
@@ -96,7 +96,9 @@ describe('SessionEpochStore', () => {
 
   it('records the newest revoked issue time without moving the epoch', () => {
     store.initialize(NOW);
-    expect(isSuccess(store.noteRevoked(NOW + 60))).toBe(true);
+    const noted = store.noteRevoked(NOW + 60);
+    if (isFail(noted)) throw new Error(noted.message);
+    expect(noted.data).toBe(NOW + 60);
     const epoch = store.current();
     if (isFail(epoch)) throw new Error(epoch.message);
     expect(epoch.data).toBe(NOW);
@@ -134,6 +136,22 @@ describe('SessionEpochStore', () => {
     const current = store.current();
     expect(isFail(current)).toBe(true);
     expect(isFail(store.bump(NOW))).toBe(true);
+  });
+
+  it('reports failure when the parent directory cannot be synced', () => {
+    const real = createNodeFileSystem();
+    let failSync = false;
+    const wrapped: IFileSystem = {
+      ...real,
+      syncDirectory: (directoryPath) => (failSync
+        ? fail('sync failed', { status: 'EIO' })
+        : real.syncDirectory(directoryPath)),
+    };
+    const syncedStore = new SessionEpochStore(wrapped, path);
+    const created = syncedStore.initialize(NOW);
+    if (isFail(created)) throw new Error(created.message);
+    failSync = true;
+    expect(isFail(syncedStore.bump(NOW + 1))).toBe(true);
   });
 
   it('rejects a healthy file without an epoch', () => {
