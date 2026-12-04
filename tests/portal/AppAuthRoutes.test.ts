@@ -199,7 +199,7 @@ describe('AppAuthRoutes authorize', () => {
     session = authorizedSession();
     const res = await approve(authorizeUrl({ device_name: 'Pixel\u00009' }));
     const code = String(res.headers.location).split('code=')[1].split('&')[0];
-    const record = codes.redeem(code, Date.now());
+    const record = codes.peek(code, Date.now());
     expect(record.success && record.data.deviceName).toBe('Pixel9');
   });
 
@@ -207,7 +207,7 @@ describe('AppAuthRoutes authorize', () => {
     session = authorizedSession();
     const res = await approve(authorizeUrl());
     const code = String(res.headers.location).split('code=')[1].split('&')[0];
-    const record = codes.redeem(code, Date.now());
+    const record = codes.peek(code, Date.now());
     expect(record.success && record.data.fingerprint).toBe(credentialFingerprint(runtime));
     expect(record.success && record.data.factors.password).toBe(true);
   });
@@ -216,7 +216,7 @@ describe('AppAuthRoutes authorize', () => {
     session = authorizedSession();
     const res = await approve(authorizeUrl());
     const code = String(res.headers.location).split('code=')[1].split('&')[0];
-    const record = codes.redeem(code, Date.now());
+    const record = codes.peek(code, Date.now());
     expect(record.success && record.data.redirectUri).toBe(REDIRECT);
     expect(record.success && record.data.challenge).toBe(CHALLENGE);
   });
