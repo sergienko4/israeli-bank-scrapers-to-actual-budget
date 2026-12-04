@@ -7,6 +7,7 @@
 
 import { faker } from '@faker-js/faker';
 import type { IProcedureSuccess, Procedure } from '../../src/Types/Index.js';
+import type { ISessionPayload } from '../../src/Portal/PortalSession.js';
 import type {
   IBankTransaction,
   IBankConfig,
@@ -567,4 +568,23 @@ export function fakeBankConfigMissingField(
   const valid = fakeValidBankConfigFor(bankId);
   const { [field]: _omitted, ...rest } = valid as Record<string, unknown>;
   return rest as IBankConfig;
+}
+
+/**
+ * Builds a signed-session payload for boundary tests.
+ * @param overrides - Fields to replace.
+ * @returns A complete session payload.
+ */
+export function fakeSessionPayload(overrides: Partial<ISessionPayload> = {}): ISessionPayload {
+  const now = Date.now();
+  return {
+    google: false,
+    password: true,
+    fingerprint: 'fp',
+    typ: 'cookie',
+    jti: 'jti-a',
+    iat: now,
+    expires: now + 60 * 60 * 1000,
+    ...overrides,
+  };
 }

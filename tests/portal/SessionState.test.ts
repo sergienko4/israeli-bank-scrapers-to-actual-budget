@@ -9,12 +9,14 @@ import SessionEpochStore from '../../src/Portal/SessionEpochStore.js';
 import SessionRevocationStore from '../../src/Portal/SessionRevocationStore.js';
 import SessionState from '../../src/Portal/SessionState.js';
 import createNodeFileSystem from '../../src/Storage/NodeFileSystem.js';
+import { fakeSessionPayload } from '../helpers/factories.js';
 import { isFail, isSuccess } from '../../src/Types/Index.js';
 
 const NOW = 1_700_000_000_000;
 const HOUR = 60 * 60 * 1000;
 
 let dir: string;
+let epochPath: string;
 let revocationsPath: string;
 let revocations: SessionRevocationStore;
 let epoch: SessionEpochStore;
@@ -26,23 +28,15 @@ let state: SessionState;
  * @returns A complete session payload.
  */
 function cookie(over: Partial<ISessionPayload> = {}): ISessionPayload {
-  return {
-    google: false,
-    password: true,
-    fingerprint: 'fp',
-    typ: 'cookie',
-    jti: 'jti-a',
-    iat: NOW,
-    expires: NOW + HOUR,
-    ...over,
-  };
+  return fakeSessionPayload({ jti: 'jti-a', iat: NOW, expires: NOW + HOUR, ...over });
 }
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'session-state-'));
+  epochPath = join(dir, 'epoch.json');
   revocationsPath = join(dir, 'revocations.json');
   revocations = new SessionRevocationStore(createNodeFileSystem(), revocationsPath);
-  epoch = new SessionEpochStore(createNodeFileSystem(), join(dir, 'epoch.json'));
+  epoch = new SessionEpochStore(createNodeFileSystem(), epochPath);
   revocations.initialize(NOW, false);
   epoch.initialize(NOW);
   state = new SessionState(revocations, epoch);
@@ -63,9 +57,9 @@ describe('SessionState', () => {
   });
 
   it('accepts a legacy access token without jti/iat', () => {
-    const access: ISessionPayload = {
-      google: false, password: true, fingerprint: 'fp', typ: 'access', expires: NOW + HOUR,
-    };
+    const { jti: _jti, iat: _iat, ...access } = fakeSessionPayload({
+      typ: 'access', expires: NOW + HOUR,
+    });
     expect(isSuccess(state.check(access, NOW))).toBe(true);
   });
 
@@ -101,5 +95,20 @@ describe('SessionState', () => {
     expect(isFail(state.check(live, NOW + 12))).toBe(true);
     writeFileSync(revocationsPath, JSON.stringify({ revoked: [] }));
     expect(isFail(state.check(live, NOW + 13))).toBe(true);
+  });
+
+  it('retries a failed damage bump before accepting a repaired session', () => {
+    const old = cookie({ iat: NOW });
+    writeFileSync(epochPath, 'not-json{');
+    writeFileSync(revocationsPath, 'not-json{');
+    expect(isFail(state.check(old, NOW + 1))).toBe(true);
+    writeFileSync(revocationsPath, JSON.stringify({ revoked: [] }));
+    expect(isFail(state.check(old, NOW + 2))).toBe(true);
+    writeFileSync(epochPath, JSON.stringify({ epoch: NOW }));
+    expect(isFail(state.check(old, NOW + 3))).toBe(true);
+    const recovered = epoch.current();
+    if (isFail(recovered)) throw new Error(recovered.message);
+    const fresh = cookie({ jti: 'jti-c', iat: recovered.data });
+    expect(isSuccess(state.check(fresh, NOW + 4))).toBe(true);
   });
 });

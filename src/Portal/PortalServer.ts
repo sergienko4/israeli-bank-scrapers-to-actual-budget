@@ -162,6 +162,16 @@ function requireSessionStores(stores: IPortalStores, now: number): { ready: true
 }
 
 /**
+ * Logs a session-store failure and returns the startup failure.
+ * @param message - Operator-facing detail.
+ * @returns The failed initialization result.
+ */
+function sessionStoreFailure(message: string): { isReady: false; reason: string } {
+  getLogger().warn(message);
+  return { isReady: false, reason: message };
+}
+
+/**
  * Initializes the durable session stores used by the auth guard and logout.
  * @param stores - The portal's runtime stores.
  * @param now - Current epoch milliseconds.
@@ -171,19 +181,19 @@ function initializeSessionStores(
   stores: IPortalStores, now: number,
 ): { isReady: boolean; reason: string } {
   const epochStore = stores.sessionEpoch();
+  const epochExists = epochStore.exists();
+  if (!epochExists.success) getLogger().warn('Session epoch store is unreadable');
+  const revocationInit = stores.sessionRevocations().initialize(
+    now, !epochExists.success || epochExists.data,
+  );
+  if (!revocationInit.success) {
+    return sessionStoreFailure(`Session revocation store unavailable: ${revocationInit.message}`);
+  }
   const epochInit = epochStore.initialize(now);
   if (!epochInit.success) {
-    getLogger().warn(`Session epoch store unavailable: ${epochInit.message}`);
+    return sessionStoreFailure(`Session epoch store unavailable: ${epochInit.message}`);
   }
-  const revocationStore = stores.sessionRevocations();
-  const isKnownEpoch = epochInit.success && !epochInit.data.created;
-  const revocationInit = revocationStore.initialize(now, epochInit.success ? isKnownEpoch : true);
-  if (!revocationInit.success) {
-    getLogger().warn(`Session revocation store unavailable: ${revocationInit.message}`);
-    if (epochInit.success) epochStore.bump(now);
-  }
-  const isReady = epochInit.success && revocationInit.success;
-  return { isReady, reason: isReady ? '' : 'session state could not be initialized' };
+  return { isReady: true, reason: '' };
 }
 
 /**

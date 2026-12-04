@@ -36,6 +36,16 @@ describe('SessionEpochStore', () => {
     expect(current.data).toBe(NOW);
   });
 
+  it('reports whether a valid epoch exists without creating one', () => {
+    const absent = store.exists();
+    if (isFail(absent)) throw new Error(absent.message);
+    expect(absent.data).toBe(false);
+    store.initialize(NOW);
+    const present = store.exists();
+    if (isFail(present)) throw new Error(present.message);
+    expect(present.data).toBe(true);
+  });
+
   it('bumps the epoch past the clock and persists it', () => {
     store.initialize(NOW);
     const bumped = store.bump(NOW + 5);

@@ -71,8 +71,13 @@ describe('TwoFactorService', () => {
       const info = vi.spyOn(getLogger(), 'info').mockImplementation(() => {});
       try {
         await service.createOtpRetriever('beinleumi')();
-        const logged = info.mock.calls.map((args) => String(args[0])).join('\n');
-        expect(logged).toContain('Code received for beinleumi (4 digits)');
+        const messages = info.mock.calls.map((args) => String(args[0]));
+        expect(messages).toEqual([
+          '  🔐 Waiting for OTP code for beinleumi...',
+          '  ✅ OTP received for beinleumi',
+          '  🔐 Code received for beinleumi (4 digits)',
+        ]);
+        const logged = messages.join('\n');
         expect(logged).not.toContain('1**4');
         expect(logged).not.toContain('1234');
       } finally {

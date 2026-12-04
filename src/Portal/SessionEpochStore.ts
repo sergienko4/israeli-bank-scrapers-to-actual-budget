@@ -73,6 +73,21 @@ export default class SessionEpochStore {
   }
 
   /**
+   * Reports whether a persisted, valid epoch exists without creating one.
+   * @returns Procedure with true when the epoch file is present and valid.
+   */
+  public exists(): Procedure<boolean> {
+    const snapshot = this._store.read();
+    if (!snapshot.success) return snapshot;
+    if (snapshot.data.state === 'absent') return succeed(false);
+    const epoch = toEpoch(snapshot.data.records[EPOCH_RECORD]);
+    if (snapshot.data.state !== 'healthy' || epoch === false) {
+      return fail('Session epoch store is damaged');
+    }
+    return succeed(true);
+  }
+
+  /**
    * Returns the current epoch, initializing it when absent.
    * @param now - Current epoch milliseconds, used for first initialization.
    * @returns Procedure with the epoch, or a failure when the store is damaged.

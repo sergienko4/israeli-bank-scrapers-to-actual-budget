@@ -11,6 +11,7 @@ import { createSession, readSession } from '../../src/Portal/PortalSession.js';
 import SessionRevocationStore from '../../src/Portal/SessionRevocationStore.js';
 import SessionState from '../../src/Portal/SessionState.js';
 import createNodeFileSystem from '../../src/Storage/NodeFileSystem.js';
+import { isFail, isSuccess } from '../../src/Types/Index.js';
 import { fakePortalRuntime } from '../helpers/portalFactories.js';
 
 const NOW = 1_700_000_000_000;
@@ -80,7 +81,14 @@ describe('logout', () => {
     await logout(reqWith(token), reply, { rt, state });
     expect(clearCookie).toHaveBeenCalled();
     const session = readSession(token, rt.sessionSecret);
-    if (session.success) expect(state.check(session.data).success).toBe(false);
+    if (!isSuccess(session)) throw new Error(session.message);
+    writeFileSync(join(dir, 'revocations.json'), JSON.stringify({ revoked: [] }));
+    const parsed = revocations.isRevoked('missing', NOW);
+    expect(isSuccess(parsed)).toBe(true);
+    const current = epoch.current();
+    if (!isSuccess(current)) throw new Error(current.message);
+    expect(current.data).toBeGreaterThan(session.data.iat ?? 0);
+    expect(isFail(state.check(session.data))).toBe(true);
   });
 
   it('keeps the cookie and fails when revocation and the epoch bump both fail', async () => {
