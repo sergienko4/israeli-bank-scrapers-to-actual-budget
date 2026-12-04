@@ -38,6 +38,20 @@ describe('SessionRevocationStore', () => {
 
 
 
+  it('marks a first-start file until the epoch is written', () => {
+    expect(isSuccess(store.initializeBootstrap(NOW))).toBe(true);
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({
+      revoked: [], epoch: NOW, bootstrap: true,
+    });
+    const marked = store.isBootstrap(NOW);
+    if (isFail(marked)) throw new Error(marked.message);
+    expect(marked.data).toBe(true);
+    expect(isSuccess(store.completeBootstrap(NOW))).toBe(true);
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({
+      revoked: [], epoch: NOW,
+    });
+  });
+
   it('revokes a jti until its expiry and persists it', () => {
     store.initialize(NOW);
     expect(isSuccess(store.revoke('jti-a', NOW + HOUR, { iat: NOW, now: NOW }))).toBe(true);

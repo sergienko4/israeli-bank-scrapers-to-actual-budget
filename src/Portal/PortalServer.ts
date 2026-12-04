@@ -21,6 +21,7 @@ import {
 } from './PortalRuntime.js';
 import openPortalStores, { type IPortalStores, sweepPortalStores } from './PortalStores.js';
 import { handlePortalError } from './PortalValidationError.js';
+import requireSessionStores from './SessionStoreInit.js';
 
 /**
  * Resolves the static UI directory (compiled dist or source fallback).
@@ -80,6 +81,8 @@ function limiterKey(req: FastifyRequest): string {
 export async function buildPortal(
   rt: IPortalRuntime, store: PortalConfigStore, stores: IPortalStores = openPortalStores(),
 ): Promise<FastifyInstance> {
+  const now = Date.now();
+  requireSessionStores(stores, now);
   const app = Fastify({ logger: false, trustProxy: rt.trustProxy });
   await app.register(rateLimit, {
     max: 100, timeWindow: '1 minute', keyGenerator: limiterKey,
