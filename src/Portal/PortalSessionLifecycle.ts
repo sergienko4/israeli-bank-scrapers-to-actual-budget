@@ -34,9 +34,11 @@ function secureSession(
   if (session.expires > now && session.jti !== undefined) {
     const revoked = state.revoke(session.jti, session.expires, { iat });
     if (!isFail(revoked)) return succeed(true);
+    const bumped = state.bumpPast(iat);
+    return isFail(bumped) ? bumped : succeed(true);
   }
-  const bumped = state.bumpPast(iat);
-  return isFail(bumped) ? bumped : succeed(true);
+  const cut = state.cutPast(iat);
+  return isFail(cut) ? cut : succeed(true);
 }
 
 /**

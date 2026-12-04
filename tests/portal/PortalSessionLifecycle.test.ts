@@ -146,6 +146,29 @@ describe('logout', () => {
     expect(isSuccess(state.check(parsedNewer.data))).toBe(true);
   });
 
+  it('cuts an expired cookie only past its own issue time', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    const rt = fakePortalRuntime();
+    const first = createSession(
+      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
+      rt.sessionSecret, HOUR,
+    );
+    await logout(reqWith(first), replyDouble().reply, { rt, state });
+
+    vi.setSystemTime(NOW + 30 * 60_000);
+    const live = createSession(
+      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
+      rt.sessionSecret, 2 * HOUR,
+    );
+    const liveSession = readSessionIgnoringExpiry(live, rt.sessionSecret);
+    if (!isSuccess(liveSession)) throw new Error(liveSession.message);
+
+    vi.setSystemTime(NOW + 2 * HOUR);
+    await logout(reqWith(first), replyDouble().reply, { rt, state });
+    expect(isSuccess(state.check(liveSession.data))).toBe(true);
+  });
+
   it('keeps a live session when an old expired cookie is replayed after logout', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);

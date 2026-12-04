@@ -104,6 +104,15 @@ export default class SessionState {
   }
 
   /**
+   * Advances the epoch just past one cookie's issue time.
+   * @param iat - Cookie issue time that must stop being accepted.
+   * @returns Procedure with the resulting epoch, or a failure.
+   */
+  public cutPast(iat: number): Procedure<number> {
+    return this._epoch.reconcile(iat + 1, 0);
+  }
+
+  /**
    * Returns the issue time a new token may use without predating the epoch.
    * @param now - Current wall-clock milliseconds.
    * @returns Procedure with the issue time, or a failure when state is unusable.
