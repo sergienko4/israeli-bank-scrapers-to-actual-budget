@@ -88,7 +88,11 @@ export SESSION_REVOCATIONS_PATH="$PWD/data/session-revocations.json"
 Once the revocation file exists, losing the epoch file is treated as damage:
 the portal refuses to start rather than recreate a lower cutoff that could
 revive logged-out cookies. To reset every browser session, delete both files
-together and restart.
+together, **rotate `portal.sessionSecret` in `credentials.json`**, and restart.
+Deleting the files alone is not enough after a clock rollback: a cookie issued
+and revoked before the reset can carry an `iat` newer than the recreated epoch,
+and the empty list cannot prove it was revoked. Rotating the secret makes every
+existing signature invalid.
 
 ## Run in Docker
 

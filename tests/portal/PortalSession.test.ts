@@ -41,10 +41,11 @@ describe('PortalSession', () => {
       expect(result.data.expires).toBe(before + ACCESS_TTL_MS);
     });
 
-    it('uses an explicit issue time for both iat and expiry', () => {
+    it('uses an explicit issue time without extending expiry', () => {
       vi.useFakeTimers();
       vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
-      const issuedAt = Date.now() + 60_000;
+      const before = Date.now();
+      const issuedAt = before + 60_000;
       const token = createSession(
         { google: true, password: true, fingerprint: 'fp', typ: 'access' },
         SECRET, { ttlMs: ACCESS_TTL_MS, issuedAt },
@@ -52,7 +53,7 @@ describe('PortalSession', () => {
       const result = readSession(token, SECRET);
       if (!isSuccess(result)) throw new Error(result.message);
       expect(result.data.iat).toBe(issuedAt);
-      expect(result.data.expires).toBe(issuedAt + ACCESS_TTL_MS);
+      expect(result.data.expires).toBe(before + ACCESS_TTL_MS);
     });
   });
 

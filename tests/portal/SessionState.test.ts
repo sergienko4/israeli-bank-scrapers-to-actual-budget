@@ -171,6 +171,64 @@ describe('SessionState', () => {
     expect(isSuccess(state.check(fresh, NOW + 12))).toBe(true);
   });
 
+  it('does not revive a tombstone pruned after its expiry', () => {
+    const first = cookie({ jti: 'jti-a', iat: NOW, expires: NOW + HOUR });
+    state.revoke(first.jti ?? '', first.expires, { iat: first.iat ?? 0, now: NOW + 10 });
+    const later = NOW + HOUR + 1;
+    const second = cookie({
+      jti: 'jti-b', iat: later, expires: later + HOUR,
+    });
+    state.revoke(second.jti ?? '', second.expires, { iat: second.iat ?? 0, now: later });
+    const current = epoch.current();
+    if (isFail(current)) throw new Error(current.message);
+    expect(current.data).toBeGreaterThan(first.iat ?? 0);
+    const live = cookie({
+      jti: 'jti-c', iat: NOW + HOUR / 2, expires: NOW + HOUR / 2 + HOUR,
+    });
+    expect(isSuccess(state.check(live, later))).toBe(true);
+    expect(isFail(state.check(first, NOW + 10))).toBe(true);
+  });
+
+  it('cuts past the persisted revoked bound on logout fallback', () => {
+    const revoked = cookie({
+      jti: 'jti-revoked', iat: NOW + 60, expires: NOW + 60 + HOUR,
+    });
+    state.revoke(revoked.jti ?? '', revoked.expires, { iat: revoked.iat ?? 0, now: NOW + 60 });
+    writeFileSync(revocationsPath, 'not-json{');
+    const bumped = state.bumpPast(NOW + 10, NOW + 10);
+    if (isFail(bumped)) throw new Error(bumped.message);
+    expect(bumped.data).toBeGreaterThan(NOW + 60);
+    writeFileSync(revocationsPath, JSON.stringify({ revoked: [], epoch: bumped.data }));
+    expect(isFail(state.check(revoked, NOW + 11))).toBe(true);
+  });
+
+  it('records revocation damage before refusing to issue a token', () => {
+    const revoked = cookie({
+      jti: 'jti-revoked', iat: NOW + 60, expires: NOW + 60 + HOUR,
+    });
+    state.revoke(revoked.jti ?? '', revoked.expires, { iat: revoked.iat ?? 0, now: NOW + 60 });
+    writeFileSync(revocationsPath, 'not-json{');
+    expect(isFail(state.issueTime(NOW + 10))).toBe(true);
+    const current = epoch.current();
+    if (isFail(current)) throw new Error(current.message);
+    expect(current.data).toBeGreaterThan(NOW + 60);
+    writeFileSync(revocationsPath, JSON.stringify({ revoked: [], epoch: current.data }));
+    const issued = state.issueTime(NOW + 11);
+    if (isFail(issued)) throw new Error(issued.message);
+    expect(issued.data).toBeGreaterThanOrEqual(current.data);
+  });
+
+  it('repairs check-recorded damage before issuing a token', () => {
+    const trigger = cookie({ jti: 'jti-trigger', iat: NOW + 10 });
+    writeFileSync(revocationsPath, 'not-json{');
+    expect(isFail(state.check(trigger, NOW + 10))).toBe(true);
+    const current = epoch.current();
+    if (isFail(current)) throw new Error(current.message);
+    writeFileSync(revocationsPath, JSON.stringify({ revoked: [], epoch: current.data }));
+    const issued = state.issueTime(NOW + 11);
+    expect(isSuccess(issued)).toBe(true);
+  });
+
   it('issues new sessions at or after a persisted future epoch', () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);

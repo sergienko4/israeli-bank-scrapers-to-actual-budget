@@ -36,10 +36,11 @@ function sessionStoreFailure(message: string): { isReady: false; reason: string 
 /**
  * Initializes the durable session stores used by the auth guard and logout.
  *
- * <p>A missing epoch is only a first deployment when the revocation file is
- * missing too. Once the revocation file exists, losing the epoch is damage:
- * recreating it from the clock could lower the established cutoff and revive
- * logged-out cookies, so the portal refuses to start instead.
+ * <p>A missing epoch is only a first deployment while the revocation file is
+ * missing or still carries its bootstrap marker. Once bootstrap has completed,
+ * losing the epoch is damage: recreating it from the clock could lower the
+ * established cutoff and revive logged-out cookies, so the portal refuses to
+ * start instead.
  * @param stores - The portal's runtime stores.
  * @param now - Current epoch milliseconds.
  * @returns Whether both stores are usable, with a reason when not.
@@ -82,6 +83,8 @@ function initializeExistingStores(
   const target = Math.max(epoch, marker.data);
   const reconciled = epochStore.reconcile(target, bound.data);
   if (!reconciled.success) return sessionStoreFailure('Session epoch store is unreadable');
+  const completed = revocations.completeBootstrap(now);
+  if (!completed.success) return sessionStoreFailure('Session revocation store is unreadable');
   return { isReady: true, reason: '' };
 }
 
@@ -100,7 +103,11 @@ function initializeFirstStart(
     return sessionStoreFailure('Session revocation store is unreadable');
   }
   if (revocationExists.data) {
-    return sessionStoreFailure('Session epoch store is missing after deployment');
+    const bootstrap = revocations.isBootstrap(now);
+    if (!bootstrap.success) return sessionStoreFailure('Session revocation store is unreadable');
+    if (!bootstrap.data) {
+      return sessionStoreFailure('Session epoch store is missing after deployment');
+    }
   }
   return createFirstStores(revocations, epochStore, now);
 }
@@ -115,7 +122,7 @@ function initializeFirstStart(
 function createFirstStores(
   revocations: SessionRevocationStore, epochStore: SessionEpochStore, now: number,
 ): { isReady: boolean; reason: string } {
-  const revocationInit = revocations.initialize(now);
+  const revocationInit = revocations.initializeBootstrap(now);
   if (!revocationInit.success) {
     return sessionStoreFailure(`Session revocation store unavailable: ${revocationInit.message}`);
   }
@@ -126,6 +133,8 @@ function createFirstStores(
   if (!createFirstEpoch(epochStore, now, bounds)) {
     return sessionStoreFailure('Session epoch store unavailable');
   }
+  const completed = revocations.completeBootstrap(now);
+  if (!completed.success) return sessionStoreFailure('Session revocation store is unreadable');
   return { isReady: true, reason: '' };
 }
 

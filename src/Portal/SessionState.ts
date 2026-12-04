@@ -42,7 +42,7 @@ export default class SessionState {
     if (payload.jti !== undefined) {
       const revoked = this._revocations.isRevoked(payload.jti, now);
       if (isFail(revoked)) {
-        this.noteRevocationDamage(payload, now);
+        this.noteRevocationDamage(payload.iat ?? 0, now);
         return revoked;
       }
       if (revoked.data) return fail('Session revoked');
@@ -63,9 +63,16 @@ export default class SessionState {
     jti: string, expiresAt: number,
     timing: { iat: number; now?: number },
   ): Procedure<{ revoked: true }> {
+    const now = timing.now ?? Date.now();
+    const expired = this._revocations.expiredIssuedAt(now);
+    if (isFail(expired)) return fail('Session revocation store is unavailable');
+    if (expired.data > 0) {
+      const raised = this._epoch.reconcile(expired.data + 1, expired.data);
+      if (isFail(raised)) return fail('Session epoch store is unavailable');
+    }
     const noted = this._epoch.noteRevoked(timing.iat);
     if (isFail(noted)) return fail('Session epoch store is unavailable');
-    return this._revocations.revoke(jti, expiresAt, timing);
+    return this._revocations.revoke(jti, expiresAt, { iat: timing.iat, now });
   }
 
   /**
@@ -84,8 +91,11 @@ export default class SessionState {
    * @returns Procedure with the new epoch, or a failure when unavailable.
    */
   public bumpPast(iat: number, now: number = Date.now()): Procedure<number> {
-    const target = Math.max(now, iat + 1);
-    return this._epoch.reconcile(target, iat);
+    const bound = this._epoch.revokedThrough();
+    if (isFail(bound)) return fail('Session epoch store is unavailable');
+    const floor = Math.max(iat, bound.data);
+    const target = Math.max(now, floor + 1);
+    return this._epoch.reconcile(target, floor);
   }
 
   /**
@@ -94,11 +104,15 @@ export default class SessionState {
    * @returns Procedure with the issue time, or a failure when state is unusable.
    */
   public issueTime(now: number = Date.now()): Procedure<number> {
-    if (this._damagePending) return fail('Session state is unavailable');
+    const stable = this.settleDamage(now);
+    if (isFail(stable)) return fail('Session state is unavailable');
     const epoch = this._epoch.current();
     if (isFail(epoch)) return epoch;
     const marker = this._revocations.marker(now);
-    if (isFail(marker)) return marker;
+    if (isFail(marker)) {
+      this.noteRevocationDamage(0, now);
+      return fail('Session state is unavailable');
+    }
     if (epoch.data < marker.data) return fail('Session state is inconsistent');
     const issuedAt = Math.max(now, epoch.data);
     return succeed(issuedAt);
@@ -106,15 +120,13 @@ export default class SessionState {
 
   /**
    * Marks damage and raises the epoch past every revoked cookie.
-   * @param payload - Session payload whose iat raises the floor.
+   * @param iat - Issue time of the session that exposed the damage.
    * @param now - Current epoch milliseconds.
    */
-  private noteRevocationDamage(payload: ISessionPayload, now: number): void {
+  private noteRevocationDamage(iat: number, now: number): void {
     this._damagePending = true;
     const bound = this._epoch.revokedThrough();
-    const floor = Math.max(
-      this._damageFloor, bound.success ? bound.data : 0, payload.iat ?? 0,
-    );
+    const floor = Math.max(this._damageFloor, bound.success ? bound.data : 0, iat);
     this._damageFloor = floor;
     const target = Math.max(now, floor + 1);
     this._epoch.reconcile(target, floor);
@@ -152,7 +164,10 @@ export default class SessionState {
     const epoch = this._epoch.current();
     if (isFail(epoch)) return epoch;
     const marker = this._revocations.marker(now);
-    if (isFail(marker)) return marker;
+    if (isFail(marker)) {
+      this.noteRevocationDamage(payload.iat ?? 0, now);
+      return marker;
+    }
     if (epoch.data < marker.data) return fail('Session state is inconsistent');
     if (payload.iat === undefined) return succeed({ valid: true as const });
     if (payload.iat < epoch.data) return fail('Session epoch changed');

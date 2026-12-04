@@ -36,6 +36,20 @@ describe('SessionRevocationStore', () => {
     expect(revoked.data).toBe(false);
   });
 
+  it('marks a first-start file until the epoch is written', () => {
+    expect(isSuccess(store.initializeBootstrap(NOW))).toBe(true);
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({
+      revoked: [], epoch: NOW, bootstrap: true,
+    });
+    const marked = store.isBootstrap(NOW);
+    if (isFail(marked)) throw new Error(marked.message);
+    expect(marked.data).toBe(true);
+    expect(isSuccess(store.completeBootstrap(NOW))).toBe(true);
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({
+      revoked: [], epoch: NOW,
+    });
+  });
+
   it('revokes a jti until its expiry and persists it', () => {
     store.initialize(NOW);
     expect(isSuccess(store.revoke('jti-a', NOW + HOUR, { iat: NOW, now: NOW }))).toBe(true);
@@ -72,6 +86,14 @@ describe('SessionRevocationStore', () => {
     expect(latest.data).toBe(NOW + 20);
   });
 
+  it('reports the bound of tombstones a write would prune', () => {
+    store.initialize(NOW);
+    store.revoke('jti-a', NOW + HOUR, { iat: NOW + 10, now: NOW });
+    const expired = store.expiredIssuedAt(NOW + HOUR + 1);
+    if (isFail(expired)) throw new Error(expired.message);
+    expect(expired.data).toBe(NOW + 10);
+  });
+
   it('derives an issue time for a legacy entry that stored only its expiry', () => {
     writeFileSync(path, JSON.stringify({
       revoked: [{ jti: 'jti-a', expiresAt: NOW + HOUR }], epoch: NOW,
@@ -95,12 +117,7 @@ describe('SessionRevocationStore', () => {
     expect(readFileSync(path, 'utf8')).toBe('not-json{');
   });
 
-  it('resets to an empty list stamped with the new epoch', () => {
-    store.initialize(NOW);
-    store.revoke('jti-a', NOW + HOUR, { iat: NOW, now: NOW });
-    expect(isSuccess(store.reset(NOW + 10))).toBe(true);
-    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ revoked: [], epoch: NOW + 10 });
-  });
+
 
   it('rejects a file without an epoch marker on initialization', () => {
     writeFileSync(path, JSON.stringify({ revoked: [] }));

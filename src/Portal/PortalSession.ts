@@ -55,7 +55,7 @@ function sign(payload: string, secret: string): string {
 
 /** Lifetime and issue time for a new token. */
 export interface ISessionOptions {
-  /** Lifetime of the token, in milliseconds. */
+  /** Lifetime of the token, in milliseconds, counted from creation. */
   readonly ttlMs: number;
   /** Issue time to stamp; must not predate the durable epoch. */
   readonly issuedAt?: number;
@@ -73,10 +73,11 @@ export function createSession(
   secret: string,
   options: number | ISessionOptions,
 ): string {
-  const { ttlMs, issuedAt = Date.now() } = typeof options === 'number'
+  const now = Date.now();
+  const { ttlMs, issuedAt = now } = typeof options === 'number'
     ? { ttlMs: options }
     : options;
-  const payload = { ...data, jti: randomUUID(), iat: issuedAt, expires: issuedAt + ttlMs };
+  const payload = { ...data, jti: randomUUID(), iat: issuedAt, expires: now + ttlMs };
   const json = JSON.stringify(payload);
   const body = Buffer.from(json).toString('base64url');
   const signature = sign(body, secret);

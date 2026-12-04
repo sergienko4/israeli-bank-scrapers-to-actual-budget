@@ -105,6 +105,28 @@ describe('portal session initialization', () => {
     ).rejects.toThrow(/epoch/i);
   });
 
+  it('resumes a first start after a transient epoch write failure', async () => {
+    const missingDir = join(dir, 'missing-epoch');
+    process.env.SESSION_EPOCH_PATH = join(missingDir, 'session-epoch.json');
+    await expect(
+      buildPortal(fakePortalRuntime(), new PortalConfigStore(configPath)),
+    ).rejects.toThrow();
+    const started = JSON.parse(readFileSync(revocationsPath, 'utf8')) as {
+      bootstrap?: boolean;
+    };
+    expect(started.bootstrap).toBe(true);
+
+    mkdirSync(missingDir);
+    const app = await buildPortal(fakePortalRuntime(), new PortalConfigStore(configPath));
+    await app.close();
+    const completed = JSON.parse(readFileSync(revocationsPath, 'utf8')) as {
+      bootstrap?: boolean;
+    };
+    expect(completed.bootstrap).toBeUndefined();
+    const again = await buildPortal(fakePortalRuntime(), new PortalConfigStore(configPath));
+    await again.close();
+  });
+
   it('can complete a first start after a transient revocation write failure', async () => {
     const missingDir = join(dir, 'not-yet-created');
     process.env.SESSION_REVOCATIONS_PATH = join(missingDir, 'session-revocations.json');
