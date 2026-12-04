@@ -132,7 +132,9 @@ export default class SessionRevocationStore {
   ): Procedure<{ initialized: true }> {
     const loaded = this.load(now);
     if (loaded.success) return validateExisting(loaded.data, expectedEpoch);
-    if (loaded.status !== 'absent') return fail(loaded.message);
+    if (loaded.status !== 'absent') {
+      return fail(loaded.message, { status: loaded.status });
+    }
     return this.initializeAbsent(now, expectedEpoch);
   }
 
@@ -236,6 +238,9 @@ private initializeAbsent(
       return fail('Session revocation store is damaged', { status: 'damaged' });
     }
     const marker = toMarker(snapshot.data.records[EPOCH_RECORD]);
+    if (marker === false) {
+      return fail('Session revocation store has no epoch marker', { status: 'stale' });
+    }
     return succeed({
       entries: prune(entries, now), marker, isIntact: isIntactSnapshot(snapshot.data),
     });

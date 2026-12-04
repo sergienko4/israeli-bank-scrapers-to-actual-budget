@@ -80,9 +80,14 @@ describe('SessionRevocationStore', () => {
     if (isFail(initialized)) expect(initialized.status).toBe('stale');
   });
 
+  it('rejects a markerless file on read', () => {
+    writeFileSync(path, JSON.stringify({ revoked: [] }));
+    expect(isFail(store.isRevoked('jti-a', NOW))).toBe(true);
+  });
+
   it('rejects an entry with an invalid shape', () => {
     store.initialize(NOW);
-    writeFileSync(path, JSON.stringify({ revoked: [{ jti: 'x' }] }));
+    writeFileSync(path, JSON.stringify({ revoked: [{ jti: 'x' }], epoch: NOW }));
     expect(isFail(store.isRevoked('x', NOW))).toBe(true);
   });
 

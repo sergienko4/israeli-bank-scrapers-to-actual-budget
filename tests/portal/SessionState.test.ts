@@ -37,7 +37,7 @@ beforeEach(() => {
   revocationsPath = join(dir, 'revocations.json');
   revocations = new SessionRevocationStore(createNodeFileSystem(), revocationsPath);
   epoch = new SessionEpochStore(createNodeFileSystem(), epochPath);
-  revocations.initialize(NOW, false);
+  revocations.initialize(NOW);
   epoch.initialize(NOW);
   state = new SessionState(revocations, epoch);
 });
@@ -81,19 +81,25 @@ describe('SessionState', () => {
   it('advances the epoch when revocation state is lost', () => {
     writeFileSync(revocationsPath, 'not-json{');
     expect(isFail(state.check(cookie(), NOW))).toBe(true);
-    writeFileSync(revocationsPath, JSON.stringify({ revoked: [] }));
+    const current = epoch.current();
+    if (isFail(current)) throw new Error(current.message);
+    writeFileSync(revocationsPath, JSON.stringify({ revoked: [], epoch: current.data }));
     expect(isFail(state.check(cookie({ iat: NOW }), NOW + 1))).toBe(true);
   });
 
   it('bumps again on a second damage-and-repair cycle', () => {
     writeFileSync(revocationsPath, 'not-json{');
     expect(isFail(state.check(cookie(), NOW))).toBe(true);
-    writeFileSync(revocationsPath, JSON.stringify({ revoked: [] }));
+    const first = epoch.current();
+    if (isFail(first)) throw new Error(first.message);
+    writeFileSync(revocationsPath, JSON.stringify({ revoked: [], epoch: first.data }));
     const live = cookie({ jti: 'jti-b', iat: NOW + 10 });
     expect(isSuccess(state.check(live, NOW + 11))).toBe(true);
     writeFileSync(revocationsPath, 'not-json{');
     expect(isFail(state.check(live, NOW + 12))).toBe(true);
-    writeFileSync(revocationsPath, JSON.stringify({ revoked: [] }));
+    const second = epoch.current();
+    if (isFail(second)) throw new Error(second.message);
+    writeFileSync(revocationsPath, JSON.stringify({ revoked: [], epoch: second.data }));
     expect(isFail(state.check(live, NOW + 13))).toBe(true);
   });
 
@@ -102,7 +108,7 @@ describe('SessionState', () => {
     writeFileSync(epochPath, 'not-json{');
     writeFileSync(revocationsPath, 'not-json{');
     expect(isFail(state.check(old, NOW + 1))).toBe(true);
-    writeFileSync(revocationsPath, JSON.stringify({ revoked: [] }));
+    writeFileSync(revocationsPath, JSON.stringify({ revoked: [], epoch: NOW }));
     expect(isFail(state.check(old, NOW + 2))).toBe(true);
     writeFileSync(epochPath, JSON.stringify({ epoch: NOW }));
     expect(isFail(state.check(old, NOW + 3))).toBe(true);

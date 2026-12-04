@@ -50,7 +50,7 @@ beforeEach(() => {
   epoch = new SessionEpochStore(createNodeFileSystem(), join(dir, 'epoch.json'));
   revocations = new SessionRevocationStore(createNodeFileSystem(), join(dir, 'revocations.json'));
   epoch.initialize(NOW);
-  revocations.initialize(NOW, false);
+  revocations.initialize(NOW);
   state = new SessionState(revocations, epoch);
 });
 
@@ -82,11 +82,11 @@ describe('logout', () => {
     expect(clearCookie).toHaveBeenCalled();
     const session = readSession(token, rt.sessionSecret);
     if (!isSuccess(session)) throw new Error(session.message);
-    writeFileSync(join(dir, 'revocations.json'), JSON.stringify({ revoked: [] }));
-    const parsed = revocations.isRevoked('missing', NOW);
-    expect(isSuccess(parsed)).toBe(true);
     const current = epoch.current();
     if (!isSuccess(current)) throw new Error(current.message);
+    writeFileSync(join(dir, 'revocations.json'), JSON.stringify({ revoked: [], epoch: current.data }));
+    const parsed = revocations.isRevoked('missing', NOW);
+    expect(isSuccess(parsed)).toBe(true);
     expect(current.data).toBeGreaterThan(session.data.iat ?? 0);
     expect(isFail(state.check(session.data))).toBe(true);
   });
