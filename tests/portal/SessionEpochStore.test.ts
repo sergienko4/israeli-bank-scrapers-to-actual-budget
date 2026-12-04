@@ -154,6 +154,32 @@ describe('SessionEpochStore', () => {
     expect(isFail(syncedStore.bump(NOW + 1))).toBe(true);
   });
 
+  it('retries the directory flush before accepting existing state', () => {
+    const real = createNodeFileSystem();
+    let failSync = false;
+    const wrapped: IFileSystem = {
+      ...real,
+      syncDirectory: (directoryPath) => (failSync
+        ? fail('sync failed', { status: 'EIO' })
+        : real.syncDirectory(directoryPath)),
+    };
+    const syncedStore = new SessionEpochStore(wrapped, path);
+    const created = syncedStore.initialize(NOW);
+    if (isFail(created)) throw new Error(created.message);
+    const noted = syncedStore.noteRevoked(NOW + 60);
+    if (isFail(noted)) throw new Error(noted.message);
+
+    failSync = true;
+    expect(isFail(syncedStore.reconcile(NOW, NOW + 60))).toBe(true);
+    expect(isFail(syncedStore.noteRevoked(NOW + 60))).toBe(true);
+    expect(isFail(syncedStore.initialize(NOW))).toBe(true);
+    const reopened = new SessionEpochStore(wrapped, path);
+    expect(isFail(reopened.initialize(NOW))).toBe(true);
+
+    failSync = false;
+    expect(isSuccess(reopened.initialize(NOW))).toBe(true);
+  });
+
   it('rejects a healthy file without an epoch', () => {
     writeFileSync(path, JSON.stringify({ other: 1 }));
     expect(isFail(store.current())).toBe(true);

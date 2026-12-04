@@ -90,7 +90,7 @@ export default class SessionEpochStore {
     const loaded = this.load();
     if (!loaded.success) return loaded;
     if (loaded.data.epoch >= 0) {
-      return succeed({ epoch: loaded.data.epoch, created: false });
+      return this.durable({ epoch: loaded.data.epoch, created: false });
     }
     const bound = Math.max(loaded.data.revokedThrough, revokedThrough);
     return this.create(now, minimum, bound);
@@ -160,7 +160,7 @@ export default class SessionEpochStore {
     const next = Math.max(loaded.data.epoch, minimumEpoch);
     const bound = Math.max(loaded.data.revokedThrough, revokedThrough);
     if (next === loaded.data.epoch && bound === loaded.data.revokedThrough) {
-      return succeed(next);
+      return this.durable(next);
     }
     return this.commit(next, bound);
   }
@@ -175,7 +175,7 @@ export default class SessionEpochStore {
     const loaded = this.load();
     if (!loaded.success) return loaded;
     if (loaded.data.epoch < 0) return fail('Session epoch store is missing');
-    if (iat <= loaded.data.revokedThrough) return succeed(loaded.data.revokedThrough);
+    if (iat <= loaded.data.revokedThrough) return this.durable(loaded.data.revokedThrough);
     const committed = this.commit(loaded.data.epoch, iat);
     return committed.success ? succeed(iat) : committed;
   }
@@ -205,12 +205,12 @@ export default class SessionEpochStore {
     const created = this._store.commitNew({
       [EPOCH_RECORD]: initial, [REVOKED_THROUGH_RECORD]: revokedThrough,
     });
-    if (created.success) return this.created(initial);
+    if (created.success) return this.durable({ epoch: initial, created: true });
     const retry = this.load();
     if (!retry.success || retry.data.epoch < 0) {
       return fail('Could not initialize the session epoch store');
     }
-    return succeed({ epoch: retry.data.epoch, created: false });
+    return this.durable({ epoch: retry.data.epoch, created: false });
   }
 
   /**
@@ -228,20 +228,17 @@ export default class SessionEpochStore {
       shouldQuarantine: false,
     });
     if (!committed.success) return committed;
-    const synced = this.syncDirectory();
-    return synced.success ? succeed(epoch) : fail('Could not sync the session epoch store');
+    return this.durable(epoch);
   }
 
   /**
-   * Confirms a newly created epoch is durable.
-   * @param epoch - Epoch that was just created.
-   * @returns Procedure with the created epoch, or a sync failure.
+   * Confirms the directory is durable before acknowledging state.
+   * @param value - Result to return when the flush succeeds.
+   * @returns Procedure with the value, or a sync failure.
    */
-  private created(epoch: number): Procedure<{ epoch: number; created: boolean }> {
+  private durable<T>(value: T): Procedure<T> {
     const synced = this.syncDirectory();
-    return synced.success
-      ? succeed({ epoch, created: true })
-      : fail('Could not sync the session epoch store');
+    return synced.success ? succeed(value) : fail('Could not sync the session epoch store');
   }
 
   /**
