@@ -4,12 +4,13 @@
  * across a restart. The store is initialized at portal boot; absence after
  * that is damage, never an empty list.
  */
+import { dirname } from 'node:path';
+
 import type { IFileSystem } from '../Storage/FileSystemPort.js';
 import SecureJsonStore from '../Storage/SecureJsonStore.js';
 import type { IStoreSnapshot, ISweepReport } from '../Storage/StoreTypes.js';
 import type { Procedure } from '../Types/Index.js';
 import { fail, succeed } from '../Types/ProcedureHelpers.js';
-import { COOKIE_TTL_MS } from './PortalSession.js';
 
 /** Record key holding the revoked entries. */
 const REVOKED_RECORD = 'revoked';
@@ -21,8 +22,8 @@ const EPOCH_RECORD = 'epoch';
 interface IRevokedEntry {
   readonly jti: string;
   readonly expiresAt: number;
-  /** Issue time, when the writer recorded it. */
-  readonly iat?: number;
+  /** Issue time the cookie was stamped with. */
+  readonly iat: number;
 }
 
 /** The revocation list as read. */
@@ -33,13 +34,12 @@ interface ILoadedRevocations {
 }
 
 /**
- * Reports whether an optional stored issue time is valid.
+ * Reports whether a stored issue time is valid.
  * @param value - Candidate issue time.
- * @returns True when absent, or a finite non-negative number.
+ * @returns True when it is a finite non-negative number.
  */
 function isValidIat(value: unknown): boolean {
-  return value === undefined
-    || (typeof value === 'number' && Number.isFinite(value) && value >= 0);
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
 
 /**
@@ -53,9 +53,7 @@ function toEntry(value: unknown): IRevokedEntry | false {
   if (typeof entry.jti !== 'string' || entry.jti.length === 0) return false;
   if (typeof entry.expiresAt !== 'number' || !Number.isFinite(entry.expiresAt)) return false;
   if (!isValidIat(entry.iat)) return false;
-  return entry.iat === undefined
-    ? { jti: entry.jti, expiresAt: entry.expiresAt }
-    : { jti: entry.jti, expiresAt: entry.expiresAt, iat: entry.iat as number };
+  return { jti: entry.jti, expiresAt: entry.expiresAt, iat: entry.iat as number };
 }
 
 /**
@@ -103,7 +101,7 @@ function expiredBound(entries: readonly IRevokedEntry[], now: number): number {
   let bound = 0;
   for (const entry of entries) {
     if (entry.expiresAt > now) continue;
-    const iat = entry.iat ?? Math.max(0, entry.expiresAt - COOKIE_TTL_MS);
+    const iat = entry.iat;
     if (iat > bound) bound = iat;
   }
   return bound;
@@ -123,12 +121,18 @@ function isIntactRecords(records: Readonly<Record<string, unknown>>): boolean {
 export default class SessionRevocationStore {
   private readonly _store: SecureJsonStore;
 
+  private readonly _fileSystem: IFileSystem;
+
+  private readonly _directory: string;
+
   /**
    * Binds the store to one path on one filesystem.
    * @param fileSystem - Injected filesystem access.
    * @param filePath - Absolute path of the session-revocations JSON file.
    */
   constructor(fileSystem: IFileSystem, filePath: string) {
+    this._fileSystem = fileSystem;
+    this._directory = dirname(filePath);
     this._store = new SecureJsonStore(fileSystem, filePath);
   }
 
@@ -142,7 +146,7 @@ export default class SessionRevocationStore {
     now: number = Date.now(), expectedEpoch?: number,
   ): Procedure<{ initialized: true }> {
     const loaded = this.load(now);
-    if (loaded.success) return succeed({ initialized: true as const });
+    if (loaded.success) return this.durable({ initialized: true as const });
     if (loaded.status !== 'absent') {
       return fail(loaded.message, { status: loaded.status });
     }
@@ -150,9 +154,9 @@ export default class SessionRevocationStore {
       return fail('Session revocation store is missing after initialization', { status: 'missing' });
     }
     const created = this._store.commitNew({ [REVOKED_RECORD]: [], [EPOCH_RECORD]: now });
-    if (created.success) return succeed({ initialized: true as const });
+    if (created.success) return this.durable({ initialized: true as const });
     const retry = this.load(now);
-    if (retry.success) return succeed({ initialized: true as const });
+    if (retry.success) return this.durable({ initialized: true as const });
     return fail('Could not initialize the session revocation store');
   }
 
@@ -178,7 +182,7 @@ export default class SessionRevocationStore {
     if (!loaded.success) return loaded;
     let latest = 0;
     for (const entry of loaded.data.entries) {
-      const issuedAt = entry.iat ?? Math.max(0, entry.expiresAt - COOKIE_TTL_MS);
+      const issuedAt = entry.iat;
       if (issuedAt > latest) latest = issuedAt;
     }
     return succeed(latest);
@@ -245,9 +249,8 @@ export default class SessionRevocationStore {
       records: { [REVOKED_RECORD]: entries, [EPOCH_RECORD]: loaded.data.marker },
       shouldQuarantine: false,
     });
-    return committed.success
-      ? succeed({ revoked: true as const })
-      : fail('Could not save the session revocation');
+    if (!committed.success) return fail('Could not save the session revocation');
+    return this.durable({ revoked: true as const });
   }
 
   /**
@@ -258,6 +261,24 @@ export default class SessionRevocationStore {
     return this._store.sweepStagedLeftovers();
   }
 
+
+  /**
+   * Confirms the directory is durable before acknowledging state.
+   * @param value - Result to return when the flush succeeds.
+   * @returns Procedure with the value, or a sync failure.
+   */
+  private durable<T>(value: T): Procedure<T> {
+    const synced = this.syncDirectory();
+    return synced.success ? succeed(value) : fail('Could not sync the session revocation store');
+  }
+
+  /**
+   * Flushes the directory that names the revocation file.
+   * @returns Confirmation, or the filesystem failure.
+   */
+  private syncDirectory(): Procedure<{ readonly synced: true }> {
+    return this._fileSystem.syncDirectory(this._directory);
+  }
 
   /**
    * Reads and validates the revocation list, pruning expired entries.

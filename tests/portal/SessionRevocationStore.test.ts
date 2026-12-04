@@ -5,9 +5,9 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import SessionRevocationStore from '../../src/Portal/SessionRevocationStore.js';
-import { COOKIE_TTL_MS } from '../../src/Portal/PortalSession.js';
+import type { IFileSystem } from '../../src/Storage/FileSystemPort.js';
 import createNodeFileSystem from '../../src/Storage/NodeFileSystem.js';
-import { isFail, isSuccess } from '../../src/Types/Index.js';
+import { fail, isFail, isSuccess } from '../../src/Types/Index.js';
 
 const NOW = 1_700_000_000_000;
 const HOUR = 60 * 60 * 1000;
@@ -82,13 +82,16 @@ describe('SessionRevocationStore', () => {
     expect(expired.data).toBe(NOW + 10);
   });
 
-  it('derives an issue time for a legacy entry that stored only its expiry', () => {
-    writeFileSync(path, JSON.stringify({
+  it('rejects an entry without a trustworthy issue time', () => {
+    const stored = JSON.stringify({
       revoked: [{ jti: 'jti-a', expiresAt: NOW + HOUR }], epoch: NOW,
-    }));
-    const latest = store.latestIssuedAt(NOW);
-    if (isFail(latest)) throw new Error(latest.message);
-    expect(latest.data).toBe(NOW + HOUR - COOKIE_TTL_MS);
+    });
+    writeFileSync(path, stored);
+    expect(isFail(store.isRevoked('jti-a', NOW))).toBe(true);
+    expect(isFail(store.latestIssuedAt(NOW))).toBe(true);
+    expect(isFail(store.expiredIssuedAt(NOW + HOUR + 1))).toBe(true);
+    expect(isFail(store.revoke('jti-b', NOW + HOUR, { iat: NOW, now: NOW }))).toBe(true);
+    expect(readFileSync(path, 'utf8')).toBe(stored);
   });
 
   it('treats a missing file as damage when the epoch already existed', () => {
@@ -123,6 +126,41 @@ describe('SessionRevocationStore', () => {
     store.initialize(NOW);
     writeFileSync(path, JSON.stringify({ revoked: [{ jti: 'x' }], epoch: NOW }));
     expect(isFail(store.isRevoked('x', NOW))).toBe(true);
+  });
+
+  it('retries the directory flush after a failed initialization', () => {
+    const real = createNodeFileSystem();
+    let failSync = true;
+    const wrapped: IFileSystem = {
+      ...real,
+      syncDirectory: (directoryPath) => (failSync
+        ? fail('sync failed', { status: 'EIO' })
+        : real.syncDirectory(directoryPath)),
+    };
+    const synced = new SessionRevocationStore(wrapped, path);
+    expect(isFail(synced.initialize(NOW))).toBe(true);
+    failSync = false;
+    expect(isSuccess(synced.initialize(NOW))).toBe(true);
+  });
+
+  it('retries the directory flush after a failed revocation', () => {
+    const real = createNodeFileSystem();
+    let failSync = false;
+    const wrapped: IFileSystem = {
+      ...real,
+      syncDirectory: (directoryPath) => (failSync
+        ? fail('sync failed', { status: 'EIO' })
+        : real.syncDirectory(directoryPath)),
+    };
+    const synced = new SessionRevocationStore(wrapped, path);
+    expect(isSuccess(synced.initialize(NOW))).toBe(true);
+    failSync = true;
+    expect(isFail(synced.revoke('jti-a', NOW + HOUR, { iat: NOW, now: NOW }))).toBe(true);
+    failSync = false;
+    expect(isSuccess(synced.revoke('jti-a', NOW + HOUR, { iat: NOW, now: NOW }))).toBe(true);
+    const revoked = synced.isRevoked('jti-a', NOW);
+    if (isFail(revoked)) throw new Error(revoked.message);
+    expect(revoked.data).toBe(true);
   });
 
   it('sweeps staged leftovers', () => {
