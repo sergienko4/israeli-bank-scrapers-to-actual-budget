@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SessionEpochStore from '../../src/Portal/SessionEpochStore.js';
 import { logout } from '../../src/Portal/PortalSessionLifecycle.js';
-import { createSession } from '../../src/Portal/PortalSession.js';
+import { createSession, readSession } from '../../src/Portal/PortalSession.js';
 import SessionRevocationStore from '../../src/Portal/SessionRevocationStore.js';
 import SessionState from '../../src/Portal/SessionState.js';
 import createNodeFileSystem from '../../src/Storage/NodeFileSystem.js';
@@ -67,6 +67,20 @@ describe('logout', () => {
     const { reply, clearCookie } = replyDouble();
     await logout(reqWith(token), reply, { rt, state });
     expect(clearCookie).toHaveBeenCalled();
+  });
+
+  it('bumps past the cookie when revocation fails but the epoch is writable', async () => {
+    const rt = fakePortalRuntime();
+    const token = createSession(
+      { google: false, password: true, fingerprint: 'fp', typ: 'cookie' },
+      rt.sessionSecret, HOUR,
+    );
+    writeFileSync(join(dir, 'revocations.json'), 'not-json{');
+    const { reply, clearCookie } = replyDouble();
+    await logout(reqWith(token), reply, { rt, state });
+    expect(clearCookie).toHaveBeenCalled();
+    const session = readSession(token, rt.sessionSecret);
+    if (session.success) expect(state.check(session.data).success).toBe(false);
   });
 
   it('keeps the cookie and fails when revocation and the epoch bump both fail', async () => {

@@ -73,6 +73,15 @@ Then start the portal entry point: `node dist/Portal.js`. Open
 > also needs a `passwordHash` — both in `credentials.json`. The portal **refuses
 > to boot** without them (it will not start an un-loginable or forgeable portal).
 > See **Authentication** below to set them; after the first boot the UI hashes
+
+For a native (non-Docker) run, the default session-state files live under
+`/app/data`, which may not exist. Point both at a writable directory before
+starting; the portal refuses to start if it cannot initialize them:
+
+```bash
+export SESSION_EPOCH_PATH="$PWD/data/session-epoch.json"
+export SESSION_REVOCATIONS_PATH="$PWD/data/session-revocations.json"
+```
 > new passwords for you.
 
 ## Run in Docker

@@ -11,6 +11,9 @@ import type SessionRevocationStore from './SessionRevocationStore.js';
 
 /** Checks and mutations the auth routes need from durable session state. */
 export default class SessionState {
+  /** Whether a damage-triggered epoch bump has already succeeded. */
+  private _damageEpochBumped = false;
+
   /**
    * Binds the state to the two durable stores.
    * @param _revocations - Logout revocation list.
@@ -33,7 +36,10 @@ export default class SessionState {
     }
     if (payload.jti !== undefined) {
       const revoked = this._revocations.isRevoked(payload.jti, now);
-      if (isFail(revoked)) return revoked;
+      if (isFail(revoked)) {
+        this.noteRevocationDamage();
+        return revoked;
+      }
       if (revoked.data) return fail('Session revoked');
     }
     return this.checkEpoch(payload, now);
@@ -59,6 +65,30 @@ export default class SessionState {
    */
   public bump(now: number = Date.now()): Procedure<number> {
     return this._epoch.bump(now);
+  }
+
+  /**
+   * Advances the epoch strictly past a cookie's issue time.
+   * @param iat - Cookie issue time that must stop being accepted.
+   * @param now - Current epoch milliseconds.
+   * @returns Procedure with the new epoch, or a failure when unavailable.
+   */
+  public bumpPast(iat: number, now: number = Date.now()): Procedure<number> {
+    const minimum = iat + 1;
+    const target = Math.max(now, minimum);
+    return this._epoch.bump(target);
+  }
+
+  /**
+   * Advances the epoch once when revocation state is lost, so repairing the
+   * list cannot revive cookies revoked before the damage.
+   * @returns Whether the bump succeeded.
+   */
+  private noteRevocationDamage(): { bumped: boolean } {
+    if (this._damageEpochBumped) return { bumped: true };
+    const bumped = this._epoch.bump();
+    if (bumped.success) this._damageEpochBumped = true;
+    return { bumped: bumped.success };
   }
 
   /**

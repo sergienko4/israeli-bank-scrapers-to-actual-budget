@@ -37,7 +37,7 @@ export async function logout(
     if (isSuccess(session) && session.data.typ === 'cookie' && session.data.jti !== undefined) {
       const revoked = ctx.state.revoke(session.data.jti, session.data.expires);
       if (isFail(revoked)) {
-        const bumped = ctx.state.bump();
+        const bumped = ctx.state.bumpPast(session.data.iat ?? 0);
         if (isFail(bumped)) {
           return await reply.code(500).send({ error: 'Logout failed' });
         }

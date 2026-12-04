@@ -12,6 +12,7 @@ import rateLimit from '@fastify/rate-limit';
 import fstatic from '@fastify/static';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 
+import ConfigurationError from '../Errors/ConfigurationError.js';
 import { getLogger } from '../Logger/Index.js';
 import registerApiRoutes from './PortalApiRoutes.js';
 import { registerAuthRoutes } from './PortalAuthRoutes.js';
@@ -81,7 +82,7 @@ export async function buildPortal(
   rt: IPortalRuntime, store: PortalConfigStore, stores: IPortalStores = openPortalStores(),
 ): Promise<FastifyInstance> {
   const now = Date.now();
-  initializeSessionStores(stores, now);
+  requireSessionStores(stores, now);
   const app = Fastify({ logger: false, trustProxy: rt.trustProxy });
   await app.register(rateLimit, {
     max: 100, timeWindow: '1 minute', keyGenerator: limiterKey,
@@ -149,27 +150,40 @@ function bootWarnings(rt: IPortalRuntime): string[] {
 }
 
 /**
+ * Requires both session stores to initialize, throwing otherwise.
+ * @param stores - The portal's runtime stores.
+ * @param now - Current epoch milliseconds.
+ * @returns Confirmation that the stores are ready.
+ */
+function requireSessionStores(stores: IPortalStores, now: number): { ready: true } {
+  const state = initializeSessionStores(stores, now);
+  if (!state.isReady) throw new ConfigurationError(`Portal cannot start: ${state.reason}`);
+  return { ready: true as const };
+}
+
+/**
  * Initializes the durable session stores used by the auth guard and logout.
  * @param stores - The portal's runtime stores.
  * @param now - Current epoch milliseconds.
- * @returns Whether both stores are usable.
+ * @returns Whether both stores are usable, with a reason when not.
  */
-function initializeSessionStores(stores: IPortalStores, now: number): { ready: boolean } {
+function initializeSessionStores(
+  stores: IPortalStores, now: number,
+): { isReady: boolean; reason: string } {
   const epochStore = stores.sessionEpoch();
   const epochInit = epochStore.initialize(now);
   if (!epochInit.success) {
-    getLogger().warn(
-      `Session epoch store unavailable; sessions will be rejected: ${epochInit.message}`,
-    );
+    getLogger().warn(`Session epoch store unavailable: ${epochInit.message}`);
   }
   const revocationStore = stores.sessionRevocations();
-  const hasEpoch = epochInit.success && !epochInit.data.created;
-  const revocationInit = revocationStore.initialize(now, hasEpoch);
+  const isKnownEpoch = epochInit.success && !epochInit.data.created;
+  const revocationInit = revocationStore.initialize(now, epochInit.success ? isKnownEpoch : true);
   if (!revocationInit.success) {
     getLogger().warn(`Session revocation store unavailable: ${revocationInit.message}`);
     if (epochInit.success) epochStore.bump(now);
   }
-  return { ready: epochInit.success && revocationInit.success };
+  const isReady = epochInit.success && revocationInit.success;
+  return { isReady, reason: isReady ? '' : 'session state could not be initialized' };
 }
 
 /**

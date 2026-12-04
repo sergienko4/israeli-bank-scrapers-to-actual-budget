@@ -15,6 +15,7 @@ const NOW = 1_700_000_000_000;
 const HOUR = 60 * 60 * 1000;
 
 let dir: string;
+let revocationsPath: string;
 let revocations: SessionRevocationStore;
 let epoch: SessionEpochStore;
 let state: SessionState;
@@ -39,7 +40,8 @@ function cookie(over: Partial<ISessionPayload> = {}): ISessionPayload {
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'session-state-'));
-  revocations = new SessionRevocationStore(createNodeFileSystem(), join(dir, 'revocations.json'));
+  revocationsPath = join(dir, 'revocations.json');
+  revocations = new SessionRevocationStore(createNodeFileSystem(), revocationsPath);
   epoch = new SessionEpochStore(createNodeFileSystem(), join(dir, 'epoch.json'));
   revocations.initialize(NOW, false);
   epoch.initialize(NOW);
@@ -78,7 +80,14 @@ describe('SessionState', () => {
   });
 
   it('fails closed when the revocation store is damaged', () => {
-    writeFileSync(join(dir, 'revocations.json'), 'not-json{');
+    writeFileSync(revocationsPath, 'not-json{');
     expect(isFail(state.check(cookie(), NOW))).toBe(true);
+  });
+
+  it('advances the epoch when revocation state is lost', () => {
+    writeFileSync(revocationsPath, 'not-json{');
+    expect(isFail(state.check(cookie(), NOW))).toBe(true);
+    writeFileSync(revocationsPath, JSON.stringify({ revoked: [] }));
+    expect(isFail(state.check(cookie({ iat: NOW }), NOW + 1))).toBe(true);
   });
 });
