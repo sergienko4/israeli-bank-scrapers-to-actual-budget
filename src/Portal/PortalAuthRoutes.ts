@@ -23,7 +23,7 @@ import {
   ACCESS_TTL_MS, COOKIE_TTL_MS, createSession,
 } from './PortalSession.js';
 import type { IPortalStores } from './PortalStores.js';
-import { bearerSessionOf, verifyToken } from './PortalTokenAuth.js';
+import { bearerSessionOf, type FamilyStatus, verifyToken } from './PortalTokenAuth.js';
 
 const COOKIE = 'portal_session';
 
@@ -53,7 +53,7 @@ export interface IAuthStatus {
 export function sessionOf(req: FastifyRequest, rt: IPortalRuntime): Procedure<ISessionPayload> {
   const raw = req.cookies[COOKIE];
   if (!raw) return fail('No session cookie');
-  return verifyToken(raw, rt, 'cookie');
+  return verifyToken(raw, rt, { expected: 'cookie' });
 }
 
 /**
@@ -63,11 +63,14 @@ export function sessionOf(req: FastifyRequest, rt: IPortalRuntime): Procedure<IS
  * the same factors to the guard.
  * @param req - Incoming request.
  * @param rt - Live runtime carrying the session secret + current credentials.
+ * @param familyStatus - Live refresh-family checker for bearer tokens.
  * @returns Procedure with the session payload, or failure when neither is valid.
  */
-function resolveSession(req: FastifyRequest, rt: IPortalRuntime): Procedure<ISessionPayload> {
+function resolveSession(
+  req: FastifyRequest, rt: IPortalRuntime, familyStatus?: FamilyStatus,
+): Procedure<ISessionPayload> {
   const cookie = sessionOf(req, rt);
-  return isFail(cookie) ? bearerSessionOf(req, rt) : cookie;
+  return isFail(cookie) ? bearerSessionOf(req, rt, { familyStatus }) : cookie;
 }
 
 /**
@@ -105,13 +108,18 @@ function isApiRoute(req: FastifyRequest): boolean {
  * Guards /api/* paths: denies unless the session satisfies the auth mode.
  * @param req - Request.
  * @param reply - Reply.
- * @param rt - Runtime.
+ * @param ctx - Runtime and live family checker.
+ * @param ctx.rt - Live runtime.
+ * @param ctx.familyStatus - Live refresh-family checker.
  * @returns True when the request may proceed; sends 401 and returns false otherwise.
  */
-function guardApi(req: FastifyRequest, reply: FastifyReply, rt: IPortalRuntime): boolean {
+function guardApi(
+  req: FastifyRequest, reply: FastifyReply,
+  ctx: { rt: IPortalRuntime; familyStatus?: FamilyStatus },
+): boolean {
   if (!isApiRoute(req)) return true;
-  const result = resolveSession(req, rt);
-  const isAllowed = isFail(result) ? false : isAuthorized(result.data, rt.authMode);
+  const result = resolveSession(req, ctx.rt, ctx.familyStatus);
+  const isAllowed = isFail(result) ? false : isAuthorized(result.data, ctx.rt.authMode);
   if (!isAllowed) reply.code(401).send({ error: 'Unauthorized' });
   return isAllowed;
 }
@@ -123,10 +131,13 @@ function guardApi(req: FastifyRequest, reply: FastifyReply, rt: IPortalRuntime):
  * `both` mode) instead of re-showing an identical login form.
  * @param req - Incoming request (carries the session cookie).
  * @param rt - Resolved portal runtime.
+ * @param familyStatus - Live refresh-family checker for bearer tokens.
  * @returns Auth mode, per-factor flags, email, and overall authorization.
  */
-function authStatus(req: FastifyRequest, rt: IPortalRuntime): IAuthStatus {
-  const result = resolveSession(req, rt);
+function authStatus(
+  req: FastifyRequest, rt: IPortalRuntime, familyStatus?: FamilyStatus,
+): IAuthStatus {
+  const result = resolveSession(req, rt, familyStatus);
   const session = isFail(result) ? null : result.data;
   return {
     authMode: rt.authMode,
@@ -258,13 +269,16 @@ function liveAccessor(boot: IPortalRuntime, store: PortalConfigStore): RuntimeAc
  * plus the caller's satisfied factors.
  * @param app - Fastify instance.
  * @param live - Accessor returning the current per-request portal runtime.
+ * @param familyStatus - Live refresh-family checker for bearer tokens.
  * @returns Confirmation that the status route is registered.
  */
-function registerStatusRoute(app: FastifyInstance, live: RuntimeAccessor): { registered: true } {
+function registerStatusRoute(
+  app: FastifyInstance, live: RuntimeAccessor, familyStatus?: FamilyStatus,
+): { registered: true } {
   const statusLimit = { config: { rateLimit: { max: STATUS_MAX, timeWindow: RATE_WINDOW } } };
   app.get('/auth/status', statusLimit, (req, reply) => {
     const rt = live();
-    const status = authStatus(req, rt);
+    const status = authStatus(req, rt, familyStatus);
     return reply.send(status);
   });
   return { registered: true };
@@ -274,12 +288,15 @@ function registerStatusRoute(app: FastifyInstance, live: RuntimeAccessor): { reg
  * Registers the global preHandler that guards `/api/*` against the live auth mode.
  * @param app - Fastify instance.
  * @param live - Accessor returning the current per-request portal runtime.
+ * @param familyStatus - Live refresh-family checker for bearer tokens.
  * @returns Confirmation that the guard hook is registered.
  */
-function registerGuardHook(app: FastifyInstance, live: RuntimeAccessor): { registered: true } {
+function registerGuardHook(
+  app: FastifyInstance, live: RuntimeAccessor, familyStatus?: FamilyStatus,
+): { registered: true } {
   app.addHook('preHandler', (req, reply, done) => {
     const rt = live();
-    if (guardApi(req, reply, rt)) done();
+    if (guardApi(req, reply, { rt, familyStatus })) done();
   });
   return { registered: true };
 }
@@ -308,12 +325,24 @@ export function registerAuthRoutes(
   app: FastifyInstance, deps: IAuthRouteDeps,
 ): { registered: true } {
   const live = liveAccessor(deps.boot, deps.config);
-  registerStatusRoute(app, live);
+  /**
+   * Checks whether an access token's refresh family is still live.
+   * @param family - Family id from the access token.
+   * @returns Procedure with true when the family is live.
+   */
+  const familyStatus: FamilyStatus = (family) => {
+    const rt = live();
+    const tokens = deps.stores.appTokens(rt.app.refreshTokenTtlDays);
+    return tokens.familyStatus(family);
+  };
+  registerStatusRoute(app, live, familyStatus);
   registerLoginRoute(app, live);
   registerTokenRoute(app, live);
   app.post('/auth/logout', (_req, reply) => reply.clearCookie(COOKIE, { path: '/' }).send({ ok: true }));
   registerGoogleRoutes(app, live, grant);
-  registerAppRoutes(app, { live, sessionOf, stores: deps.stores });
-  registerGuardHook(app, live);
+  registerAppRoutes(app, {
+    live, sessionOf, stores: deps.stores, familyStatus,
+  });
+  registerGuardHook(app, live, familyStatus);
   return { registered: true };
 }

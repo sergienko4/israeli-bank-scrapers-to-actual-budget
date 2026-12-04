@@ -11,6 +11,7 @@ import {
 } from '../../src/Portal/AppTokenStore.js';
 import { credentialFingerprint, type IPortalRuntime } from '../../src/Portal/PortalRuntime.js';
 import { verifyToken } from '../../src/Portal/PortalTokenAuth.js';
+import { succeed } from '../../src/Types/Index.js';
 import createNodeFileSystem from '../../src/Storage/NodeFileSystem.js';
 import { fakePortalConfig, fakePortalRuntime } from '../helpers/portalFactories.js';
 import FakeFileSystem from '../storage/FakeFileSystem.js';
@@ -117,7 +118,7 @@ describe('AppRefreshRoutes', () => {
     expect(body.tokenType).toBe('Bearer');
     expect(body.expiresIn).toBe(900);
     expect(body.refreshToken).not.toBe(token);
-    const verified = verifyToken(body.accessToken, runtime, 'access');
+    const verified = verifyToken(body.accessToken, runtime, { expected: 'access', familyStatus: () => succeed(true) });
     expect(verified.success).toBe(true);
   });
 
@@ -150,7 +151,7 @@ describe('AppRefreshRoutes', () => {
     expect(again.statusCode).toBe(200);
     const body = again.json();
     expect(body.refreshToken).not.toBe(lost);
-    expect(verifyToken(body.accessToken, runtime, 'access').success).toBe(true);
+    expect(verifyToken(body.accessToken, runtime, { expected: 'access', familyStatus: () => succeed(true) }).success).toBe(true);
     const stale = await post('/auth/app/refresh', { refreshToken: lost });
     expect(stale.statusCode).toBe(400);
     expect(tokens.list()).toHaveLength(0);

@@ -552,6 +552,53 @@ describe('AppTokenStore', () => {
     });
   });
 
+  describe('familyStatus', () => {
+    it('reports a family with a live record as live', () => {
+      const issued = store.issue(GRANT, NOW);
+      const status = store.familyStatus(issued.record.familyId, NOW);
+      expect(isSuccess(status) && status.data).toBe(true);
+    });
+
+    it('reports an unknown family as not live', () => {
+      const status = store.familyStatus('unknown-family', NOW);
+      expect(isSuccess(status) && status.data).toBe(false);
+    });
+
+    it('reports a signed-out family as not live', () => {
+      const issued = store.issue(GRANT, NOW);
+      store.revokeFamily(issued.record.familyId, NOW + 1000);
+      const status = store.familyStatus(issued.record.familyId, NOW + 2000);
+      expect(isSuccess(status) && status.data).toBe(false);
+    });
+
+    it('reports an expired family as not live', () => {
+      const issued = store.issue(GRANT, NOW);
+      const later = NOW + DEFAULT_REFRESH_TTL_DAYS * DAY_MS + 1;
+      const status = store.familyStatus(issued.record.familyId, later);
+      expect(isSuccess(status) && status.data).toBe(false);
+    });
+
+    it('fails closed when the store is damaged', () => {
+      writeFileSync(file, 'not json at all');
+      expect(isFail(store.familyStatus('any-family', NOW))).toBe(true);
+    });
+
+    it('fails closed on a malformed entry beside a live token', () => {
+      const issued = store.issue(GRANT, NOW);
+      const stored = JSON.parse(readFileSync(file, 'utf8')) as { tokens: unknown[] };
+      stored.tokens.push({ id: 'broken' });
+      writeFileSync(file, JSON.stringify(stored));
+      expect(isFail(store.familyStatus(issued.record.familyId, NOW))).toBe(true);
+    });
+
+    it('fails closed on an unexpected top-level record', () => {
+      const issued = store.issue(GRANT, NOW);
+      const stored = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+      writeFileSync(file, JSON.stringify({ ...stored, unexpected: true }));
+      expect(isFail(store.familyStatus(issued.record.familyId, NOW))).toBe(true);
+    });
+  });
+
   describe('list', () => {
     it('is empty before anything is issued', () => {
       expect(store.list(NOW)).toEqual([]);
