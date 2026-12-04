@@ -188,10 +188,11 @@ async function closeContext(context: BrowserContext | undefined): Promise<void> 
  */
 async function persistsPortalEdit(): Promise<void> {
   const seeded = seedDir();
+  const dataDir = mkdtempSync(join(tmpdir(), 'portal-docker-data-'));
   let container: IPortalContainer | undefined;
   let context: BrowserContext | undefined;
   try {
-    container = startPortalContainer({ dir: seeded.dir, mode: 'rw' });
+    container = startPortalContainer({ dir: seeded.dir, dataDir, mode: 'rw' });
     await waitForPortal(container);
     const opened = await openPortal(container.baseUrl);
     context = opened.context;
@@ -204,6 +205,7 @@ async function persistsPortalEdit(): Promise<void> {
     await closeContext(context);
     stopContainer(container);
     rmSync(seeded.dir, { recursive: true, force: true });
+    rmSync(dataDir, { recursive: true, force: true });
   }
 }
 
@@ -233,11 +235,12 @@ function assertPersistedEdit(seeded: ISeededDir): void {
  */
 async function blocksReadOnlyWrites(): Promise<void> {
   const seeded = seedDir();
+  const dataDir = mkdtempSync(join(tmpdir(), 'portal-docker-data-'));
   const originalConfig = readFileSync(seeded.configPath, 'utf8');
   let container: IPortalContainer | undefined;
   let context: BrowserContext | undefined;
   try {
-    container = startPortalContainer({ dir: seeded.dir, mode: 'ro' });
+    container = startPortalContainer({ dir: seeded.dir, dataDir, mode: 'ro' });
     await waitForPortal(container);
     const opened = await openPortal(container.baseUrl);
     context = opened.context;
@@ -248,6 +251,7 @@ async function blocksReadOnlyWrites(): Promise<void> {
     await closeContext(context);
     stopContainer(container);
     rmSync(seeded.dir, { recursive: true, force: true });
+    rmSync(dataDir, { recursive: true, force: true });
   }
 }
 
