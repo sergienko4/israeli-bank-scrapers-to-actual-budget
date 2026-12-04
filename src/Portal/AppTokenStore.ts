@@ -273,8 +273,8 @@ export class AppTokenStore {
    * Reports whether a family still has at least one live record.
    *
    * <p>Used by the auth guard so revoking a family also kills access tokens
-   * already issued from it. An unreadable/damaged file is a failure, not
-   * "dead", so the caller can fail closed.
+   * already issued from it. An unreadable, damaged or non-intact file is a
+   * failure, not "dead", so the caller can fail closed.
    * @param familyId - Family named by the access token.
    * @param now - Current epoch milliseconds, injectable for tests.
    * @returns Procedure with true when the family is live.
@@ -286,6 +286,7 @@ export class AppTokenStore {
       return fail('App token store is damaged');
     }
     const loaded = loadTokens(snapshot.data);
+    if (!loaded.isIntact) return fail('App token store is damaged');
     const records = liveRecords(loaded.records, now);
     const isLive = records.some((record) => record.familyId === familyId);
     return succeed(isLive);

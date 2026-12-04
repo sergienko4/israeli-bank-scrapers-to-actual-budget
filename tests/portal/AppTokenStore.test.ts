@@ -582,6 +582,21 @@ describe('AppTokenStore', () => {
       writeFileSync(file, 'not json at all');
       expect(isFail(store.familyStatus('any-family', NOW))).toBe(true);
     });
+
+    it('fails closed on a malformed entry beside a live token', () => {
+      const issued = store.issue(GRANT, NOW);
+      const stored = JSON.parse(readFileSync(file, 'utf8')) as { tokens: unknown[] };
+      stored.tokens.push({ id: 'broken' });
+      writeFileSync(file, JSON.stringify(stored));
+      expect(isFail(store.familyStatus(issued.record.familyId, NOW))).toBe(true);
+    });
+
+    it('fails closed on an unexpected top-level record', () => {
+      const issued = store.issue(GRANT, NOW);
+      const stored = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+      writeFileSync(file, JSON.stringify({ ...stored, unexpected: true }));
+      expect(isFail(store.familyStatus(issued.record.familyId, NOW))).toBe(true);
+    });
   });
 
   describe('list', () => {
