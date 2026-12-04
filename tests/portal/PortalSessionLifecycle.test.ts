@@ -1,0 +1,85 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import SessionEpochStore from '../../src/Portal/SessionEpochStore.js';
+import { logout } from '../../src/Portal/PortalSessionLifecycle.js';
+import { createSession } from '../../src/Portal/PortalSession.js';
+import SessionRevocationStore from '../../src/Portal/SessionRevocationStore.js';
+import SessionState from '../../src/Portal/SessionState.js';
+import createNodeFileSystem from '../../src/Storage/NodeFileSystem.js';
+import { fakePortalRuntime } from '../helpers/portalFactories.js';
+
+const NOW = 1_700_000_000_000;
+const HOUR = 60 * 60 * 1000;
+
+let dir: string;
+let epoch: SessionEpochStore;
+let revocations: SessionRevocationStore;
+let state: SessionState;
+
+/**
+ * Builds a request carrying a signed cookie for the fake runtime.
+ * @param token - Session token value.
+ * @returns Minimal request double.
+ */
+function reqWith(token: string): FastifyRequest {
+  return { cookies: { portal_session: token } } as unknown as FastifyRequest;
+}
+
+/**
+ * Builds a reply double recording the status and cookie clears.
+ * @returns The reply and its spies.
+ */
+function replyDouble(): { reply: FastifyReply; clearCookie: ReturnType<typeof vi.fn>; code: ReturnType<typeof vi.fn> } {
+  const clearCookie = vi.fn();
+  const code = vi.fn();
+  const send = vi.fn();
+  const reply = { clearCookie, code, send } as unknown as FastifyReply;
+  code.mockReturnValue(reply);
+  clearCookie.mockReturnValue(reply);
+  return { reply, clearCookie, code };
+}
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'logout-'));
+  epoch = new SessionEpochStore(createNodeFileSystem(), join(dir, 'epoch.json'));
+  revocations = new SessionRevocationStore(createNodeFileSystem(), join(dir, 'revocations.json'));
+  epoch.initialize(NOW);
+  revocations.initialize(NOW, false);
+  state = new SessionState(revocations, epoch);
+});
+
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe('logout', () => {
+  it('revokes the cookie and clears it', async () => {
+    const rt = fakePortalRuntime();
+    const token = createSession(
+      { google: false, password: true, fingerprint: 'fp', typ: 'cookie' },
+      rt.sessionSecret, HOUR,
+    );
+    const { reply, clearCookie } = replyDouble();
+    await logout(reqWith(token), reply, { rt, state });
+    expect(clearCookie).toHaveBeenCalled();
+  });
+
+  it('keeps the cookie and fails when revocation and the epoch bump both fail', async () => {
+    const rt = fakePortalRuntime();
+    const token = createSession(
+      { google: false, password: true, fingerprint: 'fp', typ: 'cookie' },
+      rt.sessionSecret, HOUR,
+    );
+    writeFileSync(join(dir, 'revocations.json'), 'not-json{');
+    writeFileSync(join(dir, 'epoch.json'), 'not-json{');
+    const { reply, clearCookie, code } = replyDouble();
+    await logout(reqWith(token), reply, { rt, state });
+    expect(code).toHaveBeenCalledWith(500);
+    expect(clearCookie).not.toHaveBeenCalled();
+  });
+});

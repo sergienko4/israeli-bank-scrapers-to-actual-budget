@@ -66,7 +66,9 @@ export default class SessionEpochStore {
     const created = this._store.commitNew({ [EPOCH_RECORD]: now });
     if (created.success) return succeed({ epoch: now, created: true });
     const retry = this.load();
-    if (!retry.success) return retry;
+    if (!retry.success || retry.data.epoch < 0) {
+      return fail('Could not initialize the session epoch store');
+    }
     return succeed({ epoch: retry.data.epoch, created: false });
   }
 
