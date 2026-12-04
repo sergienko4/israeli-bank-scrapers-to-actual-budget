@@ -75,6 +75,27 @@ Then start the portal entry point: `node dist/Portal.js`. Open
 > See **Authentication** below to set them; after the first boot the UI hashes
 > new passwords for you.
 
+For a native (non-Docker) run, the default session-state files live under
+`/app/data`, which may not exist. Create the directory, then point both at
+writable files before starting; the portal refuses to start if it cannot
+initialize them:
+
+```bash
+mkdir -p data
+export SESSION_EPOCH_PATH="$PWD/data/session-epoch.json"
+export SESSION_REVOCATIONS_PATH="$PWD/data/session-revocations.json"
+```
+
+Keep both files across restarts; they carry the durable logout state. Once the
+revocation file exists, losing the epoch file is treated as damage: the portal
+refuses to start rather than recreate a lower cutoff that could revive
+logged-out cookies. To reset every browser session, delete both files together,
+**rotate `portal.sessionSecret` in `credentials.json`**, and restart. Deleting
+the files alone is not enough after a clock rollback: a cookie issued and
+revoked before the reset can carry an `iat` newer than the recreated epoch, and
+the empty list cannot prove it was revoked. Rotating the secret makes every
+existing signature invalid.
+
 ## Run in Docker
 
 The portal turns the importer's Docker deployment into a web-managed one: instead
