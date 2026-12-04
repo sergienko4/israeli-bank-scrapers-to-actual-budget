@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { getLogger } from '../../src/Logger/Index.js';
 import TwoFactorService from '../../src/Services/TwoFactorService.js';
 import TelegramNotifier from '../../src/Services/Notifications/TelegramNotifier.js';
 
@@ -63,6 +64,20 @@ describe('TwoFactorService', () => {
       expect(mockNotifier.sendMessage).toHaveBeenCalledWith(
         expect.stringContaining('1**4')
       );
+    });
+
+    it('logs the bank and digit count without any OTP digits', async () => {
+      mockNotifier.waitForReply.mockResolvedValue('1234');
+      const info = vi.spyOn(getLogger(), 'info').mockImplementation(() => {});
+      try {
+        await service.createOtpRetriever('beinleumi')();
+        const logged = info.mock.calls.map((args) => String(args[0])).join('\n');
+        expect(logged).toContain('Code received for beinleumi (4 digits)');
+        expect(logged).not.toContain('1**4');
+        expect(logged).not.toContain('1234');
+      } finally {
+        info.mockRestore();
+      }
     });
 
     it('two retrievers for different banks produce independent masked codes', async () => {
