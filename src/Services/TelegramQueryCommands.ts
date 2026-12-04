@@ -8,6 +8,7 @@
 
 import type { ILogger } from '../Logger/ILogger.js';
 import { LogFileReader } from '../Logger/Index.js';
+import { resolveLogDir } from '../Storage/PathContainment.js';
 import type { Procedure } from '../Types/Index.js';
 import { succeed } from '../Types/Index.js';
 import { errorMessage } from '../Utils/Index.js';
@@ -92,7 +93,13 @@ export class TelegramQueryCommands {
    * @returns Procedure indicating the logs were sent.
    */
   public async logs(countArg?: string): Promise<Procedure<{ status: string }>> {
-    const reader = new LogFileReader(this._logDir);
+    let reader: LogFileReader;
+    try {
+      reader = new LogFileReader(resolveLogDir(this._logDir));
+    } catch {
+      await this.reply('📋 File logs are unavailable in this deployment.');
+      return succeed({ status: 'logs-unavailable' });
+    }
     const logCount = parseLogCount(countArg);
     const entries = reader.getRecent(logCount);
     if (entries.length === 0) {

@@ -12,7 +12,7 @@ import type {
 import { fail, isFail, isSuccess, succeed } from '../Types/Index.js';
 import {
 validateActualConfig, validateBank,
-validateServerUrl} from './ConfigLoaderValidator.js';
+validateDataDirContainment, validateServerUrl} from './ConfigLoaderValidator.js';
 import { DEFAULT_CONFIG_PATH } from './ConfigPath.js';
 import registerConfigSecrets from './ConfigSecretValues.js';
 import deepMerge from './Loaders/ConfigMerger.js';
@@ -195,6 +195,8 @@ export class ConfigLoader implements IConfigLoader {
   private static validate(config: IImporterConfig): Procedure<IImporterConfig> {
     const actualResult = validateActualConfig(config);
     if (isFail(actualResult)) return fail(actualResult.message, { status: 'config-error' });
+    const dataDirResult = ConfigLoader.validateConfiguredDataDir(config);
+    if (isFail(dataDirResult)) return dataDirResult;
     const urlResult = validateServerUrl(config.actual.init.serverURL);
     if (isFail(urlResult)) return fail(urlResult.message, { status: 'config-error' });
     if (Object.keys(config.banks).length === 0) {
@@ -208,6 +210,20 @@ export class ConfigLoader implements IConfigLoader {
     const optionalResult = ConfigLoader.validateOptionalSections(config);
     if (isFail(optionalResult)) return optionalResult;
     return succeed(config);
+  }
+
+  /**
+   * Defaults an omitted data directory and validates its containment.
+   * @param config - The merged IImporterConfig whose dataDir to default.
+   * @returns Procedure success when contained, else a config-error failure.
+   */
+  private static validateConfiguredDataDir(config: IImporterConfig): Procedure<{ valid: true }> {
+    const rawDataDir = config.actual.init.dataDir;
+    const dataDir = typeof rawDataDir === 'string' && rawDataDir.trim() ? rawDataDir : './data';
+    const result = validateDataDirContainment(dataDir);
+    if (isFail(result)) return fail(result.message, { status: 'config-error' });
+    config.actual.init.dataDir = result.data.resolved;
+    return succeed({ valid: true as const });
   }
 
   /**

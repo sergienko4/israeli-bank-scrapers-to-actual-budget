@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { isAbsolute } from 'node:path';
 import { ConfigLoader } from '../../src/Config/ConfigLoader.js';
 import * as fs from 'fs';
 import { faker } from '@faker-js/faker';
@@ -144,6 +145,7 @@ function makeBankWithTarget(creds: Record<string, unknown>) {
 describe('ConfigLoader', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(fs.realpathSync).mockImplementation((p) => String(p));
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
@@ -164,6 +166,17 @@ describe('ConfigLoader', () => {
       if (!isSuccess(result)) return;
       expect(result.data.actual.budget.syncId).toBe(VALID_UUID);
       expect(result.data.banks.discount).toBeDefined();
+    });
+
+    it('defaults a missing dataDir to ./data instead of failing', () => {
+      const config = makeValidConfig();
+      delete (config.actual.init as { dataDir?: string }).dataDir;
+      mockFileConfig(config);
+      const result = new ConfigLoader('/test/config.json').load();
+      expect(result.success).toBe(true);
+      if (!isSuccess(result)) return;
+      expect(isAbsolute(result.data.actual.init.dataDir)).toBe(true);
+      expect(result.data.actual.init.dataDir).toMatch(/[/\\]data$/);
     });
 
     it('falls back to env vars when config file not found', () => {

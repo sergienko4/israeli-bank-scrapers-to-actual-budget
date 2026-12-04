@@ -7,6 +7,7 @@
  * import paths unchanged. All functions return Procedure<{ valid: true }> — succeed if
  * OK, fail with an error message.
  */
+import resolveWithin from '../Storage/PathContainment.js';
 import type {
 IImporterConfig, INotificationConfig, IProxyConfig,
 ISpendingWatchRule, Procedure} from '../Types/Index.js';
@@ -145,4 +146,25 @@ export function validateProxy(proxy: IProxyConfig): Procedure<{ valid: true }> {
     );
   }
   return succeed({ valid: true as const });
+}
+
+
+/**
+ * Validates that `actual.init.dataDir` stays under the owner-controlled base.
+ * @param dataDir - Configured data directory.
+ * @returns Procedure success with the canonical path when contained, else a
+ * path-free failure.
+ */
+export function validateDataDirContainment(
+  dataDir?: string,
+): Procedure<{ valid: true; resolved: string }> {
+  const base = process.env.ACTUAL_DATA_DIR || './data';
+  const trimmed = typeof dataDir === 'string' ? dataDir.trim() : '';
+  const candidate = trimmed || './data';
+  try {
+    const resolved = resolveWithin(base, candidate);
+    return succeed({ valid: true as const, resolved });
+  } catch {
+    return fail('actual.init.dataDir is outside the allowed data directory');
+  }
 }

@@ -73,7 +73,7 @@ const PHONE = '0501234567';
 const HELD_PARTS = [SECRET_PART, EMAIL, PHONE.slice(1)];
 
 /** Env vars the suite rewrites, restored afterwards. */
-const TOUCHED_ENV = ['BANK_TOKENS_PATH', 'E2E_MOCK_SCRAPER_DIR', 'E2E_MOCK_SCRAPER_FILE'] as const;
+const TOUCHED_ENV = ['BANK_TOKENS_PATH', 'E2E_MOCK_SCRAPER_DIR', 'E2E_MOCK_SCRAPER_FILE', 'LOG_DIR'] as const;
 
 /** A login the bank rejected, as the provider reports it. */
 interface IProviderFailure {
@@ -352,6 +352,7 @@ describe.each(FAILURES)('after %s, every output', (_case, failure) => {
 
   beforeAll(async () => {
     directory = mkdtempSync(join(tmpdir(), 'provider-failure-'));
+    process.env.LOG_DIR = directory;
     process.env.BANK_TOKENS_PATH = join(directory, 'bank-tokens.json');
     delete process.env.E2E_MOCK_SCRAPER_DIR;
     delete process.env.E2E_MOCK_SCRAPER_FILE;

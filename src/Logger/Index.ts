@@ -4,6 +4,7 @@
  * When logDir is set: LogMediator fans out to PinoAdapter (stdout) + FileLogger (file).
  */
 
+import { resolveLogDir } from '../Storage/PathContainment.js';
 import type { ILogConfig, LogFormat, MessageFormat } from '../Types/Index.js';
 import { isFail } from '../Types/Index.js';
 import FileLogger from './FileLogger.js';
@@ -41,6 +42,24 @@ let instance: ILogger | null = null;
 let bufferInstance: LogBuffer = new LogBuffer(0);
 
 /**
+ * Builds a file-backed logger or falls back to stdout.
+ * @param logDir - Configured log directory.
+ * @param stdout - The stdout adapter.
+ * @returns A mediator or the stdout adapter.
+ */
+function fileLoggerOrStdout(logDir: string, stdout: ILogger): ILogger {
+  try {
+    const resolved = resolveLogDir(logDir);
+    const cleanupResult = cleanOldLogs(resolved);
+    if (isFail(cleanupResult)) stdout.warn(`Log cleanup failed: ${cleanupResult.message}`);
+    return new LogMediator([stdout, new FileLogger(resolved)]);
+  } catch {
+    stdout.warn('Log files unavailable, using stdout only');
+    return stdout;
+  }
+}
+
+/**
  * Initialises and returns the global logger instance.
  * @param config - Optional log configuration (format, logDir).
  * @returns The configured ILogger instance (stdout only or stdout + file).
@@ -50,17 +69,7 @@ export function createLogger(config?: ILogConfig): ILogger {
   bufferInstance = new LogBuffer(0); // buffer deprecated; kept for backward compat
   const stdout = new PinoAdapter(createPinoInstance(format), format);
   if (config?.logDir) {
-    const cleanupResult = cleanOldLogs(config.logDir);
-    if (isFail(cleanupResult)) {
-      stdout.warn(`Log cleanup failed: ${cleanupResult.message}`);
-    }
-    try {
-      instance = new LogMediator([stdout, new FileLogger(config.logDir)]);
-    } catch {
-      // Log dir not writable (e.g. Docker node user, read-only fs) — stdout only
-      stdout.warn(`Log files unavailable (${config.logDir}), using stdout only`);
-      instance = stdout;
-    }
+    instance = fileLoggerOrStdout(config.logDir, stdout);
   } else {
     instance = stdout;
   }
