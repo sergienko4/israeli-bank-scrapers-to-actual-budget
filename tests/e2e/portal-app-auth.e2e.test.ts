@@ -507,10 +507,9 @@ describe('portal app sign-out', () => {
     expect(done.status).toBe(200);
     expect(done.body.ok).toBe(true);
 
-    // The access token is a signed claim, not a database row, so it keeps
-    // working until it expires. Revoking ends the ability to renew it.
+    // Revoking the family also kills access tokens already issued from it.
     const still = await callApi(fx.server.baseUrl, '/api/status', issued.accessToken);
-    expect(still.status).toBe(200);
+    expect(still.status).toBe(401);
     const refused = await postJson(`${fx.server.baseUrl}/auth/app/refresh`, {
       refreshToken: issued.refreshToken,
     });
@@ -541,7 +540,7 @@ describe('portal app sign-out', () => {
     const missing = await deleteSession(
       fx.server.baseUrl,
       'AAAAAAAAAAAAAAAAAAAAAA',
-      issued.accessToken,
+      (await signIn(fx, 'e2e-state-remote-revoke-other')).accessToken,
     );
     expect(missing.status).toBe(404);
   }, 120_000);

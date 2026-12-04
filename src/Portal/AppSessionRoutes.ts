@@ -15,7 +15,7 @@ import type { AppTokenOpener, IAppTokenRecord } from './AppTokenStore.js';
 import { RATE_WINDOW, SESSIONS_MAX } from './PortalRateLimit.js';
 import { APP_SESSION_LIST_SCHEMA, APP_SESSION_REVOKE_SCHEMA } from './PortalRouteSchemas.js';
 import type { RuntimeAccessor } from './PortalRuntime.js';
-import { bearerSessionOf } from './PortalTokenAuth.js';
+import { bearerSessionOf, type FamilyStatus } from './PortalTokenAuth.js';
 
 /** Shape of a record id, as minted by the token store. */
 const SESSION_ID = /^[\w-]{22}$/;
@@ -30,6 +30,8 @@ export interface IAppSessionDeps {
   live: RuntimeAccessor;
   /** Opens the refresh-token store with the lifetime new tokens get. */
   openTokens: AppTokenOpener;
+  /** Live refresh-family check for the caller's access token. */
+  familyStatus: FamilyStatus;
 }
 
 /** One signed-in device, as shown to the user. */
@@ -72,7 +74,7 @@ function handleList(
   deps: IAppSessionDeps,
 ): FastifyReply {
   const runtime = deps.live();
-  const caller = bearerSessionOf(req, runtime);
+  const caller = bearerSessionOf(req, runtime, { familyStatus: deps.familyStatus });
   // A browser cookie session has no family, so nothing is marked as current.
   const family = isSuccess(caller) ? caller.data.family : undefined;
   const tokens = deps.openTokens(runtime.app.refreshTokenTtlDays);

@@ -637,6 +637,9 @@ you revoked can come back.
   in force when it was issued, so changing the portal password (or the Google
   allow-list) immediately invalidates every outstanding token — the client must
   request a new one.
+- **Revoking a sign-in kills its access tokens.** Signing a device out, or a
+  refresh-token replay, revokes that sign-in's refresh family; access tokens
+  minted from it are refused at once instead of working until they expire.
 - **`password` mode is the right fit for scripts.** In `both` mode this route
   refuses (`409`), because a header-only client has no way to satisfy the Google
   factor. Use `authMode: "password"` for scripts, or the app sign-in flow at

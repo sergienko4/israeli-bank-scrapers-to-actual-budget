@@ -10,6 +10,7 @@ import { AppTokenStore, type IIssuedToken, type TokenGrant } from '../../src/Por
 import { credentialFingerprint, type IPortalRuntime } from '../../src/Portal/PortalRuntime.js';
 import { createSession } from '../../src/Portal/PortalSession.js';
 import createNodeFileSystem from '../../src/Storage/NodeFileSystem.js';
+import { succeed } from '../../src/Types/Index.js';
 import { fakePortalRuntime } from '../helpers/portalFactories.js';
 import FakeFileSystem from '../storage/FakeFileSystem.js';
 
@@ -68,7 +69,7 @@ describe('AppSessionRoutes', () => {
     runtime = fakePortalRuntime();
     tokens = new AppTokenStore(createNodeFileSystem(), join(dir, 'app-tokens.json'));
     app = Fastify({ logger: false });
-    registerAppSessionRoutes(app, { live: () => runtime, openTokens: () => tokens });
+    registerAppSessionRoutes(app, { live: () => runtime, openTokens: () => tokens, familyStatus: () => succeed(true) });
     await app.ready();
   });
   afterEach(async () => {
@@ -169,7 +170,7 @@ describe('AppSessionRoutes', () => {
       heldId = issue().record.id;
       fileSystem.forcedFailures.set('openForRead', 'EACCES');
       app = Fastify({ logger: false });
-      registerAppSessionRoutes(app, { live: () => runtime, openTokens: () => tokens });
+      registerAppSessionRoutes(app, { live: () => runtime, openTokens: () => tokens, familyStatus: () => succeed(true) });
       await app.ready();
     });
 
