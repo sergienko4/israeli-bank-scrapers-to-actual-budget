@@ -260,14 +260,15 @@ export default class SessionState {
   private settledFloor(now: number, marker: number): Procedure<number> {
     let floor = Math.max(this._repairFloor, this._damageFloor);
     const current = this._epoch.current();
-    if (current.success && marker > current.data) floor = Math.max(floor, marker);
+    const isAhead = current.success && marker > current.data;
+    if (!current.success || isAhead) floor = Math.max(floor, marker);
     const bound = this._epoch.revokedThrough();
     if (bound.success) floor = Math.max(floor, bound.data);
     const live = this._revocations.latestIssuedAt(now);
     if (live.success) floor = Math.max(floor, live.data);
     const expired = this._revocations.expiredIssuedAt(now);
     if (expired.success) floor = Math.max(floor, expired.data.bound);
-    const isComplete = current.success && bound.success && live.success && expired.success;
+    const isComplete = [current, bound, live, expired].every((item) => item.success);
     this._repairFloor = floor;
     return isComplete ? succeed(floor) : fail('Revocation state is unavailable');
   }

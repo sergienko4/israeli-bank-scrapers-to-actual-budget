@@ -629,4 +629,35 @@ describe('SessionState', () => {
     if (isFail(current)) throw new Error(current.message);
     expect(current.data).toBe(NOW + 61);
   });
+
+  it('retains the marker when settlement epoch read fails', () => {
+    let failBound = true;
+    let failCurrent = false;
+    let failAll = false;
+    const partialRevocations = {
+      marker: () => (failAll ? fail('unavailable') : succeed(NOW + 60)),
+      bounds: () => (failAll
+        ? { bounds: [], complete: false }
+        : { bounds: [NOW + 60, 0, 0], complete: true }),
+      latestIssuedAt: () => (failAll ? fail('unavailable') : succeed(0)),
+      expiredIssuedAt: () => (failAll
+        ? fail('unavailable')
+        : succeed({ hasExpired: false, bound: 0 })),
+      isRevoked: () => succeed(false),
+    } as unknown as SessionRevocationStore;
+    const epochStub = {
+      revokedThrough: () => (failBound ? fail('unavailable') : epoch.revokedThrough()),
+      current: () => (failCurrent ? fail('unavailable') : epoch.current()),
+      reconcile: (minimum: number, bound: number) => epoch.reconcile(minimum, bound),
+    } as unknown as SessionEpochStore;
+    const markerState = new SessionState(partialRevocations, epochStub);
+    expect(isFail(markerState.bumpPast(NOW + 10))).toBe(true);
+    failBound = false;
+    failCurrent = true;
+    expect(isFail(markerState.check(cookie({ iat: NOW + 10 }), NOW))).toBe(true);
+    failAll = true;
+    const bumped = markerState.bumpPast(NOW + 10);
+    if (isFail(bumped)) throw new Error(bumped.message);
+    expect(bumped.data).toBe(NOW + 61);
+  });
 });
