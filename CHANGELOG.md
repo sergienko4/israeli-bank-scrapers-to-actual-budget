@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.46.0](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/compare/v1.45.8...v1.46.0) (2026-12-05)
+
+
+### Added
+
+* **auth:** reserve unique issue stamps ([#974](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/974)) ([e488759](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/e488759b7d4ee2bc07805ddd4e9de484bd39e59b))
+
+
+### Fixed
+
+* **auth:** harden boot and epoch bounds ([#972](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/972)) ([f732f38](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/f732f38f9a6d47ff722d684bd9ef656d294b2da7))
+* **deps:** drop 8 redundant overrides ([#956](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/956)) ([b33dc80](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/b33dc8059216bfc9e551d3c8bf304b2e04e53903))
+
 ## [1.45.8](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/compare/v1.45.7...v1.45.8) (2026-12-02)
 
 
