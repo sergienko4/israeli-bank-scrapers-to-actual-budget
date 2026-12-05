@@ -30,10 +30,10 @@ interface ILoadedEpoch {
 /**
  * Parses a stored epoch-like value.
  * @param value - The stored record.
- * @returns The value, or false when it is not a finite non-negative number.
+ * @returns The value, or false when it is not a safe non-negative integer.
  */
 function toEpoch(value: unknown): number | false {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : false;
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : false;
 }
 
 /**

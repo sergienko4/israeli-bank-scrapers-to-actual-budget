@@ -8,6 +8,9 @@ import PortalConfigStore from '../../src/Portal/PortalConfigStore.js';
 import { buildPortal } from '../../src/Portal/PortalServer.js';
 import createNodeFileSystem from '../../src/Storage/NodeFileSystem.js';
 import SessionEpochStore from '../../src/Portal/SessionEpochStore.js';
+import SessionRevocationStore from '../../src/Portal/SessionRevocationStore.js';
+import SessionState from '../../src/Portal/SessionState.js';
+import { isFail } from '../../src/Types/Index.js';
 import { fakePortalRuntime, seedConfigDir } from '../helpers/portalFactories.js';
 
 const NOW = 1_700_000_000_000;
@@ -62,7 +65,55 @@ describe('portal session initialization', () => {
     expect(readFileSync(revocationsPath, 'utf8')).toBe(revocations);
   });
 
-  it('reconciles a newer marker without lowering the revoked bound', async () => {
+  it('cuts past the durable bound when the marker is ahead at boot', async () => {
+    writeFileSync(
+      epochPath,
+      JSON.stringify({ epoch: NOW, revokedThrough: NOW + 60 }),
+    );
+    writeFileSync(revocationsPath, JSON.stringify({
+      revoked: [{ jti: 'jti-a', expiresAt: NOW + 60_000, iat: NOW + 30 }],
+      epoch: NOW + 20,
+    }));
+    const app = await buildPortal(fakePortalRuntime(), new PortalConfigStore(configPath));
+    await app.close();
+    const epoch = JSON.parse(readFileSync(epochPath, 'utf8')) as {
+      epoch: number; revokedThrough: number;
+    };
+    expect(epoch).toEqual({
+      epoch: NOW + 61, revokedThrough: NOW + 60,
+    });
+  });
+
+  it('keeps an expired tombstone bound at boot and rejects it after loss', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    writeFileSync(
+      epochPath,
+      JSON.stringify({ epoch: NOW, revokedThrough: 0 }),
+    );
+    writeFileSync(revocationsPath, JSON.stringify({
+      revoked: [{ jti: 'jti-old', expiresAt: NOW - 1, iat: NOW + 30 }],
+      epoch: NOW,
+    }));
+    const app = await buildPortal(fakePortalRuntime(), new PortalConfigStore(configPath));
+    await app.close();
+    const epoch = JSON.parse(readFileSync(epochPath, 'utf8')) as {
+      epoch: number; revokedThrough: number;
+    };
+    expect(epoch).toEqual({
+      epoch: NOW, revokedThrough: NOW + 30,
+    });
+
+    writeFileSync(revocationsPath, JSON.stringify({ revoked: [], epoch: NOW }));
+    const reopenedEpoch = new SessionEpochStore(createNodeFileSystem(), epochPath);
+    const reopenedRevocations = new SessionRevocationStore(createNodeFileSystem(), revocationsPath);
+    const state = new SessionState(reopenedRevocations, reopenedEpoch);
+    const bumped = state.bumpPast(0);
+    if (isFail(bumped)) throw new Error(bumped.message);
+    expect(bumped.data).toBeGreaterThan(NOW + 30);
+  });
+
+  it('cuts past a newer marker without lowering the revoked bound', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW - 1_000);
     writeFileSync(epochPath, JSON.stringify({ epoch: NOW, revokedThrough: NOW + 10 }));
@@ -72,7 +123,9 @@ describe('portal session initialization', () => {
     const epoch = JSON.parse(readFileSync(epochPath, 'utf8')) as {
       epoch: number; revokedThrough: number;
     };
-    expect(epoch).toEqual({ epoch: NOW + 20, revokedThrough: NOW + 10 });
+    expect(epoch).toEqual({
+      epoch: NOW + 21, revokedThrough: NOW + 10,
+    });
     const revocations = JSON.parse(readFileSync(revocationsPath, 'utf8')) as {
       epoch: number;
     };
@@ -92,7 +145,9 @@ describe('portal session initialization', () => {
     const epoch = JSON.parse(readFileSync(epochPath, 'utf8')) as {
       epoch: number; revokedThrough: number;
     };
-    expect(epoch).toEqual({ epoch: NOW, revokedThrough: NOW + 30 });
+    expect(epoch).toEqual({
+      epoch: NOW, revokedThrough: NOW + 30,
+    });
   });
 
   it('preserves expired tombstones when clearing bootstrap', async () => {
