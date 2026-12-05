@@ -37,11 +37,11 @@ import type SessionState from './SessionState.js';
 function grant(
   args: IGrantArgs, state?: SessionState,
 ): Procedure<{ granted: true }> {
-  const now = Date.now();
-  const issued = state ? state.issueTime() : succeed(now);
-  if (isFail(issued)) return fail('Session state is unavailable');
   const { req, reply, rt: runtime, factor } = args;
   const prior = sessionOf(req, runtime, { state });
+  const now = Date.now();
+  const issued = state ? state.issueTime() : succeed(now);
+  if (isFail(issued)) return fail(issued.message, { status: issued.status });
   const base = isFail(prior) ? { google: false, password: false } : prior.data;
   const fingerprint = credentialFingerprint(runtime);
   const payload = { ...base, ...factor, fingerprint, typ: 'cookie' as const };
