@@ -228,10 +228,19 @@ describe('logout', () => {
     if (!isSuccess(liveSession)) throw new Error(liveSession.message);
     expect(firstIat.data).not.toBe(liveIat.data);
 
-    vi.setSystemTime(NOW + HOUR + 1);
+    const firstSession = readSessionIgnoringExpiry(first, rt.sessionSecret);
+    if (!isSuccess(firstSession)) throw new Error(firstSession.message);
+    expect(liveSession.data.expires).toBeGreaterThan(firstSession.data.expires);
+    vi.setSystemTime(firstSession.data.expires + 1);
+    expect(isFail(readSession(first, rt.sessionSecret))).toBe(true);
+    expect(isSuccess(readSession(live, rt.sessionSecret))).toBe(true);
+
     const { reply, clearCookie } = replyDouble();
     await logout(reqWith(first), reply, { rt, state });
     expect(clearCookie).toHaveBeenCalled();
+    const after = epoch.current();
+    if (!isSuccess(after)) throw new Error(after.message);
+    expect(after.data).toBe(firstIat.data + 1);
     expect(isSuccess(state.check(liveSession.data))).toBe(true);
   });
 
