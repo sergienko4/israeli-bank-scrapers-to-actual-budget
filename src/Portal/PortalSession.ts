@@ -10,7 +10,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 
 import type { Procedure } from '../Types/Index.js';
-import { fail, succeed } from '../Types/Index.js';
+import { fail, isFail, succeed } from '../Types/Index.js';
 
 /** Lifetime of a browser cookie session. */
 export const COOKIE_TTL_MS = 12 * 60 * 60 * 1000;
@@ -143,12 +143,12 @@ function isSessionPayload(value: unknown): value is ISessionPayload {
 }
 
 /**
- * Verifies a session token and returns its payload when valid + unexpired.
+ * Verifies a session token's signature and payload shape without checking expiry.
  * @param token - The `payload.sig` cookie value.
  * @param secret - Portal session secret.
- * @returns Procedure with the payload, or failure when invalid/tampered/expired.
+ * @returns Procedure with the payload, or failure when invalid/tampered.
  */
-export function readSession(token: string, secret: string): Procedure<ISessionPayload> {
+function parseSession(token: string, secret: string): Procedure<ISessionPayload> {
   const [body, sig] = token.split('.');
   if (!body || !sig) return fail('Malformed session token');
   const expected = sign(body, secret);
@@ -159,9 +159,33 @@ export function readSession(token: string, secret: string): Procedure<ISessionPa
     const decoded = Buffer.from(body, 'base64url').toString();
     const parsed = JSON.parse(decoded) as unknown;
     if (!isSessionPayload(parsed)) return fail('Malformed session payload');
-    return parsed.expires > Date.now() ? succeed(parsed) : fail('Session expired');
+    return succeed(parsed);
   } catch {
     // Untrusted cookie: a bad base64/JSON body yields "no session", never a throw.
     return fail('Malformed session payload');
   }
+}
+
+/**
+ * Verifies a session token and returns its payload when valid + unexpired.
+ * @param token - The `payload.sig` cookie value.
+ * @param secret - Portal session secret.
+ * @returns Procedure with the payload, or failure when invalid/tampered/expired.
+ */
+export function readSession(token: string, secret: string): Procedure<ISessionPayload> {
+  const parsed = parseSession(token, secret);
+  if (isFail(parsed)) return parsed;
+  return parsed.data.expires > Date.now() ? parsed : fail('Session expired');
+}
+
+/**
+ * Verifies a session token even when its expiry has passed, for logout only.
+ * @param token - The `payload.sig` cookie value.
+ * @param secret - Portal session secret.
+ * @returns Procedure with the payload, or failure when invalid/tampered.
+ */
+export function readSessionIgnoringExpiry(
+  token: string, secret: string,
+): Procedure<ISessionPayload> {
+  return parseSession(token, secret);
 }

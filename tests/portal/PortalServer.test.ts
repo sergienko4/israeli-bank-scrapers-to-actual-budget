@@ -1,4 +1,4 @@
-import { rmSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
@@ -299,6 +299,36 @@ describe('PortalServer routes (password mode)', () => {
     expect(put.json().error).toBeTruthy();
   });
 
+  it('returns 500 and sets no cookie when login cannot issue a session', async () => {
+    const epochPath = process.env.SESSION_EPOCH_PATH ?? '';
+    const original = readFileSync(epochPath, 'utf8');
+    writeFileSync(epochPath, 'not-json{');
+    try {
+      const res = await app.inject({
+        method: 'POST', url: '/auth/login', payload: { password: PORTAL_TEST_PASSWORD },
+      });
+      expect(res.statusCode).toBe(500);
+      expect(res.headers['set-cookie']).toBeUndefined();
+    } finally {
+      writeFileSync(epochPath, original);
+    }
+  });
+
+  it('returns 500 and no token when bearer issuance cannot read state', async () => {
+    const epochPath = process.env.SESSION_EPOCH_PATH ?? '';
+    const original = readFileSync(epochPath, 'utf8');
+    writeFileSync(epochPath, 'not-json{');
+    try {
+      const res = await app.inject({
+        method: 'POST', url: '/auth/token', payload: { password: PORTAL_TEST_PASSWORD },
+      });
+      expect(res.statusCode).toBe(500);
+      expect(res.json()).toEqual({ error: 'Token issuance failed' });
+    } finally {
+      writeFileSync(epochPath, original);
+    }
+  });
+
   it('runs validation and clears the session on logout', async () => {
     const cookie = await loginCookie();
     const masked = await app.inject({ method: 'GET', url: '/api/config', cookies: { portal_session: cookie } });
@@ -307,6 +337,10 @@ describe('PortalServer routes (password mode)', () => {
     expect(Array.isArray(report.json())).toBe(true);
     const out = await app.inject({ method: 'POST', url: '/auth/logout', cookies: { portal_session: cookie } });
     expect(out.statusCode).toBe(200);
+    const reused = await app.inject({
+      method: 'GET', url: '/api/config', cookies: { portal_session: cookie },
+    });
+    expect(reused.statusCode).toBe(401);
     const setCookie = out.headers['set-cookie'];
     const cleared = (Array.isArray(setCookie) ? setCookie : [String(setCookie)])
       .find(entry => entry.startsWith('portal_session='));

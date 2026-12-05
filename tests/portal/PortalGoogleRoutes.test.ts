@@ -1,4 +1,4 @@
-import { rmSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
@@ -95,6 +95,28 @@ describe('PortalGoogleRoutes', () => {
     });
     expect(res.statusCode).toBe(302);
     expect(res.headers.location).toBe('/');
+  });
+
+  it('returns 500 and no cookie when session state cannot issue', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true, status: 200,
+      json: () => Promise.resolve({ id_token: jwtWithEmail('allowed@example.com') }),
+    }));
+    const state = await startConsent();
+    const epochPath = process.env.SESSION_EPOCH_PATH ?? '';
+    const original = readFileSync(epochPath, 'utf8');
+    writeFileSync(epochPath, 'not-json{');
+    try {
+      const res = await app.inject({
+        method: 'GET', url: `/auth/google/callback?code=ok&state=${state}`,
+        cookies: { portal_oauth_state: state },
+      });
+      expect(res.statusCode).toBe(500);
+      expect(res.json()).toEqual({ error: 'Google sign-in failed' });
+      expect(String(res.headers['set-cookie'])).not.toContain('portal_session=');
+    } finally {
+      writeFileSync(epochPath, original);
+    }
   });
 
   it('returns 403 when the email is not allow-listed', async () => {

@@ -52,6 +52,10 @@ export default class SessionState {
 
   /**
    * Durably revokes a cookie identifier until its expiry.
+   *
+   * <p>A marker newer than the epoch means the list may have been replaced and
+   * lost tombstones. Refuse the write so logout takes the bound-aware fallback
+   * instead of pruning the list's expired bound and clearing the rejection.
    * @param jti - Session identifier.
    * @param expiresAt - Cookie expiry.
    * @param timing - Cookie issue time and the current time.
@@ -64,6 +68,8 @@ export default class SessionState {
     timing: { iat: number; now?: number },
   ): Procedure<{ revoked: true }> {
     const now = timing.now ?? Date.now();
+    const consistent = this.requireConsistent(now);
+    if (isFail(consistent)) return consistent;
     const expired = this._revocations.expiredIssuedAt(now);
     if (isFail(expired)) return fail('Session revocation store is unavailable');
     if (expired.data.hasExpired) {
@@ -87,17 +93,34 @@ export default class SessionState {
   }
 
   /**
-   * Advances the epoch strictly past a cookie's issue time.
+   * Advances the epoch past a cookie's issue time and the revoked bound.
    * @param iat - Cookie issue time that must stop being accepted.
-   * @param now - Current epoch milliseconds.
    * @returns Procedure with the new epoch, or a failure when unavailable.
    */
-  public bumpPast(iat: number, now: number = Date.now()): Procedure<number> {
+  public bumpPast(iat: number): Procedure<number> {
     const bound = this._epoch.revokedThrough();
     if (isFail(bound)) return fail('Session epoch store is unavailable');
     const floor = Math.max(iat, bound.data);
-    const target = Math.max(now, floor + 1);
-    return this._epoch.reconcile(target, floor);
+    return this._epoch.reconcile(floor + 1, floor);
+  }
+
+  /**
+   * Cuts an expired cookie past its own iat when revocation is healthy.
+   *
+   * <p>A healthy list still holds every tombstone, so raising only past the
+   * expired cookie is enough. If the list is damaged, fall back to the
+   * bound-aware cutoff so later revoked cookies cannot be revived.
+   * @param iat - Expired cookie's issue time.
+   * @returns Procedure with the resulting epoch, or a failure.
+   */
+  public cutExpired(iat: number): Procedure<number> {
+    const marker = this._revocations.marker();
+    if (isFail(marker)) return this.bumpPast(iat);
+    const current = this._epoch.current();
+    if (isFail(current)) return current;
+    if (marker.data > current.data) return fail('Session state is inconsistent');
+    const target = Math.max(iat + 1, marker.data);
+    return this._epoch.reconcile(target, 0);
   }
 
   /**
@@ -118,6 +141,21 @@ export default class SessionState {
     if (epoch.data < marker.data) return fail('Session state is inconsistent');
     const issuedAt = Math.max(now, epoch.data);
     return succeed(issuedAt);
+  }
+
+  /**
+   * Requires the revocation marker not to be newer than the epoch.
+   * @param now - Current epoch milliseconds.
+   * @returns Procedure success when the stores agree, or a failure.
+   */
+  private requireConsistent(now: number): Procedure<{ consistent: true }> {
+    const marker = this._revocations.marker(now);
+    if (isFail(marker)) return fail('Session revocation store is unavailable');
+    const current = this._epoch.current();
+    if (isFail(current)) return fail('Session epoch store is unavailable');
+    return marker.data > current.data
+      ? fail('Session state is inconsistent')
+      : succeed({ consistent: true as const });
   }
 
   /**
