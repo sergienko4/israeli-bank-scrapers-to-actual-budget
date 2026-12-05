@@ -101,7 +101,7 @@ export default class SessionState {
   }
 
   /**
-   * Returns the issue time a new token may use without predating the epoch.
+   * Reserves a unique issue time for a new token, never below the epoch.
    * @param now - Current wall-clock milliseconds.
    * @returns Procedure with the issue time, or a failure when state is unusable.
    */
@@ -116,8 +116,7 @@ export default class SessionState {
       return fail('Session state is unavailable');
     }
     if (epoch.data < marker.data) return fail('Session state is inconsistent');
-    const issuedAt = Math.max(now, epoch.data);
-    return succeed(issuedAt);
+    return this._epoch.reserveIssueTime(now);
   }
 
   /**

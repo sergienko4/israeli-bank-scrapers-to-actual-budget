@@ -243,20 +243,23 @@ describe('SessionState', () => {
     expect(isSuccess(issued)).toBe(true);
   });
 
-  it('issues new sessions at or after a persisted future epoch', () => {
+  it('issues unique sessions above a persisted future epoch', () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
     state.bump(NOW + 60);
     const issued = state.issueTime(NOW + 10);
     if (isFail(issued)) throw new Error(issued.message);
-    expect(issued.data).toBe(NOW + 60);
+    expect(issued.data).toBe(NOW + 61);
+    const second = state.issueTime(NOW + 10);
+    if (isFail(second)) throw new Error(second.message);
+    expect(second.data).toBeGreaterThan(issued.data);
     const token = createSession(
       { google: false, password: true, fingerprint: 'fp', typ: 'cookie' },
       'secret', { ttlMs: HOUR, issuedAt: issued.data },
     );
     const parsed = readSession(token, 'secret');
     if (isFail(parsed)) throw new Error(parsed.message);
-    expect(parsed.data.iat).toBe(NOW + 60);
+    expect(parsed.data.iat).toBe(NOW + 61);
     expect(isSuccess(state.check(parsed.data, NOW + 11))).toBe(true);
   });
 
