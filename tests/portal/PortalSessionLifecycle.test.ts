@@ -6,15 +6,15 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SessionEpochStore from '../../src/Portal/SessionEpochStore.js';
-import { credentialFingerprint } from '../../src/Portal/PortalRuntime.js';
 import { logout } from '../../src/Portal/PortalSessionLifecycle.js';
 import {
-  createSession, readSession, readSessionIgnoringExpiry,
+  readSession, readSessionIgnoringExpiry,
 } from '../../src/Portal/PortalSession.js';
 import SessionRevocationStore from '../../src/Portal/SessionRevocationStore.js';
 import SessionState from '../../src/Portal/SessionState.js';
 import createNodeFileSystem from '../../src/Storage/NodeFileSystem.js';
 import { isFail, isSuccess } from '../../src/Types/Index.js';
+import { fakeSessionCookie } from '../helpers/factories.js';
 import { fakePortalRuntime } from '../helpers/portalFactories.js';
 
 const NOW = 1_700_000_000_000;
@@ -65,10 +65,7 @@ afterEach(() => {
 describe('logout', () => {
   it('revokes the cookie and clears it', async () => {
     const rt = fakePortalRuntime();
-    const token = createSession(
-      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
-      rt.sessionSecret, HOUR,
-    );
+    const token = fakeSessionCookie(rt, HOUR);
     const { reply, clearCookie } = replyDouble();
     await logout(reqWith(token), reply, { rt, state });
     expect(clearCookie).toHaveBeenCalled();
@@ -76,10 +73,7 @@ describe('logout', () => {
 
   it('bumps past the cookie when revocation fails but the epoch is writable', async () => {
     const rt = fakePortalRuntime();
-    const token = createSession(
-      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
-      rt.sessionSecret, HOUR,
-    );
+    const token = fakeSessionCookie(rt, HOUR);
     writeFileSync(join(dir, 'revocations.json'), 'not-json{');
     const { reply, clearCookie } = replyDouble();
     await logout(reqWith(token), reply, { rt, state });
@@ -99,10 +93,7 @@ describe('logout', () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
     const rt = fakePortalRuntime();
-    const token = createSession(
-      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
-      rt.sessionSecret, HOUR,
-    );
+    const token = fakeSessionCookie(rt, HOUR);
     const parsed = readSessionIgnoringExpiry(token, rt.sessionSecret);
     if (!isSuccess(parsed)) throw new Error(parsed.message);
     vi.setSystemTime(NOW + 2 * HOUR);
@@ -120,20 +111,14 @@ describe('logout', () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
     const rt = fakePortalRuntime();
-    const expired = createSession(
-      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
-      rt.sessionSecret, HOUR,
-    );
+    const expired = fakeSessionCookie(rt, HOUR);
     vi.setSystemTime(NOW + 2 * HOUR);
     const firstReply = replyDouble();
     await logout(reqWith(expired), firstReply.reply, { rt, state });
     const first = epoch.current();
     if (!isSuccess(first)) throw new Error(first.message);
 
-    const newer = createSession(
-      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
-      rt.sessionSecret, HOUR,
-    );
+    const newer = fakeSessionCookie(rt, HOUR);
     const parsedNewer = readSessionIgnoringExpiry(newer, rt.sessionSecret);
     if (!isSuccess(parsedNewer)) throw new Error(parsedNewer.message);
 
@@ -154,18 +139,12 @@ describe('logout', () => {
       join(dir, 'revocations.json'),
       JSON.stringify({ revoked: [], epoch: NOW + 100 }),
     );
-    const future = createSession(
-      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
-      rt.sessionSecret, { ttlMs: HOUR, issuedAt: NOW + 100 },
-    );
+    const future = fakeSessionCookie(rt, { ttlMs: HOUR, issuedAt: NOW + 100 });
     const futureSession = readSessionIgnoringExpiry(future, rt.sessionSecret);
     if (!isSuccess(futureSession)) throw new Error(futureSession.message);
     expect(isFail(state.check(futureSession.data))).toBe(true);
 
-    const expired = createSession(
-      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
-      rt.sessionSecret, HOUR,
-    );
+    const expired = fakeSessionCookie(rt, HOUR);
     vi.setSystemTime(NOW + 2 * HOUR);
     const { reply, clearCookie, code } = replyDouble();
     await logout(reqWith(expired), reply, { rt, state });
@@ -187,18 +166,12 @@ describe('logout', () => {
         epoch: NOW + 20,
       }),
     );
-    const omitted = createSession(
-      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
-      rt.sessionSecret, { ttlMs: 2 * HOUR, issuedAt: NOW + 60 },
-    );
+    const omitted = fakeSessionCookie(rt, { ttlMs: 2 * HOUR, issuedAt: NOW + 60 });
     const omittedSession = readSessionIgnoringExpiry(omitted, rt.sessionSecret);
     if (!isSuccess(omittedSession)) throw new Error(omittedSession.message);
     expect(isFail(state.check(omittedSession.data, NOW + 2 * HOUR))).toBe(true);
 
-    const live = createSession(
-      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
-      rt.sessionSecret, { ttlMs: 3 * HOUR, issuedAt: NOW + 10 },
-    );
+    const live = fakeSessionCookie(rt, { ttlMs: 3 * HOUR, issuedAt: NOW + 10 });
     const { reply, clearCookie } = replyDouble();
     await logout(reqWith(live), reply, { rt, state });
     expect(clearCookie).toHaveBeenCalled();
@@ -214,18 +187,12 @@ describe('logout', () => {
     const rt = fakePortalRuntime();
     const firstIat = state.issueTime();
     if (isFail(firstIat)) throw new Error(firstIat.message);
-    const first = createSession(
-      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
-      rt.sessionSecret, { ttlMs: HOUR, issuedAt: firstIat.data },
-    );
+    const first = fakeSessionCookie(rt, { ttlMs: HOUR, issuedAt: firstIat.data });
 
     vi.setSystemTime(NOW - 30 * 60_000);
     const laterIat = state.issueTime();
     if (isFail(laterIat)) throw new Error(laterIat.message);
-    const later = createSession(
-      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
-      rt.sessionSecret, { ttlMs: HOUR, issuedAt: laterIat.data },
-    );
+    const later = fakeSessionCookie(rt, { ttlMs: HOUR, issuedAt: laterIat.data });
 
     const firstSession = readSessionIgnoringExpiry(first, rt.sessionSecret);
     const laterSession = readSessionIgnoringExpiry(later, rt.sessionSecret);
@@ -246,18 +213,12 @@ describe('logout', () => {
 
     const firstIat = state.issueTime();
     if (isFail(firstIat)) throw new Error(firstIat.message);
-    const first = createSession(
-      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
-      rt.sessionSecret, { ttlMs: HOUR, issuedAt: firstIat.data },
-    );
+    const first = fakeSessionCookie(rt, { ttlMs: HOUR, issuedAt: firstIat.data });
 
     vi.setSystemTime(NOW + 30 * 60_000);
     const liveIat = state.issueTime();
     if (isFail(liveIat)) throw new Error(liveIat.message);
-    const live = createSession(
-      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
-      rt.sessionSecret, { ttlMs: 2 * HOUR, issuedAt: liveIat.data },
-    );
+    const live = fakeSessionCookie(rt, { ttlMs: 2 * HOUR, issuedAt: liveIat.data });
     const liveSession = readSessionIgnoringExpiry(live, rt.sessionSecret);
     if (!isSuccess(liveSession)) throw new Error(liveSession.message);
     expect(firstIat.data).not.toBe(liveIat.data);
@@ -282,23 +243,14 @@ describe('logout', () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
     const rt = fakePortalRuntime();
-    const first = createSession(
-      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
-      rt.sessionSecret, HOUR,
-    );
+    const first = fakeSessionCookie(rt, HOUR);
     vi.setSystemTime(NOW + 30 * 60_000);
-    const live = createSession(
-      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
-      rt.sessionSecret, 2 * HOUR,
-    );
+    const live = fakeSessionCookie(rt, 2 * HOUR);
     const liveSession = readSessionIgnoringExpiry(live, rt.sessionSecret);
     if (!isSuccess(liveSession)) throw new Error(liveSession.message);
 
     vi.setSystemTime(NOW + 45 * 60_000);
-    const later = createSession(
-      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
-      rt.sessionSecret, 2 * HOUR,
-    );
+    const later = fakeSessionCookie(rt, 2 * HOUR);
     const laterSession = readSessionIgnoringExpiry(later, rt.sessionSecret);
     if (!isSuccess(laterSession)) throw new Error(laterSession.message);
     vi.setSystemTime(NOW + 50 * 60_000);
@@ -314,17 +266,11 @@ describe('logout', () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
     const rt = fakePortalRuntime();
-    const first = createSession(
-      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
-      rt.sessionSecret, HOUR,
-    );
+    const first = fakeSessionCookie(rt, HOUR);
     await logout(reqWith(first), replyDouble().reply, { rt, state });
 
     vi.setSystemTime(NOW + 30 * 60_000);
-    const live = createSession(
-      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
-      rt.sessionSecret, 2 * HOUR,
-    );
+    const live = fakeSessionCookie(rt, 2 * HOUR);
     const liveSession = readSessionIgnoringExpiry(live, rt.sessionSecret);
     if (!isSuccess(liveSession)) throw new Error(liveSession.message);
 
@@ -337,22 +283,13 @@ describe('logout', () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
     const rt = fakePortalRuntime();
-    const expired = createSession(
-      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
-      rt.sessionSecret, HOUR,
-    );
+    const expired = fakeSessionCookie(rt, HOUR);
     vi.setSystemTime(NOW + 2 * HOUR);
     await logout(reqWith(expired), replyDouble().reply, { rt, state });
 
-    const newer = createSession(
-      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
-      rt.sessionSecret, 2 * HOUR,
-    );
+    const newer = fakeSessionCookie(rt, 2 * HOUR);
     vi.setSystemTime(NOW + 2 * HOUR + 1);
-    const live = createSession(
-      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
-      rt.sessionSecret, 2 * HOUR,
-    );
+    const live = fakeSessionCookie(rt, 2 * HOUR);
     const liveSession = readSessionIgnoringExpiry(live, rt.sessionSecret);
     if (!isSuccess(liveSession)) throw new Error(liveSession.message);
 
@@ -369,10 +306,7 @@ describe('logout', () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
     const rt = fakePortalRuntime();
-    const token = createSession(
-      { google: false, password: true, fingerprint: 'stale', typ: 'cookie' },
-      rt.sessionSecret, HOUR,
-    );
+    const token = fakeSessionCookie(rt, { ttlMs: HOUR, fingerprint: 'stale' });
     const parsed = readSessionIgnoringExpiry(token, rt.sessionSecret);
     if (!isSuccess(parsed)) throw new Error(parsed.message);
     const { reply, clearCookie } = replyDouble();
@@ -385,10 +319,7 @@ describe('logout', () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
     const rt = fakePortalRuntime();
-    const token = createSession(
-      { google: false, password: true, fingerprint: 'stale', typ: 'cookie' },
-      rt.sessionSecret, HOUR,
-    );
+    const token = fakeSessionCookie(rt, { ttlMs: HOUR, fingerprint: 'stale' });
     const before = epoch.current();
     if (!isSuccess(before)) throw new Error(before.message);
     vi.setSystemTime(NOW + 2 * HOUR);
@@ -402,10 +333,7 @@ describe('logout', () => {
 
   it('keeps the cookie and fails when revocation and the epoch bump both fail', async () => {
     const rt = fakePortalRuntime();
-    const token = createSession(
-      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
-      rt.sessionSecret, HOUR,
-    );
+    const token = fakeSessionCookie(rt, HOUR);
     writeFileSync(join(dir, 'revocations.json'), 'not-json{');
     writeFileSync(join(dir, 'epoch.json'), 'not-json{');
     const { reply, clearCookie, code } = replyDouble();

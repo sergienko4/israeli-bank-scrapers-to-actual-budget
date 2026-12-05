@@ -7,7 +7,8 @@
 
 import { faker } from '@faker-js/faker';
 import type { IProcedureSuccess, Procedure } from '../../src/Types/Index.js';
-import type { ISessionPayload } from '../../src/Portal/PortalSession.js';
+import { COOKIE_TTL_MS, createSession, type ISessionPayload } from '../../src/Portal/PortalSession.js';
+import { credentialFingerprint, type IPortalRuntime } from '../../src/Portal/PortalRuntime.js';
 import type {
   IBankTransaction,
   IBankConfig,
@@ -587,4 +588,37 @@ export function fakeSessionPayload(overrides: Partial<ISessionPayload> = {}): IS
     expires: now + 60 * 60 * 1000,
     ...overrides,
   };
+}
+
+/** Overrides for a signed portal cookie fixture. */
+export interface ISessionCookieOptions {
+  /** Lifetime, in milliseconds, counted from the issue time. */
+  readonly ttlMs: number;
+  /** Issue time to stamp; defaults to the current wall clock. */
+  readonly issuedAt?: number;
+  /** Credential fingerprint to embed; defaults to the runtime's current one. */
+  readonly fingerprint?: string;
+}
+
+/**
+ * Builds a signed password-only portal cookie for a runtime.
+ * @param rt - Runtime supplying the secret and default credential fingerprint.
+ * @param options - Lifetime, or an options object with lifetime plus overrides.
+ * @returns Signed `payload.sig` cookie token.
+ */
+export function fakeSessionCookie(
+  rt: IPortalRuntime,
+  options: number | ISessionCookieOptions = COOKIE_TTL_MS,
+): string {
+  const opts = typeof options === 'number' ? { ttlMs: options } : options;
+  return createSession(
+    {
+      google: false,
+      password: true,
+      fingerprint: opts.fingerprint ?? credentialFingerprint(rt),
+      typ: 'cookie',
+    },
+    rt.sessionSecret,
+    { ttlMs: opts.ttlMs, issuedAt: opts.issuedAt },
+  );
 }
