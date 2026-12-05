@@ -189,12 +189,14 @@ describe('Portal auth-affordance E2E', () => {
   it('keeps the cookie when logout cannot persist either store', async () => {
     const epochPath = process.env.SESSION_EPOCH_PATH ?? '';
     const revocationsPath = process.env.SESSION_REVOCATIONS_PATH ?? '';
-    const epochBackup = readFileSync(epochPath, 'utf8');
-    const revocationsBackup = readFileSync(revocationsPath, 'utf8');
+    let epochBackup: string | undefined;
+    let revocationsBackup: string | undefined;
     let server: IPortalServer | undefined;
     let context: BrowserContext | undefined;
     try {
       server = await startSeededPortal(seedConfig());
+      epochBackup = readFileSync(epochPath, 'utf8');
+      revocationsBackup = readFileSync(revocationsPath, 'utf8');
       const opened = await openLogin(server);
       context = opened.context;
       const { page } = opened;
@@ -214,8 +216,8 @@ describe('Portal auth-affordance E2E', () => {
         .find((entry) => entry.name === 'portal_session');
       expect(cookie).toBeDefined();
     } finally {
-      writeFileSync(epochPath, epochBackup);
-      writeFileSync(revocationsPath, revocationsBackup);
+      if (epochBackup !== undefined) writeFileSync(epochPath, epochBackup);
+      if (revocationsBackup !== undefined) writeFileSync(revocationsPath, revocationsBackup);
       await teardown(server, context);
     }
   }, 120_000);
