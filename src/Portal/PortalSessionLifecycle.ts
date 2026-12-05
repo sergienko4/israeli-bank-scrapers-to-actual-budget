@@ -37,7 +37,7 @@ function secureSession(
     const bumped = state.bumpPast(iat);
     return isFail(bumped) ? bumped : succeed(true);
   }
-  const cut = state.bumpPast(iat);
+  const cut = state.cutExpired(iat);
   return isFail(cut) ? cut : succeed(true);
 }
 

@@ -146,6 +146,38 @@ describe('logout', () => {
     expect(isSuccess(state.check(parsedNewer.data))).toBe(true);
   });
 
+  it('keeps a live cookie between an expired cookie and a later revoked one', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    const rt = fakePortalRuntime();
+    const first = createSession(
+      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
+      rt.sessionSecret, HOUR,
+    );
+    vi.setSystemTime(NOW + 30 * 60_000);
+    const live = createSession(
+      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
+      rt.sessionSecret, 2 * HOUR,
+    );
+    const liveSession = readSessionIgnoringExpiry(live, rt.sessionSecret);
+    if (!isSuccess(liveSession)) throw new Error(liveSession.message);
+
+    vi.setSystemTime(NOW + 45 * 60_000);
+    const later = createSession(
+      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
+      rt.sessionSecret, 2 * HOUR,
+    );
+    const laterSession = readSessionIgnoringExpiry(later, rt.sessionSecret);
+    if (!isSuccess(laterSession)) throw new Error(laterSession.message);
+    vi.setSystemTime(NOW + 50 * 60_000);
+    await logout(reqWith(later), replyDouble().reply, { rt, state });
+
+    vi.setSystemTime(NOW + 2 * HOUR);
+    await logout(reqWith(first), replyDouble().reply, { rt, state });
+    expect(isSuccess(state.check(liveSession.data))).toBe(true);
+    expect(isFail(state.check(laterSession.data))).toBe(true);
+  });
+
   it('cuts an expired cookie only past its own issue time', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
@@ -197,7 +229,7 @@ describe('logout', () => {
     await logout(reqWith(expired), replyDouble().reply, { rt, state });
     const after = epoch.current();
     if (!isSuccess(after)) throw new Error(after.message);
-    expect(after.data).toBeGreaterThan(NOW + 2 * HOUR);
+    expect(after.data).toBeLessThan(NOW + 2 * HOUR);
     expect(isSuccess(state.check(liveSession.data))).toBe(true);
   });
 

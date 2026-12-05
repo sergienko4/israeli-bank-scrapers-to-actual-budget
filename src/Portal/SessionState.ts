@@ -99,6 +99,24 @@ export default class SessionState {
   }
 
   /**
+   * Cuts an expired cookie past its own iat when revocation is healthy.
+   *
+   * <p>A healthy list still holds every tombstone, so raising only past the
+   * expired cookie is enough. If the list is damaged, fall back to the
+   * bound-aware cutoff so later revoked cookies cannot be revived.
+   * @param iat - Expired cookie's issue time.
+   * @returns Procedure with the resulting epoch, or a failure.
+   */
+  public cutExpired(iat: number): Procedure<number> {
+    const marker = this._revocations.marker();
+    if (isFail(marker)) return this.bumpPast(iat);
+    const current = this._epoch.current();
+    if (isFail(current)) return current;
+    const target = Math.max(iat + 1, marker.data);
+    return this._epoch.reconcile(target, 0);
+  }
+
+  /**
    * Returns the issue time a new token may use without predating the epoch.
    * @param now - Current wall-clock milliseconds.
    * @returns Procedure with the issue time, or a failure when state is unusable.
