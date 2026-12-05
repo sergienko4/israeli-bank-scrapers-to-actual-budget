@@ -192,8 +192,9 @@ export default class SessionState {
     if (isFail(expired)) return fail('Session revocation store is unavailable');
     const durable = this._epoch.revokedThrough();
     if (isFail(durable)) return fail('Session epoch store is unavailable');
-    const floor = Math.max(iat, marker.data, durable.data, live.data, expired.data.bound);
-    this._repairFloor = Math.max(this._repairFloor, floor);
+    const floor = Math.max(this._repairFloor, iat, marker.data, durable.data,
+      live.data, expired.data.bound);
+    this._repairFloor = floor;
     const raised = this._epoch.reconcile(floor + 1, floor);
     if (isFail(raised)) return raised;
     this._repairFloor = 0;
