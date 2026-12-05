@@ -54,8 +54,9 @@ export default class SessionState {
    * Durably revokes a cookie identifier until its expiry.
    *
    * <p>A marker newer than the epoch means the list may have been replaced and
-   * lost tombstones. Refuse the write so logout takes the bound-aware fallback
-   * instead of pruning the list's expired bound and clearing the rejection.
+   * lost tombstones. Cut past the marker, durable bound and both live and
+   * expired listed bounds before revoking, so an omitted tombstone cannot
+   * survive the repair.
    * @param jti - Session identifier.
    * @param expiresAt - Cookie expiry.
    * @param timing - Cookie issue time and the current time.
@@ -68,7 +69,7 @@ export default class SessionState {
     timing: { iat: number; now?: number },
   ): Procedure<{ revoked: true }> {
     const now = timing.now ?? Date.now();
-    const consistent = this.requireConsistent(now);
+    const consistent = this.clearInconsistentList(now, timing.iat);
     if (isFail(consistent)) return consistent;
     const expired = this._revocations.expiredIssuedAt(now);
     if (isFail(expired)) return fail('Session revocation store is unavailable');
@@ -143,18 +144,30 @@ export default class SessionState {
   }
 
   /**
-   * Requires the revocation marker not to be newer than the epoch.
+   * Repairs a revocation marker ahead of the epoch before a revoke write.
+   *
+   * <p>When the stores agree this is a no-op. When the marker is ahead, cut
+   * past the marker, the durable bound and the readable live and expired
+   * listed bounds, so no known revoked issue time can survive the repair.
    * @param now - Current epoch milliseconds.
-   * @returns Procedure success when the stores agree, or a failure.
+   * @param iat - Issue time of the cookie being logged out.
+   * @returns Procedure success when consistent or repaired, or a failure.
    */
-  private requireConsistent(now: number): Procedure<{ consistent: true }> {
+  private clearInconsistentList(now: number, iat: number): Procedure<{ consistent: true }> {
     const marker = this._revocations.marker(now);
     if (isFail(marker)) return fail('Session revocation store is unavailable');
     const current = this._epoch.current();
     if (isFail(current)) return fail('Session epoch store is unavailable');
-    return marker.data > current.data
-      ? fail('Session state is inconsistent')
-      : succeed({ consistent: true as const });
+    if (marker.data <= current.data) return succeed({ consistent: true as const });
+    const live = this._revocations.latestIssuedAt(now);
+    if (isFail(live)) return fail('Session revocation store is unavailable');
+    const expired = this._revocations.expiredIssuedAt(now);
+    if (isFail(expired)) return fail('Session revocation store is unavailable');
+    const durable = this._epoch.revokedThrough();
+    if (isFail(durable)) return fail('Session epoch store is unavailable');
+    const floor = Math.max(iat, marker.data, durable.data, live.data, expired.data.bound);
+    const raised = this._epoch.reconcile(floor + 1, floor);
+    return isFail(raised) ? raised : succeed({ consistent: true as const });
   }
 
   /**

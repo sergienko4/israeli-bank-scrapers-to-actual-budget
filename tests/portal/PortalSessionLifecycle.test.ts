@@ -181,6 +181,32 @@ describe('logout', () => {
     expect(isFail(state.check(omittedSession.data, NOW + 2 * HOUR))).toBe(true);
   });
 
+  it('cuts past the listed bound when a live logout sees a newer marker', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    const rt = fakePortalRuntime();
+    writeFileSync(
+      join(dir, 'revocations.json'),
+      JSON.stringify({
+        revoked: [{ jti: 'jti-listed', expiresAt: NOW + 10 * HOUR, iat: NOW + 60 }],
+        epoch: NOW + 20,
+      }),
+    );
+    const omitted = fakeSessionCookie(rt, { ttlMs: 5 * HOUR, issuedAt: NOW + 50 });
+    const omittedSession = readSessionIgnoringExpiry(omitted, rt.sessionSecret);
+    if (!isSuccess(omittedSession)) throw new Error(omittedSession.message);
+    expect(isFail(state.check(omittedSession.data, NOW))).toBe(true);
+
+    const live = fakeSessionCookie(rt, { ttlMs: 5 * HOUR, issuedAt: NOW + 30 });
+    const { reply, clearCookie } = replyDouble();
+    await logout(reqWith(live), reply, { rt, state });
+    expect(clearCookie).toHaveBeenCalled();
+    const after = epoch.current();
+    if (!isSuccess(after)) throw new Error(after.message);
+    expect(after.data).toBe(NOW + 61);
+    expect(isFail(state.check(omittedSession.data, NOW))).toBe(true);
+  });
+
   it('keeps expiry ordered with reserved stamps after a clock rollback', () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
