@@ -112,6 +112,7 @@ export default class SessionState {
     if (isFail(marker)) return this.bumpPast(iat);
     const current = this._epoch.current();
     if (isFail(current)) return current;
+    if (marker.data > current.data) return fail('Session state is inconsistent');
     const target = Math.max(iat + 1, marker.data);
     return this._epoch.reconcile(target, 0);
   }

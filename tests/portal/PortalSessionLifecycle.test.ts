@@ -146,6 +146,34 @@ describe('logout', () => {
     expect(isSuccess(state.check(parsedNewer.data))).toBe(true);
   });
 
+  it('fails closed when the revocation marker is newer than the epoch', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    const rt = fakePortalRuntime();
+    writeFileSync(
+      join(dir, 'revocations.json'),
+      JSON.stringify({ revoked: [], epoch: NOW + 100 }),
+    );
+    const future = createSession(
+      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
+      rt.sessionSecret, { ttlMs: HOUR, issuedAt: NOW + 100 },
+    );
+    const futureSession = readSessionIgnoringExpiry(future, rt.sessionSecret);
+    if (!isSuccess(futureSession)) throw new Error(futureSession.message);
+    expect(isFail(state.check(futureSession.data))).toBe(true);
+
+    const expired = createSession(
+      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
+      rt.sessionSecret, HOUR,
+    );
+    vi.setSystemTime(NOW + 2 * HOUR);
+    const { reply, clearCookie, code } = replyDouble();
+    await logout(reqWith(expired), reply, { rt, state });
+    expect(code).toHaveBeenCalledWith(500);
+    expect(clearCookie).not.toHaveBeenCalled();
+    expect(isFail(state.check(futureSession.data))).toBe(true);
+  });
+
   it('keeps a live cookie between an expired cookie and a later revoked one', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
