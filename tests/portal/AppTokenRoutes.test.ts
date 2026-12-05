@@ -25,6 +25,7 @@ let tokens: AppTokenStore;
 let runtime: IPortalRuntime;
 let dir: string;
 let failIssue: boolean;
+let issueAt: number;
 
 /**
  * Builds a runtime with app sign-in enabled.
@@ -88,12 +89,13 @@ describe('AppTokenRoutes', () => {
     const openTokens = (ttlDays: number): AppTokenStore =>
       new AppTokenStore(createNodeFileSystem(), path, ttlDays);
     failIssue = false;
+    issueAt = 0;
     app = Fastify({ logger: false });
     registerAppTokenRoutes(app, {
       live: () => runtime,
       codes,
       openTokens,
-      issueTime: () => (failIssue ? fail('unavailable') : succeed(Date.now())),
+      issueTime: () => (failIssue ? fail('unavailable') : succeed(issueAt || Date.now())),
     });
     await app.ready();
   });
@@ -172,6 +174,17 @@ describe('AppTokenRoutes', () => {
     expect(res.statusCode).toBe(500);
     expect(res.json().error).toBe('Token issuance failed');
     expect(tokens.list()).toHaveLength(0);
+  });
+
+  it('mints the access token at the durable issue time', async () => {
+    issueAt = Date.now() + 60_000;
+    const res = await post({ code: mintCode(), code_verifier: VERIFIER, redirect_uri: REDIRECT });
+    expect(res.statusCode).toBe(200);
+    const checked = verifyToken(res.json().accessToken, runtime, {
+      expected: 'access', familyStatus: () => succeed(true),
+    });
+    expect(checked.success).toBe(true);
+    if (checked.success) expect(checked.data.iat).toBe(issueAt);
   });
 
   it('exchanges a valid code for a token pair', async () => {

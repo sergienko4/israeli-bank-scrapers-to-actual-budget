@@ -25,6 +25,7 @@ let runtime: IPortalRuntime;
 let dir: string;
 let unreadableToken: string;
 let failIssue: boolean;
+let issueAt: number;
 
 /**
  * Builds a runtime with app sign-in enabled.
@@ -84,11 +85,12 @@ describe('AppRefreshRoutes', () => {
     const openTokens = (ttlDays: number): AppTokenStore =>
       new AppTokenStore(createNodeFileSystem(), path, ttlDays);
     failIssue = false;
+    issueAt = 0;
     app = Fastify({ logger: false });
     registerAppRefreshRoutes(app, {
       live: () => runtime,
       openTokens,
-      issueTime: () => (failIssue ? fail('unavailable') : succeed(Date.now())),
+      issueTime: () => (failIssue ? fail('unavailable') : succeed(issueAt || Date.now())),
     });
     await app.ready();
   });
@@ -114,6 +116,29 @@ describe('AppRefreshRoutes', () => {
     const res = await post('/auth/app/refresh', { refreshToken: 'nope' });
     expect(res.statusCode).toBe(400);
     expect(res.json().error).toBe('invalid_grant');
+  });
+
+  it('returns 500 when the durable issue-time source fails, then retries', async () => {
+    const token = issueToken();
+    failIssue = true;
+    const res = await post('/auth/app/refresh', { refreshToken: token });
+    expect(res.statusCode).toBe(500);
+    expect(res.json().error).toBe('Token issuance failed');
+    failIssue = false;
+    const retry = await post('/auth/app/refresh', { refreshToken: token });
+    expect(retry.statusCode).toBe(200);
+  });
+
+  it('mints the rotated access token at the durable issue time', async () => {
+    const token = issueToken();
+    issueAt = Date.now() + 60_000;
+    const res = await post('/auth/app/refresh', { refreshToken: token });
+    expect(res.statusCode).toBe(200);
+    const checked = verifyToken(res.json().accessToken, runtime, {
+      expected: 'access', familyStatus: () => succeed(true),
+    });
+    if (!checked.success) throw new Error(checked.message);
+    expect(checked.data.iat).toBe(issueAt);
   });
 
   it('returns a fresh pair and a working access token', async () => {
