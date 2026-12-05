@@ -595,4 +595,38 @@ describe('SessionState', () => {
     if (isFail(bumped)) throw new Error(bumped.message);
     expect(isFail(state.check(revoked, NOW + 950))).toBe(true);
   });
+
+  it('retains the first marker when the bounds read fails', () => {
+    let allFail = false;
+    const partial = {
+      marker: () => (allFail ? fail('unavailable') : succeed(NOW + 60)),
+      bounds: () => ({ bounds: [0], complete: false }),
+      latestIssuedAt: () => succeed(0),
+      expiredIssuedAt: () => succeed({ hasExpired: false, bound: 0 }),
+    } as unknown as SessionRevocationStore;
+    const partialState = new SessionState(partial, epoch);
+    expect(isFail(partialState.bumpPast(NOW + 10))).toBe(true);
+    allFail = true;
+    const bumped = partialState.bumpPast(NOW + 10);
+    if (isFail(bumped)) throw new Error(bumped.message);
+    expect(bumped.data).toBe(NOW + 61);
+  });
+
+  it('settles past a marker that is ahead of the epoch', () => {
+    let failBound = true;
+    const epochStub = {
+      revokedThrough: () => (failBound ? fail('unavailable') : epoch.revokedThrough()),
+      reconcile: (minimum: number, bound: number) => epoch.reconcile(minimum, bound),
+      current: () => epoch.current(),
+    } as unknown as SessionEpochStore;
+    const aheadState = new SessionState(revocations, epochStub);
+    expect(isFail(aheadState.bumpPast(NOW + 10))).toBe(true);
+    failBound = false;
+    writeFileSync(revocationsPath, JSON.stringify({ revoked: [], epoch: NOW + 60 }));
+    const fresh = cookie({ iat: NOW + 60, expires: NOW + 2 * HOUR });
+    expect(isFail(aheadState.check(fresh, NOW))).toBe(true);
+    const current = epoch.current();
+    if (isFail(current)) throw new Error(current.message);
+    expect(current.data).toBe(NOW + 61);
+  });
 });
