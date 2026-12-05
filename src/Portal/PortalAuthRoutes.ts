@@ -102,7 +102,7 @@ export function registerAuthRoutes(
   app: FastifyInstance, deps: IAuthRouteDeps,
 ): { registered: true } {
   const live = liveAccessor(deps.boot, deps.config);
-  const { state, familyStatus } = authSessionDeps(deps.stores, live);
+  const { state, familyStatus, issueTime } = authSessionDeps(deps.stores, live);
   const checks: ISessionChecks = { state, familyStatus };
   const appSessionOf = statefulSessionOf(state);
   /**
@@ -117,7 +117,7 @@ export function registerAuthRoutes(
   app.post('/auth/logout', async (req, reply) => await logout(req, reply, { rt: live(), state }));
   registerGoogleRoutes(app, live, (args) => grant(args, state));
   registerAppRoutes(app, {
-    live, sessionOf: appSessionOf, stores: deps.stores, familyStatus,
+    live, sessionOf: appSessionOf, stores: deps.stores, familyStatus, issueTime,
   });
   registerGuardHook(app, live, checks);
   return { registered: true };

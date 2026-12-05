@@ -11,7 +11,7 @@ import {
 } from '../../src/Portal/AppTokenStore.js';
 import { credentialFingerprint, type IPortalRuntime } from '../../src/Portal/PortalRuntime.js';
 import { verifyToken } from '../../src/Portal/PortalTokenAuth.js';
-import { succeed } from '../../src/Types/Index.js';
+import { fail, succeed } from '../../src/Types/Index.js';
 import createNodeFileSystem from '../../src/Storage/NodeFileSystem.js';
 import { fakePortalConfig, fakePortalRuntime } from '../helpers/portalFactories.js';
 import FakeFileSystem from '../storage/FakeFileSystem.js';
@@ -24,6 +24,7 @@ let tokens: AppTokenStore;
 let runtime: IPortalRuntime;
 let dir: string;
 let unreadableToken: string;
+let failIssue: boolean;
 
 /**
  * Builds a runtime with app sign-in enabled.
@@ -82,8 +83,13 @@ describe('AppRefreshRoutes', () => {
     tokens = new AppTokenStore(createNodeFileSystem(), path);
     const openTokens = (ttlDays: number): AppTokenStore =>
       new AppTokenStore(createNodeFileSystem(), path, ttlDays);
+    failIssue = false;
     app = Fastify({ logger: false });
-    registerAppRefreshRoutes(app, { live: () => runtime, openTokens });
+    registerAppRefreshRoutes(app, {
+      live: () => runtime,
+      openTokens,
+      issueTime: () => (failIssue ? fail('unavailable') : succeed(Date.now())),
+    });
     await app.ready();
   });
   afterEach(async () => {

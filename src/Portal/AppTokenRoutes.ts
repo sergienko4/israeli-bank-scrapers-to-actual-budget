@@ -37,12 +37,27 @@ export const MINUTE_MS = 60_000;
 /** Seconds in a minute, for the `expiresIn` field. */
 export const SECONDS_PER_MINUTE = 60;
 
+/**
+ * Reserves the access token's issue time.
+ * @param issueTime - Durable source when wired by the portal.
+ * @returns Procedure with the reserved time, or a failure when unavailable.
+ */
+export function reserveIssueTime(
+  issueTime?: () => Procedure<number>,
+): Procedure<number> {
+  if (issueTime) return issueTime();
+  const now = Date.now();
+  return succeed(now);
+}
+
 /** Collaborators the token endpoint needs, injected to avoid an import cycle. */
 export interface IAppTokenDeps {
   live: RuntimeAccessor;
   codes: AppAuthCodes;
   /** Opens the refresh-token store with the lifetime new tokens get. */
   openTokens: AppTokenOpener;
+  /** Durable issue-time source; defaults to the wall clock in unit tests. */
+  issueTime?: () => Procedure<number>;
 }
 
 /** What one exchange works with: the code table and the store opened for it. */
@@ -201,27 +216,27 @@ export function tokenResponse(
  * Issues the token pair for a validated code.
  * @param record - The redeemed authorization code.
  * @param exchange - The code table and token store of this exchange.
- * @param runtime - Live portal runtime.
- * @returns The response body handed to the app.
+ * @param deps - Injected collaborators, including the durable issue-time source.
+ * @returns Procedure with the response body, or an issuance failure.
  */
 function issueTokens(
   record: IAuthCodeRecord,
   exchange: IExchange,
-  runtime: IPortalRuntime,
-): IGrantedTokens {
+  deps: IAppTokenDeps,
+): Procedure<IGrantedTokens> {
+  const issuedAt = reserveIssueTime(deps.issueTime);
+  if (isFail(issuedAt)) return fail('Token issuance failed');
+  const runtime = deps.live();
   const minutes = runtime.app.accessTokenTtlMinutes;
-  const grant = {
-    deviceName: record.deviceName,
-    email: record.email,
-    factors: record.factors,
-    fingerprint: record.fingerprint,
-  };
-  const issued = exchange.tokens.issue(grant);
+  const issued = exchange.tokens.issue(record);
   exchange.codes.bindFamily(record.code, issued.record.familyId);
   const claims = { ...sessionOfCode(record), family: issued.record.familyId };
   const ttlMs = minutes * MINUTE_MS;
-  const accessToken = createSession(claims, runtime.sessionSecret, ttlMs);
-  return tokenResponse(issued, accessToken, minutes);
+  const accessToken = createSession(claims, runtime.sessionSecret, {
+    ttlMs, issuedAt: issuedAt.data,
+  });
+  const body = tokenResponse(issued, accessToken, minutes);
+  return succeed(body);
 }
 
 /**
@@ -244,8 +259,9 @@ function handleToken(
   const exchange: IExchange = { codes: deps.codes, tokens };
   const granted = redeemCode(exchange, parsed.data, runtime);
   if (isFail(granted)) return reply.code(400).send({ error: INVALID_GRANT });
-  const body = issueTokens(granted.data, exchange, runtime);
-  return reply.code(200).send(body);
+  const body = issueTokens(granted.data, exchange, deps);
+  if (isFail(body)) return reply.code(500).send({ error: 'Token issuance failed' });
+  return reply.code(200).send(body.data);
 }
 
 /**

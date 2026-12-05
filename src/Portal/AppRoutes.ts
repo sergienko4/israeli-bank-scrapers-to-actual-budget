@@ -9,6 +9,7 @@
 
 import type { FastifyInstance } from 'fastify';
 
+import type { Procedure } from '../Types/Index.js';
 import { AppAuthCodes } from './AppAuthCodes.js';
 import { registerAppAuthRoutes, type SessionResolver } from './AppAuthRoutes.js';
 import { registerAppRefreshRoutes } from './AppRefreshRoutes.js';
@@ -28,6 +29,8 @@ export interface IAppRouteDeps {
   readonly stores: Pick<IPortalStores, 'appTokens'>;
   /** Live refresh-family check shared with the API guard. */
   readonly familyStatus: FamilyStatus;
+  /** Durable issue-time source used for access tokens. */
+  readonly issueTime: () => Procedure<number>;
 }
 
 /**
@@ -41,12 +44,12 @@ export default function registerAppRoutes(
   app: FastifyInstance,
   deps: IAppRouteDeps,
 ): { registered: true } {
-  const { live, sessionOf, familyStatus } = deps;
+  const { live, sessionOf, familyStatus, issueTime } = deps;
   const codes = new AppAuthCodes();
   const openTokens = deps.stores.appTokens;
   registerAppAuthRoutes(app, { live, codes, sessionOf });
-  registerAppTokenRoutes(app, { live, codes, openTokens });
-  registerAppRefreshRoutes(app, { live, openTokens });
+  registerAppTokenRoutes(app, { live, codes, openTokens, issueTime });
+  registerAppRefreshRoutes(app, { live, openTokens, issueTime });
   registerAppSessionRoutes(app, { live, openTokens, familyStatus });
   return { registered: true };
 }

@@ -10,7 +10,7 @@ import { AppTokenStore } from '../../src/Portal/AppTokenStore.js';
 import { registerAppTokenRoutes } from '../../src/Portal/AppTokenRoutes.js';
 import { credentialFingerprint, type IPortalRuntime } from '../../src/Portal/PortalRuntime.js';
 import { verifyToken } from '../../src/Portal/PortalTokenAuth.js';
-import { succeed } from '../../src/Types/Index.js';
+import { fail, succeed } from '../../src/Types/Index.js';
 import createNodeFileSystem from '../../src/Storage/NodeFileSystem.js';
 import { fakePortalConfig, fakePortalRuntime } from '../helpers/portalFactories.js';
 
@@ -24,6 +24,7 @@ let codes: AppAuthCodes;
 let tokens: AppTokenStore;
 let runtime: IPortalRuntime;
 let dir: string;
+let failIssue: boolean;
 
 /**
  * Builds a runtime with app sign-in enabled.
@@ -86,8 +87,14 @@ describe('AppTokenRoutes', () => {
     tokens = new AppTokenStore(createNodeFileSystem(), path);
     const openTokens = (ttlDays: number): AppTokenStore =>
       new AppTokenStore(createNodeFileSystem(), path, ttlDays);
+    failIssue = false;
     app = Fastify({ logger: false });
-    registerAppTokenRoutes(app, { live: () => runtime, codes, openTokens });
+    registerAppTokenRoutes(app, {
+      live: () => runtime,
+      codes,
+      openTokens,
+      issueTime: () => (failIssue ? fail('unavailable') : succeed(Date.now())),
+    });
     await app.ready();
   });
   afterEach(async () => {
@@ -157,6 +164,14 @@ describe('AppTokenRoutes', () => {
     runtime.authMode = 'both';
     const res = await post({ code, code_verifier: VERIFIER, redirect_uri: REDIRECT });
     expect(res.json().error).toBe('invalid_grant');
+  });
+
+  it('returns 500 when the durable issue-time source fails', async () => {
+    failIssue = true;
+    const res = await post({ code: mintCode(), code_verifier: VERIFIER, redirect_uri: REDIRECT });
+    expect(res.statusCode).toBe(500);
+    expect(res.json().error).toBe('Token issuance failed');
+    expect(tokens.list()).toHaveLength(0);
   });
 
   it('exchanges a valid code for a token pair', async () => {
