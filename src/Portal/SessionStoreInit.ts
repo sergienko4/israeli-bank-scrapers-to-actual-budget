@@ -72,6 +72,7 @@ interface IExistingBounds {
  * <p>A marker newer than the epoch means the list may have lost tombstones.
  * Cut past both the durable and listed bounds instead of just the marker, so a
  * restart cannot clear the guard rejection while an omitted cookie revives.
+ * Expired tombstones still contribute their issue time to the durable bound.
  * @param revocations - Revocation store.
  * @param epochStore - Epoch store.
  * @param state - Persisted epoch and current time.
@@ -85,15 +86,18 @@ function readExistingBounds(
 ): Procedure<IExistingBounds> {
   const marker = revocations.marker();
   if (!marker.success) return fail('Session revocation store has no epoch marker');
-  const bound = revocations.latestIssuedAt(state.now);
-  if (!bound.success) return fail('Session revocation store is unreadable');
+  const live = revocations.latestIssuedAt(state.now);
+  if (!live.success) return fail('Session revocation store is unreadable');
+  const expired = revocations.expiredIssuedAt(state.now);
+  if (!expired.success) return fail('Session revocation store is unreadable');
+  const listed = Math.max(live.data, expired.data.bound);
   const durable = epochStore.revokedThrough();
   if (!durable.success) return fail('Session epoch store is unreadable');
   if (marker.data <= state.epoch) {
-    return succeed({ target: state.epoch, bound: bound.data });
+    return succeed({ target: state.epoch, bound: listed });
   }
-  const floor = Math.max(state.epoch, marker.data, durable.data, bound.data);
-  return succeed({ target: floor + 1, bound: bound.data });
+  const floor = Math.max(state.epoch, marker.data, durable.data, listed);
+  return succeed({ target: floor + 1, bound: listed });
 }
 
 /**
