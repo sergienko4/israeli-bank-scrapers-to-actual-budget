@@ -517,4 +517,67 @@ describe('SessionState', () => {
     if (isFail(current)) throw new Error(current.message);
     expect(current.data).toBe(NOW + 61);
   });
+
+  it('retains the cookie iat when the fallback bound read fails', () => {
+    let failBound = true;
+    const failingEpoch = {
+      revokedThrough: () => (failBound ? fail('unavailable') : epoch.revokedThrough()),
+      reconcile: (minimum: number, bound: number) => epoch.reconcile(minimum, bound),
+      current: () => epoch.current(),
+    } as unknown as SessionEpochStore;
+    const failingState = new SessionState(revocations, failingEpoch);
+    expect(isFail(failingState.bumpPast(NOW + 10))).toBe(true);
+    failBound = false;
+    const live = cookie({ jti: 'jti-live', iat: NOW + 10, expires: NOW + HOUR });
+    expect(isFail(failingState.check(live, NOW))).toBe(true);
+  });
+
+  it('retains the cookie iat when the revocation write fails', () => {
+    const failing = {
+      marker: () => succeed(NOW),
+      latestIssuedAt: () => succeed(0),
+      expiredIssuedAt: () => succeed({ hasExpired: false, bound: 0 }),
+      revoke: () => fail('unavailable'),
+      isRevoked: () => succeed(false),
+    } as unknown as SessionRevocationStore;
+    const failingState = new SessionState(failing, epoch);
+    const live = cookie({ jti: 'jti-live', iat: NOW + 10, expires: NOW + HOUR });
+    expect(isFail(
+      failingState.revoke('jti-live', live.expires, { iat: NOW + 10, now: NOW }),
+    )).toBe(true);
+    expect(isFail(failingState.check(live, NOW))).toBe(true);
+  });
+
+  it('retains the expired marker when the cutoff write fails', () => {
+    const real = createNodeFileSystem();
+    let shouldFail = true;
+    const flaky: IFileSystem = {
+      ...real,
+      createExclusive: (filePath, contents) => {
+        if (shouldFail) {
+          shouldFail = false;
+          return fail('transient write failure', { status: 'EIO' });
+        }
+        return real.createExclusive(filePath, contents);
+      },
+    };
+    const flakyState = new SessionState(revocations, new SessionEpochStore(flaky, epochPath));
+    const expired = cookie({ jti: 'jti-expired', iat: NOW, expires: NOW + HOUR });
+    expect(isFail(flakyState.cutExpired(NOW))).toBe(true);
+    expect(isFail(flakyState.check(expired, NOW + 2 * HOUR))).toBe(true);
+  });
+
+  it('repairs a marker-ahead list before a global bump', () => {
+    const revoked = cookie({
+      jti: 'jti-revoked', iat: NOW + 1000, expires: NOW + 1000 + HOUR,
+    });
+    state.revoke(revoked.jti ?? '', revoked.expires, {
+      iat: revoked.iat ?? 0, now: NOW + 1000,
+    });
+    writeFileSync(revocationsPath, JSON.stringify({ revoked: [], epoch: NOW + 900 }));
+    expect(isFail(state.check(revoked, NOW + 900))).toBe(true);
+    const bumped = state.bump(NOW + 950);
+    if (isFail(bumped)) throw new Error(bumped.message);
+    expect(isFail(state.check(revoked, NOW + 950))).toBe(true);
+  });
 });

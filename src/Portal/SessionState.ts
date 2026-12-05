@@ -71,20 +71,9 @@ export default class SessionState {
     jti: string, expiresAt: number,
     timing: { iat: number; now?: number },
   ): Procedure<{ revoked: true }> {
-    const now = timing.now ?? Date.now();
-    const consistent = this.clearInconsistentList(now, timing.iat);
-    if (isFail(consistent)) return consistent;
-    const expired = this._revocations.expiredIssuedAt(now);
-    if (isFail(expired)) return fail('Session revocation store is unavailable');
-    if (expired.data.hasExpired) {
-      const raised = this._epoch.reconcile(
-        expired.data.bound + 1, expired.data.bound,
-      );
-      if (isFail(raised)) return fail('Session epoch store is unavailable');
-    }
-    const noted = this._epoch.noteRevoked(timing.iat);
-    if (isFail(noted)) return fail('Session epoch store is unavailable');
-    return this._revocations.revoke(jti, expiresAt, { iat: timing.iat, now });
+    const result = this.revokeInternal(jti, expiresAt, timing);
+    if (isFail(result)) this.retainFloor(timing.iat, 0);
+    return result;
   }
 
   /**
@@ -93,6 +82,8 @@ export default class SessionState {
    * @returns Procedure with the new epoch, or a failure when unavailable.
    */
   public bump(now: number = Date.now()): Procedure<number> {
+    const repaired = this.clearInconsistentList(now, 0);
+    if (isFail(repaired)) return repaired;
     return this._epoch.bump(now);
   }
 
@@ -107,6 +98,7 @@ export default class SessionState {
    * @returns Procedure with the new epoch, or a failure when unavailable.
    */
   public bumpPast(iat: number, now: number = Date.now()): Procedure<number> {
+    this._repairFloor = Math.max(this._repairFloor, iat, this._damageFloor);
     const bound = this._epoch.revokedThrough();
     if (isFail(bound)) return fail('Session epoch store is unavailable');
     const floor = Math.max(
@@ -141,7 +133,9 @@ export default class SessionState {
       return fail('Session state is inconsistent');
     }
     const target = Math.max(iat + 1, marker.data);
-    return this._epoch.reconcile(target, 0);
+    const cut = this._epoch.reconcile(target, 0);
+    if (isFail(cut)) this.retainFloor(iat, marker.data);
+    return cut;
   }
 
   /**
@@ -177,6 +171,35 @@ export default class SessionState {
     const expired = this._revocations.expiredIssuedAt(now);
     if (!isFail(expired)) bounds.push(expired.data.bound);
     return bounds;
+  }
+
+  /**
+   * Performs one durable revocation without changing the retained floor.
+   * @param jti - Session identifier.
+   * @param expiresAt - Cookie expiry.
+   * @param timing - Cookie issue time and the current time.
+   * @param timing.iat - Cookie issue time.
+   * @param timing.now - Current epoch milliseconds.
+   * @returns Procedure success, or a failure when the store cannot save.
+   */
+  private revokeInternal(
+    jti: string, expiresAt: number,
+    timing: { iat: number; now?: number },
+  ): Procedure<{ revoked: true }> {
+    const now = timing.now ?? Date.now();
+    const consistent = this.clearInconsistentList(now, timing.iat);
+    if (isFail(consistent)) return consistent;
+    const expired = this._revocations.expiredIssuedAt(now);
+    if (isFail(expired)) return fail('Session revocation store is unavailable');
+    if (expired.data.hasExpired) {
+      const raised = this._epoch.reconcile(
+        expired.data.bound + 1, expired.data.bound,
+      );
+      if (isFail(raised)) return fail('Session epoch store is unavailable');
+    }
+    const noted = this._epoch.noteRevoked(timing.iat);
+    if (isFail(noted)) return fail('Session epoch store is unavailable');
+    return this._revocations.revoke(jti, expiresAt, { iat: timing.iat, now });
   }
 
   /**
