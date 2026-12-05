@@ -5,6 +5,8 @@
  */
 import ConfigurationError from '../Errors/ConfigurationError.js';
 import { getLogger } from '../Logger/Index.js';
+import type { Procedure } from '../Types/Index.js';
+import { fail, succeed } from '../Types/ProcedureHelpers.js';
 import type { IPortalStores } from './PortalStores.js';
 import type SessionEpochStore from './SessionEpochStore.js';
 import type SessionRevocationStore from './SessionRevocationStore.js';
@@ -58,6 +60,46 @@ function initializeSessionStores(
   return initializeExistingStores(revocations, epochStore, { epoch: current.data, now });
 }
 
+/** The boot target epoch and the listed tombstone bound. */
+interface IExistingBounds {
+  readonly target: number;
+  readonly bound: number;
+}
+
+/**
+ * Reads the boot bounds and chooses the epoch to reconcile.
+ *
+ * <p>A marker newer than the epoch means the list may have lost tombstones.
+ * Cut past both the durable and listed bounds instead of just the marker, so a
+ * restart cannot clear the guard rejection while an omitted cookie revives.
+ * Expired tombstones still contribute their issue time to the durable bound.
+ * @param revocations - Revocation store.
+ * @param epochStore - Epoch store.
+ * @param state - Persisted epoch and current time.
+ * @param state.epoch - Persisted epoch.
+ * @param state.now - Current epoch milliseconds.
+ * @returns Procedure with the target epoch and listed bound, or a failure.
+ */
+function readExistingBounds(
+  revocations: SessionRevocationStore, epochStore: SessionEpochStore,
+  state: { epoch: number; now: number },
+): Procedure<IExistingBounds> {
+  const marker = revocations.marker();
+  if (!marker.success) return fail('Session revocation store has no epoch marker');
+  const live = revocations.latestIssuedAt(state.now);
+  if (!live.success) return fail('Session revocation store is unreadable');
+  const expired = revocations.expiredIssuedAt(state.now);
+  if (!expired.success) return fail('Session revocation store is unreadable');
+  const listed = Math.max(live.data, expired.data.bound);
+  const durable = epochStore.revokedThrough();
+  if (!durable.success) return fail('Session epoch store is unreadable');
+  if (marker.data <= state.epoch) {
+    return succeed({ target: state.epoch, bound: listed });
+  }
+  const floor = Math.max(state.epoch, marker.data, durable.data, listed);
+  return succeed({ target: floor + 1, bound: listed });
+}
+
 /**
  * Brings an existing epoch and revocation file into a consistent state.
  * @param revocations - Revocation store.
@@ -76,12 +118,9 @@ function initializeExistingStores(
   if (!revocationInit.success) {
     return sessionStoreFailure('Session revocation store cannot be recovered safely');
   }
-  const marker = revocations.marker();
-  if (!marker.success) return sessionStoreFailure('Session revocation store has no epoch marker');
-  const bound = revocations.latestIssuedAt(now);
-  if (!bound.success) return sessionStoreFailure('Session revocation store is unreadable');
-  const target = Math.max(epoch, marker.data);
-  const reconciled = epochStore.reconcile(target, bound.data);
+  const bounds = readExistingBounds(revocations, epochStore, state);
+  if (!bounds.success) return sessionStoreFailure(bounds.message);
+  const reconciled = epochStore.reconcile(bounds.data.target, bounds.data.bound);
   if (!reconciled.success) return sessionStoreFailure('Session epoch store is unreadable');
   const completed = revocations.completeBootstrap(now);
   if (!completed.success) return sessionStoreFailure('Session revocation store is unreadable');
