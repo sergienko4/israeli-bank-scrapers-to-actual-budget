@@ -174,6 +174,24 @@ export default class SessionState {
   }
 
   /**
+   * Observes the repair floor and whether every bound could be read.
+   * @param now - Current epoch milliseconds.
+   * @param iat - Issue time of the cookie being logged out.
+   * @param marker - Revocation file marker.
+   * @returns The observed floor and whether the repair is complete.
+   */
+  private observedFloor(
+    now: number, iat: number, marker: number,
+  ): { floor: number; complete: boolean } {
+    const listed = this.listedFloor(now);
+    const durable = this._epoch.revokedThrough();
+    const durableFloor = isFail(durable) ? 0 : durable.data;
+    const floor = Math.max(this._repairFloor, iat, marker, durableFloor, ...listed);
+    this._repairFloor = floor;
+    return { floor, complete: !isFail(durable) && listed.length === 3 };
+  }
+
+  /**
    * Repairs a revocation marker ahead of the epoch before a revoke write.
    *
    * <p>When the stores agree this is a no-op. When the marker is ahead, cut
@@ -189,16 +207,9 @@ export default class SessionState {
     const current = this._epoch.current();
     if (isFail(current)) return fail('Session epoch store is unavailable');
     if (marker.data <= current.data) return succeed({ consistent: true as const });
-    const live = this._revocations.latestIssuedAt(now);
-    if (isFail(live)) return fail('Session revocation store is unavailable');
-    const expired = this._revocations.expiredIssuedAt(now);
-    if (isFail(expired)) return fail('Session revocation store is unavailable');
-    const durable = this._epoch.revokedThrough();
-    if (isFail(durable)) return fail('Session epoch store is unavailable');
-    const floor = Math.max(this._repairFloor, iat, marker.data, durable.data,
-      live.data, expired.data.bound);
-    this._repairFloor = floor;
-    const raised = this._epoch.reconcile(floor + 1, floor);
+    const observed = this.observedFloor(now, iat, marker.data);
+    if (!observed.complete) return fail('Session state is unavailable');
+    const raised = this._epoch.reconcile(observed.floor + 1, observed.floor);
     if (isFail(raised)) return raised;
     this._repairFloor = 0;
     return succeed({ consistent: true as const });
