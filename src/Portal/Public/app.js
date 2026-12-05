@@ -1518,8 +1518,12 @@ $('pw').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') void login();
 });
 $('logout').onclick = async () => {
-  await api('/auth/logout', { method: 'POST' }).catch(() => ({}));
-  location.reload();
+  try {
+    await api('/auth/logout', { method: 'POST' });
+    location.reload();
+  } catch {
+    toast('Logout could not be completed — try again', 'err');
+  }
 };
 $('save').onclick = save;
 $('menu').onclick = openDrawer;

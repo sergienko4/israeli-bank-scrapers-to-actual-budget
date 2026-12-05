@@ -31,7 +31,7 @@ export interface IGrantArgs {
 }
 
 /** Merges a verified factor into the session cookie; reports completion. */
-export type GrantFn = (args: IGrantArgs) => { granted: true };
+export type GrantFn = (args: IGrantArgs) => Procedure<{ granted: true }>;
 
 /** Live-runtime accessor plus the factor-granting callback. */
 interface IGoogleRouteCtx {
@@ -102,7 +102,12 @@ async function finishCallback(
   if (!isEmailAllowed(email.data, resolved.google.allowedEmails ?? [])) {
     return await reply.code(403).send({ error: 'Email not allowed' });
   }
-  ctx.grant({ req, reply, rt: resolved.rt, factor: { google: true, email: email.data } });
+  const granted = ctx.grant({
+    req, reply, rt: resolved.rt, factor: { google: true, email: email.data },
+  });
+  if (isFail(granted)) {
+    return await reply.code(500).send({ error: 'Google sign-in failed' });
+  }
   return await reply.redirect('/');
 }
 

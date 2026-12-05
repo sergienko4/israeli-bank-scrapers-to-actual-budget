@@ -16,7 +16,7 @@
  * in-process portal server. Always runs — never skipped.
  */
 
-import { rmSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 
 import type { Browser, BrowserContext, Locator, Page } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -148,6 +148,76 @@ describe('Portal auth-affordance E2E', () => {
       await page.waitForSelector('#pw', { state: 'visible' });
       expect(await page.locator('#app').isHidden()).toBe(true);
     } finally {
+      await teardown(server, context);
+    }
+  }, 120_000);
+
+  it('rejects a copied session after logout and clears the browser cookie', async () => {
+    let server: IPortalServer | undefined;
+    let context: BrowserContext | undefined;
+    try {
+      server = await startSeededPortal(seedConfig());
+      const opened = await openLogin(server);
+      context = opened.context;
+      const { page } = opened;
+      await loginOk(page);
+
+      const copied = (await context.cookies())
+        .find((cookie) => cookie.name === 'portal_session');
+      if (!copied) throw new Error('portal_session cookie was not set');
+
+      const [res] = await Promise.all([
+        page.waitForResponse((r) => r.url().includes('/auth/logout')),
+        page.click('#logout'),
+      ]);
+      expect(res.status()).toBe(200);
+      await page.waitForSelector('#pw', { state: 'visible' });
+
+      const afterLogout = (await context.cookies())
+        .find((cookie) => cookie.name === 'portal_session');
+      expect(afterLogout).toBeUndefined();
+
+      const replay = await fetch(`${server.baseUrl}/api/config`, {
+        headers: { cookie: `portal_session=${copied.value}` },
+      });
+      expect(replay.status).toBe(401);
+    } finally {
+      await teardown(server, context);
+    }
+  }, 120_000);
+
+  it('keeps the cookie when logout cannot persist either store', async () => {
+    const epochPath = process.env.SESSION_EPOCH_PATH ?? '';
+    const revocationsPath = process.env.SESSION_REVOCATIONS_PATH ?? '';
+    let epochBackup: string | undefined;
+    let revocationsBackup: string | undefined;
+    let server: IPortalServer | undefined;
+    let context: BrowserContext | undefined;
+    try {
+      server = await startSeededPortal(seedConfig());
+      epochBackup = readFileSync(epochPath, 'utf8');
+      revocationsBackup = readFileSync(revocationsPath, 'utf8');
+      const opened = await openLogin(server);
+      context = opened.context;
+      const { page } = opened;
+      await loginOk(page);
+
+      writeFileSync(epochPath, 'not-json{');
+      writeFileSync(revocationsPath, 'not-json{');
+      const [res] = await Promise.all([
+        page.waitForResponse((r) => r.url().includes('/auth/logout')),
+        page.click('#logout'),
+      ]);
+      expect(res.status()).toBe(500);
+      const toast = page.locator('.toast');
+      await toast.waitFor({ state: 'visible' });
+      expect(await toast.textContent()).toContain('Logout could not');
+      const cookie = (await context.cookies())
+        .find((entry) => entry.name === 'portal_session');
+      expect(cookie).toBeDefined();
+    } finally {
+      if (epochBackup !== undefined) writeFileSync(epochPath, epochBackup);
+      if (revocationsBackup !== undefined) writeFileSync(revocationsPath, revocationsBackup);
       await teardown(server, context);
     }
   }, 120_000);
