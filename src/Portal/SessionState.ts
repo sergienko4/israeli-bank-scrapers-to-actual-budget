@@ -52,6 +52,10 @@ export default class SessionState {
 
   /**
    * Durably revokes a cookie identifier until its expiry.
+   *
+   * <p>A marker newer than the epoch means the list may have been replaced and
+   * lost tombstones. Refuse the write so logout takes the bound-aware fallback
+   * instead of pruning the list's expired bound and clearing the rejection.
    * @param jti - Session identifier.
    * @param expiresAt - Cookie expiry.
    * @param timing - Cookie issue time and the current time.
@@ -64,6 +68,8 @@ export default class SessionState {
     timing: { iat: number; now?: number },
   ): Procedure<{ revoked: true }> {
     const now = timing.now ?? Date.now();
+    const consistent = this.requireConsistent(now);
+    if (isFail(consistent)) return consistent;
     const expired = this._revocations.expiredIssuedAt(now);
     if (isFail(expired)) return fail('Session revocation store is unavailable');
     if (expired.data.hasExpired) {
@@ -134,6 +140,21 @@ export default class SessionState {
     }
     if (epoch.data < marker.data) return fail('Session state is inconsistent');
     return this._epoch.reserveIssueTime(now);
+  }
+
+  /**
+   * Requires the revocation marker not to be newer than the epoch.
+   * @param now - Current epoch milliseconds.
+   * @returns Procedure success when the stores agree, or a failure.
+   */
+  private requireConsistent(now: number): Procedure<{ consistent: true }> {
+    const marker = this._revocations.marker(now);
+    if (isFail(marker)) return fail('Session revocation store is unavailable');
+    const current = this._epoch.current();
+    if (isFail(current)) return fail('Session epoch store is unavailable');
+    return marker.data > current.data
+      ? fail('Session state is inconsistent')
+      : succeed({ consistent: true as const });
   }
 
   /**

@@ -174,6 +174,40 @@ describe('logout', () => {
     expect(isFail(state.check(futureSession.data))).toBe(true);
   });
 
+  it('keeps an omitted revoked cookie rejected when a live logout sees a newer marker', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW + 2 * HOUR);
+    const rt = fakePortalRuntime();
+    const noted = epoch.noteRevoked(NOW + 60);
+    if (isFail(noted)) throw new Error(noted.message);
+    writeFileSync(
+      join(dir, 'revocations.json'),
+      JSON.stringify({
+        revoked: [{ jti: 'jti-expired', expiresAt: NOW + HOUR, iat: NOW + 30 }],
+        epoch: NOW + 20,
+      }),
+    );
+    const omitted = createSession(
+      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
+      rt.sessionSecret, { ttlMs: 2 * HOUR, issuedAt: NOW + 60 },
+    );
+    const omittedSession = readSessionIgnoringExpiry(omitted, rt.sessionSecret);
+    if (!isSuccess(omittedSession)) throw new Error(omittedSession.message);
+    expect(isFail(state.check(omittedSession.data, NOW + 2 * HOUR))).toBe(true);
+
+    const live = createSession(
+      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
+      rt.sessionSecret, { ttlMs: 3 * HOUR, issuedAt: NOW + 10 },
+    );
+    const { reply, clearCookie } = replyDouble();
+    await logout(reqWith(live), reply, { rt, state });
+    expect(clearCookie).toHaveBeenCalled();
+    const after = epoch.current();
+    if (!isSuccess(after)) throw new Error(after.message);
+    expect(after.data).toBe(NOW + 61);
+    expect(isFail(state.check(omittedSession.data, NOW + 2 * HOUR))).toBe(true);
+  });
+
   it('keeps expiry ordered with reserved stamps after a clock rollback', () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
