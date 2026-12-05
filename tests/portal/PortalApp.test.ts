@@ -1251,6 +1251,18 @@ describe('PortalApp logout and reload wiring', () => {
     expect(document.querySelector('.toast')?.textContent).toContain('Logout could not');
   });
 
+  it('allows retrying logout after a failure', async () => {
+    state.logoutOk = false;
+    await boot();
+    clickId('logout');
+    await settle();
+    expect(reloadSpy).not.toHaveBeenCalled();
+    state.logoutOk = true;
+    clickId('logout');
+    await settle();
+    expect(reloadSpy).toHaveBeenCalledTimes(1);
+  });
+
   it('reloads from the load-error reload button', async () => {
     state.manifestOk = false;
     await boot();
