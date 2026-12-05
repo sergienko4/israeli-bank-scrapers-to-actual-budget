@@ -17,6 +17,9 @@ export default class SessionState {
   /** Highest issue time that triggered the pending repair. */
   private _damageFloor = 0;
 
+  /** Repair floor observed before a failed inconsistent-marker write. */
+  private _repairFloor = 0;
+
   /**
    * Binds the state to the two durable stores.
    * @param _revocations - Logout revocation list.
@@ -52,6 +55,11 @@ export default class SessionState {
 
   /**
    * Durably revokes a cookie identifier until its expiry.
+   *
+   * <p>A marker newer than the epoch means the list may have been replaced and
+   * lost tombstones. Cut past the marker, durable bound and both live and
+   * expired listed bounds before revoking, so an omitted tombstone cannot
+   * survive the repair.
    * @param jti - Session identifier.
    * @param expiresAt - Cookie expiry.
    * @param timing - Cookie issue time and the current time.
@@ -64,6 +72,8 @@ export default class SessionState {
     timing: { iat: number; now?: number },
   ): Procedure<{ revoked: true }> {
     const now = timing.now ?? Date.now();
+    const consistent = this.clearInconsistentList(now, timing.iat);
+    if (isFail(consistent)) return consistent;
     const expired = this._revocations.expiredIssuedAt(now);
     if (isFail(expired)) return fail('Session revocation store is unavailable');
     if (expired.data.hasExpired) {
@@ -87,7 +97,11 @@ export default class SessionState {
   }
 
   /**
-   * Advances the epoch strictly past a cookie's issue time.
+   * Advances the epoch past a cookie's issue time and every readable bound.
+   *
+   * <p>This is the logout fallback, so it retries the full marker and listed
+   * bounds repair when the stores are readable. If they are not, it still cuts
+   * past the durable revoked bound.
    * @param iat - Cookie issue time that must stop being accepted.
    * @param now - Current epoch milliseconds.
    * @returns Procedure with the new epoch, or a failure when unavailable.
@@ -95,9 +109,33 @@ export default class SessionState {
   public bumpPast(iat: number, now: number = Date.now()): Procedure<number> {
     const bound = this._epoch.revokedThrough();
     if (isFail(bound)) return fail('Session epoch store is unavailable');
-    const floor = Math.max(iat, bound.data);
-    const target = Math.max(now, floor + 1);
-    return this._epoch.reconcile(target, floor);
+    const floor = Math.max(
+      iat, bound.data, this._repairFloor, ...this.listedFloor(now),
+    );
+    this._repairFloor = floor;
+    const bumped = this._epoch.reconcile(floor + 1, floor);
+    if (isFail(bumped)) return bumped;
+    this._repairFloor = 0;
+    return bumped;
+  }
+
+  /**
+   * Cuts an expired cookie past its own iat when revocation is healthy.
+   *
+   * <p>A healthy list still holds every tombstone, so raising only past the
+   * expired cookie is enough. If the list is damaged, fall back to the
+   * bound-aware cutoff so later revoked cookies cannot be revived.
+   * @param iat - Expired cookie's issue time.
+   * @returns Procedure with the resulting epoch, or a failure.
+   */
+  public cutExpired(iat: number): Procedure<number> {
+    const marker = this._revocations.marker();
+    if (isFail(marker)) return this.bumpPast(iat);
+    const current = this._epoch.current();
+    if (isFail(current)) return current;
+    if (marker.data > current.data) return fail('Session state is inconsistent');
+    const target = Math.max(iat + 1, marker.data);
+    return this._epoch.reconcile(target, 0);
   }
 
   /**
@@ -117,6 +155,64 @@ export default class SessionState {
     }
     if (epoch.data < marker.data) return fail('Session state is inconsistent');
     return this._epoch.reserveIssueTime(now);
+  }
+
+  /**
+   * Returns every readable marker and listed bound for a repair.
+   * @param now - Current epoch milliseconds.
+   * @returns The bounds that could be read; empty when none could be read.
+   */
+  private listedFloor(now: number): number[] {
+    const bounds: number[] = [];
+    const marker = this._revocations.marker(now);
+    if (!isFail(marker)) bounds.push(marker.data);
+    const live = this._revocations.latestIssuedAt(now);
+    if (!isFail(live)) bounds.push(live.data);
+    const expired = this._revocations.expiredIssuedAt(now);
+    if (!isFail(expired)) bounds.push(expired.data.bound);
+    return bounds;
+  }
+
+  /**
+   * Observes the repair floor and whether every bound could be read.
+   * @param now - Current epoch milliseconds.
+   * @param iat - Issue time of the cookie being logged out.
+   * @param marker - Revocation file marker.
+   * @returns The observed floor and whether the repair is complete.
+   */
+  private observedFloor(
+    now: number, iat: number, marker: number,
+  ): { floor: number; complete: boolean } {
+    const listed = this.listedFloor(now);
+    const durable = this._epoch.revokedThrough();
+    const durableFloor = isFail(durable) ? 0 : durable.data;
+    const floor = Math.max(this._repairFloor, iat, marker, durableFloor, ...listed);
+    this._repairFloor = floor;
+    return { floor, complete: !isFail(durable) && listed.length === 3 };
+  }
+
+  /**
+   * Repairs a revocation marker ahead of the epoch before a revoke write.
+   *
+   * <p>When the stores agree this is a no-op. When the marker is ahead, cut
+   * past the marker, the durable bound and the readable live and expired
+   * listed bounds, so no known revoked issue time can survive the repair.
+   * @param now - Current epoch milliseconds.
+   * @param iat - Issue time of the cookie being logged out.
+   * @returns Procedure success when consistent or repaired, or a failure.
+   */
+  private clearInconsistentList(now: number, iat: number): Procedure<{ consistent: true }> {
+    const marker = this._revocations.marker(now);
+    if (isFail(marker)) return fail('Session revocation store is unavailable');
+    const current = this._epoch.current();
+    if (isFail(current)) return fail('Session epoch store is unavailable');
+    if (marker.data <= current.data) return succeed({ consistent: true as const });
+    const observed = this.observedFloor(now, iat, marker.data);
+    if (!observed.complete) return fail('Session state is unavailable');
+    const raised = this._epoch.reconcile(observed.floor + 1, observed.floor);
+    if (isFail(raised)) return raised;
+    this._repairFloor = 0;
+    return succeed({ consistent: true as const });
   }
 
   /**

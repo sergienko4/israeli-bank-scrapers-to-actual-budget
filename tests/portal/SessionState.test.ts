@@ -10,9 +10,10 @@ import {
 import SessionEpochStore from '../../src/Portal/SessionEpochStore.js';
 import SessionRevocationStore from '../../src/Portal/SessionRevocationStore.js';
 import SessionState from '../../src/Portal/SessionState.js';
+import type { IFileSystem } from '../../src/Storage/FileSystemPort.js';
 import createNodeFileSystem from '../../src/Storage/NodeFileSystem.js';
 import { fakeSessionPayload } from '../helpers/factories.js';
-import { isFail, isSuccess } from '../../src/Types/Index.js';
+import { fail, isFail, isSuccess, succeed } from '../../src/Types/Index.js';
 
 const NOW = 1_700_000_000_000;
 const HOUR = 60 * 60 * 1000;
@@ -203,13 +204,24 @@ describe('SessionState', () => {
     expect(isFail(state.check(first, NOW + 10))).toBe(true);
   });
 
+  it('cuts past the revoked bound even when the epoch is newer than the cookie', () => {
+    const revoked = cookie({
+      jti: 'jti-revoked', iat: NOW + 60, expires: NOW + 60 + HOUR,
+    });
+    state.revoke(revoked.jti ?? '', revoked.expires, { iat: revoked.iat ?? 0, now: NOW + 60 });
+    state.bump(NOW + 10);
+    const bumped = state.bumpPast(NOW);
+    if (isFail(bumped)) throw new Error(bumped.message);
+    expect(bumped.data).toBeGreaterThan(NOW + 60);
+  });
+
   it('cuts past the persisted revoked bound on logout fallback', () => {
     const revoked = cookie({
       jti: 'jti-revoked', iat: NOW + 60, expires: NOW + 60 + HOUR,
     });
     state.revoke(revoked.jti ?? '', revoked.expires, { iat: revoked.iat ?? 0, now: NOW + 60 });
     writeFileSync(revocationsPath, 'not-json{');
-    const bumped = state.bumpPast(NOW + 10, NOW + 10);
+    const bumped = state.bumpPast(NOW + 10);
     if (isFail(bumped)) throw new Error(bumped.message);
     expect(bumped.data).toBeGreaterThan(NOW + 60);
     writeFileSync(revocationsPath, JSON.stringify({ revoked: [], epoch: bumped.data }));
@@ -266,5 +278,155 @@ describe('SessionState', () => {
   it('fails issuance when the epoch store is missing', () => {
     rmSync(epochPath);
     expect(isFail(state.issueTime(NOW))).toBe(true);
+  });
+
+  it('cuts an expired cookie without rejecting a newer live one', () => {
+    const expired = cookie({ jti: 'jti-expired', iat: NOW, expires: NOW + HOUR });
+    const live = cookie({ jti: 'jti-live', iat: NOW + 60, expires: NOW + 2 * HOUR });
+    const cut = state.cutExpired(expired.iat ?? 0);
+    if (isFail(cut)) throw new Error(cut.message);
+    expect(isFail(state.check(expired, NOW + 2 * HOUR))).toBe(true);
+    expect(isSuccess(state.check(live, NOW + 2 * HOUR))).toBe(true);
+  });
+
+  it('cuts past the durable bound when the revocation list is damaged', () => {
+    const revoked = cookie({
+      jti: 'jti-revoked', iat: NOW + 60, expires: NOW + 60 + HOUR,
+    });
+    state.revoke(revoked.jti ?? '', revoked.expires, { iat: revoked.iat ?? 0, now: NOW + 60 });
+    writeFileSync(revocationsPath, 'not-json{');
+    const cut = state.cutExpired(NOW);
+    if (isFail(cut)) throw new Error(cut.message);
+    expect(cut.data).toBeGreaterThan(NOW + 60);
+  });
+
+  it('fails the expired cut when the marker is ahead of the epoch', () => {
+    writeFileSync(revocationsPath, JSON.stringify({ revoked: [], epoch: NOW + 20 }));
+    expect(isFail(state.cutExpired(NOW))).toBe(true);
+  });
+
+  it('retains the observed floor when reconciliation fails', () => {
+    const real = createNodeFileSystem();
+    let shouldFail = true;
+    const flaky: IFileSystem = {
+      ...real,
+      createExclusive: (filePath, contents) => {
+        if (shouldFail) {
+          shouldFail = false;
+          return fail('transient write failure', { status: 'EIO' });
+        }
+        return real.createExclusive(filePath, contents);
+      },
+    };
+    const flakyState = new SessionState(revocations, new SessionEpochStore(flaky, epochPath));
+    writeFileSync(
+      revocationsPath,
+      JSON.stringify({
+        revoked: [{ jti: 'jti-listed', expiresAt: NOW + 10 * HOUR, iat: NOW + 60 }],
+        epoch: NOW + 20,
+      }),
+    );
+    expect(isFail(flakyState.bumpPast(NOW + 10))).toBe(true);
+    writeFileSync(revocationsPath, 'not-json{');
+    const retried = flakyState.bumpPast(NOW + 10);
+    if (isFail(retried)) throw new Error(retried.message);
+    expect(retried.data).toBe(NOW + 61);
+  });
+
+  it('preserves bounds that were read when another read fails', () => {
+    const partial = {
+      marker: () => succeed(NOW + 60),
+      latestIssuedAt: () => succeed(0),
+      expiredIssuedAt: () => fail('transient read failure'),
+    } as unknown as SessionRevocationStore;
+    const partialState = new SessionState(partial, epoch);
+    const bumped = partialState.bumpPast(NOW + 10);
+    if (isFail(bumped)) throw new Error(bumped.message);
+    expect(bumped.data).toBe(NOW + 61);
+  });
+
+  it('revokes after repairing the full listed bound', () => {
+    writeFileSync(
+      revocationsPath,
+      JSON.stringify({
+        revoked: [{ jti: 'jti-listed', expiresAt: NOW + 10 * HOUR, iat: NOW + 60 }],
+        epoch: NOW + 20,
+      }),
+    );
+    const revoked = state.revoke('jti-new', NOW + 2 * HOUR, { iat: NOW + 30, now: NOW });
+    if (isFail(revoked)) throw new Error(revoked.message);
+    const current = epoch.current();
+    if (isFail(current)) throw new Error(current.message);
+    expect(current.data).toBe(NOW + 61);
+    const listed = revocations.isRevoked('jti-new', NOW);
+    if (isFail(listed)) throw new Error(listed.message);
+    expect(listed.data).toBe(true);
+  });
+
+  it('retries a failed repair before revoking', () => {
+    const real = createNodeFileSystem();
+    let shouldFail = true;
+    const flaky: IFileSystem = {
+      ...real,
+      createExclusive: (filePath, contents) => {
+        if (shouldFail) {
+          shouldFail = false;
+          return fail('transient write failure', { status: 'EIO' });
+        }
+        return real.createExclusive(filePath, contents);
+      },
+    };
+    const flakyState = new SessionState(revocations, new SessionEpochStore(flaky, epochPath));
+    writeFileSync(
+      revocationsPath,
+      JSON.stringify({
+        revoked: [{ jti: 'jti-listed', expiresAt: NOW + 10 * HOUR, iat: NOW + 60 }],
+        epoch: NOW + 20,
+      }),
+    );
+    expect(isFail(
+      flakyState.revoke('jti-new', NOW + 2 * HOUR, { iat: NOW + 30, now: NOW }),
+    )).toBe(true);
+    const retried = flakyState.revoke('jti-new', NOW + 2 * HOUR, { iat: NOW + 30, now: NOW });
+    if (isFail(retried)) throw new Error(retried.message);
+    const current = epoch.current();
+    if (isFail(current)) throw new Error(current.message);
+    expect(current.data).toBe(NOW + 61);
+  });
+
+  it('cuts past an expired tombstone bound before revoking', () => {
+    writeFileSync(
+      revocationsPath,
+      JSON.stringify({
+        revoked: [{ jti: 'jti-old', expiresAt: NOW - 1, iat: NOW + 80 }],
+        epoch: NOW,
+      }),
+    );
+    const revoked = state.revoke('jti-new', NOW + 2 * HOUR, { iat: NOW + 30, now: NOW });
+    if (isFail(revoked)) throw new Error(revoked.message);
+    const current = epoch.current();
+    if (isFail(current)) throw new Error(current.message);
+    expect(current.data).toBe(NOW + 81);
+  });
+
+  it('preserves the repair floor when a later bound read fails', () => {
+    let failExpired = true;
+    let failAll = false;
+    const partial = {
+      marker: () => (failAll ? fail('unavailable') : succeed(NOW + 20)),
+      latestIssuedAt: () => (failAll ? fail('unavailable') : succeed(NOW + 60)),
+      expiredIssuedAt: () => (failExpired
+        ? fail('unavailable')
+        : succeed({ hasExpired: false, bound: 0 })),
+    } as unknown as SessionRevocationStore;
+    const partialState = new SessionState(partial, epoch);
+    expect(isFail(
+      partialState.revoke('jti-new', NOW + 2 * HOUR, { iat: NOW + 30, now: NOW }),
+    )).toBe(true);
+    failExpired = false;
+    failAll = true;
+    const bumped = partialState.bumpPast(NOW + 10);
+    if (isFail(bumped)) throw new Error(bumped.message);
+    expect(bumped.data).toBe(NOW + 61);
   });
 });
