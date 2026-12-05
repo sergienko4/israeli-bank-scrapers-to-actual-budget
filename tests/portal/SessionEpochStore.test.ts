@@ -30,7 +30,9 @@ describe('SessionEpochStore', () => {
     const created = store.initialize(NOW);
     if (isFail(created)) throw new Error(created.message);
     expect(created.data).toEqual({ epoch: NOW, created: true });
-    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ epoch: NOW, revokedThrough: 0 });
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({
+      epoch: NOW, revokedThrough: 0, issuedThrough: 0,
+    });
 
     const current = store.current();
     if (isFail(current)) throw new Error(current.message);
@@ -106,8 +108,62 @@ describe('SessionEpochStore', () => {
     if (isFail(bound)) throw new Error(bound.message);
     expect(bound.data).toBe(NOW + 60);
     expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({
-      epoch: NOW, revokedThrough: NOW + 60,
+      epoch: NOW, revokedThrough: NOW + 60, issuedThrough: 0,
     });
+  });
+
+  it('reserves unique issue times above the epoch and persists them', () => {
+    store.initialize(NOW);
+    const first = store.reserveIssueTime(NOW);
+    if (isFail(first)) throw new Error(first.message);
+    expect(first.data).toBe(NOW + 1);
+    const second = store.reserveIssueTime(NOW);
+    if (isFail(second)) throw new Error(second.message);
+    expect(second.data).toBe(NOW + 2);
+
+    const reopened = new SessionEpochStore(createNodeFileSystem(), path);
+    const third = reopened.reserveIssueTime(NOW);
+    if (isFail(third)) throw new Error(third.message);
+    expect(third.data).toBe(NOW + 3);
+
+    const current = reopened.current();
+    if (isFail(current)) throw new Error(current.message);
+    expect(current.data).toBe(NOW);
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({
+      epoch: NOW, revokedThrough: 0, issuedThrough: NOW + 3,
+    });
+  });
+
+  it('reserves above a future epoch so later tokens skip the cutoff', () => {
+    store.initialize(NOW);
+    const raised = store.reconcile(NOW + 100, 0);
+    if (isFail(raised)) throw new Error(raised.message);
+    const first = store.reserveIssueTime(NOW);
+    if (isFail(first)) throw new Error(first.message);
+    expect(first.data).toBe(NOW + 101);
+    const second = store.reserveIssueTime(NOW);
+    if (isFail(second)) throw new Error(second.message);
+    expect(second.data).toBe(NOW + 102);
+  });
+
+  it('keeps the reserved stamp across an epoch bump', () => {
+    store.initialize(NOW);
+    const first = store.reserveIssueTime(NOW + 60);
+    if (isFail(first)) throw new Error(first.message);
+    const bumped = store.bump(NOW + 10);
+    if (isFail(bumped)) throw new Error(bumped.message);
+    const second = store.reserveIssueTime(NOW + 10);
+    if (isFail(second)) throw new Error(second.message);
+    expect(second.data).toBeGreaterThan(first.data);
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({
+      epoch: bumped.data, revokedThrough: 0, issuedThrough: second.data,
+    });
+  });
+
+  it('fails issuance when the epoch is missing or damaged', () => {
+    expect(isFail(store.reserveIssueTime(NOW))).toBe(true);
+    writeFileSync(path, 'not-json{');
+    expect(isFail(store.reserveIssueTime(NOW))).toBe(true);
   });
 
   it('never lowers the revoked bound', () => {

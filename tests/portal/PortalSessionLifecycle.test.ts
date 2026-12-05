@@ -181,6 +181,64 @@ describe('logout', () => {
     expect(isFail(state.check(omittedSession.data, NOW + 2 * HOUR))).toBe(true);
   });
 
+  it('keeps expiry ordered with reserved stamps after a clock rollback', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    const rt = fakePortalRuntime();
+    const firstIat = state.issueTime();
+    if (isFail(firstIat)) throw new Error(firstIat.message);
+    const first = fakeSessionCookie(rt, { ttlMs: HOUR, issuedAt: firstIat.data });
+
+    vi.setSystemTime(NOW - 30 * 60_000);
+    const laterIat = state.issueTime();
+    if (isFail(laterIat)) throw new Error(laterIat.message);
+    const later = fakeSessionCookie(rt, { ttlMs: HOUR, issuedAt: laterIat.data });
+
+    const firstSession = readSessionIgnoringExpiry(first, rt.sessionSecret);
+    const laterSession = readSessionIgnoringExpiry(later, rt.sessionSecret);
+    if (!isSuccess(firstSession) || !isSuccess(laterSession)) {
+      throw new Error('expected both cookies to parse');
+    }
+    expect(laterIat.data).toBeGreaterThan(firstIat.data);
+    expect(laterSession.data.expires).toBeGreaterThan(firstSession.data.expires);
+  });
+
+  it('keeps a live cookie issued below a future epoch when an earlier one expires', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    const rt = fakePortalRuntime();
+    const futureEpoch = NOW + 2 * HOUR;
+    const raised = epoch.reconcile(futureEpoch, 0);
+    if (isFail(raised)) throw new Error(raised.message);
+
+    const firstIat = state.issueTime();
+    if (isFail(firstIat)) throw new Error(firstIat.message);
+    const first = fakeSessionCookie(rt, { ttlMs: HOUR, issuedAt: firstIat.data });
+
+    vi.setSystemTime(NOW + 30 * 60_000);
+    const liveIat = state.issueTime();
+    if (isFail(liveIat)) throw new Error(liveIat.message);
+    const live = fakeSessionCookie(rt, { ttlMs: 2 * HOUR, issuedAt: liveIat.data });
+    const liveSession = readSessionIgnoringExpiry(live, rt.sessionSecret);
+    if (!isSuccess(liveSession)) throw new Error(liveSession.message);
+    expect(firstIat.data).not.toBe(liveIat.data);
+
+    const firstSession = readSessionIgnoringExpiry(first, rt.sessionSecret);
+    if (!isSuccess(firstSession)) throw new Error(firstSession.message);
+    expect(liveSession.data.expires).toBeGreaterThan(firstSession.data.expires);
+    vi.setSystemTime(firstSession.data.expires + 1);
+    expect(isFail(readSession(first, rt.sessionSecret))).toBe(true);
+    expect(isSuccess(readSession(live, rt.sessionSecret))).toBe(true);
+
+    const { reply, clearCookie } = replyDouble();
+    await logout(reqWith(first), reply, { rt, state });
+    expect(clearCookie).toHaveBeenCalled();
+    const after = epoch.current();
+    if (!isSuccess(after)) throw new Error(after.message);
+    expect(after.data).toBe(firstIat.data + 1);
+    expect(isSuccess(state.check(liveSession.data))).toBe(true);
+  });
+
   it('keeps a live cookie between an expired cookie and a later revoked one', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);

@@ -55,7 +55,7 @@ function sign(payload: string, secret: string): string {
 
 /** Lifetime and issue time for a new token. */
 export interface ISessionOptions {
-  /** Lifetime of the token, in milliseconds, counted from creation. */
+  /** Lifetime of the token, in milliseconds, counted from the issue time. */
   readonly ttlMs: number;
   /** Issue time to stamp; must not predate the durable epoch. */
   readonly issuedAt?: number;
@@ -65,7 +65,7 @@ export interface ISessionOptions {
  * Encodes a session payload into a signed token.
  * @param data - Factors, email, fingerprint, and transport to embed (expiry is added automatically).
  * @param secret - Portal session secret.
- * @param options - Token lifetime, or just the lifetime in milliseconds.
+ * @param options - Token lifetime, or the lifetime plus an explicit issue time.
  * @returns Signed `payload.sig` token string.
  */
 export function createSession(
@@ -77,7 +77,7 @@ export function createSession(
   const { ttlMs, issuedAt = now } = typeof options === 'number'
     ? { ttlMs: options }
     : options;
-  const payload = { ...data, jti: randomUUID(), iat: issuedAt, expires: now + ttlMs };
+  const payload = { ...data, jti: randomUUID(), iat: issuedAt, expires: issuedAt + ttlMs };
   const json = JSON.stringify(payload);
   const body = Buffer.from(json).toString('base64url');
   const signature = sign(body, secret);
