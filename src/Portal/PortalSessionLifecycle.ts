@@ -42,8 +42,11 @@ function secureSession(
 }
 
 /**
- * Revokes the cookie's durable identifier before clearing it. A failed write
- * bumps the epoch and reports 5xx, so the old cookie cannot keep working.
+ * Revokes the cookie's durable identifier before clearing it.
+ *
+ * <p>If the revocation write fails but the epoch can be bumped past the
+ * cookie, the cookie is cleared and logout succeeds. If both writes fail,
+ * logout reports 5xx and retains the cookie so the caller can retry.
  * @param req - Logout request.
  * @param reply - Reply used to clear the cookie.
  * @param ctx - Live runtime and durable session state.
