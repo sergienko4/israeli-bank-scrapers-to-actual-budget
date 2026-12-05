@@ -132,8 +132,14 @@ export default class SessionState {
     const marker = this._revocations.marker();
     if (isFail(marker)) return this.bumpPast(iat);
     const current = this._epoch.current();
-    if (isFail(current)) return current;
-    if (marker.data > current.data) return fail('Session state is inconsistent');
+    if (isFail(current)) {
+      this.retainFloor(iat, marker.data);
+      return current;
+    }
+    if (marker.data > current.data) {
+      this.retainFloor(iat, marker.data);
+      return fail('Session state is inconsistent');
+    }
     const target = Math.max(iat + 1, marker.data);
     return this._epoch.reconcile(target, 0);
   }
@@ -174,6 +180,15 @@ export default class SessionState {
   }
 
   /**
+   * Retains a readable marker as a repair floor before a failure.
+   * @param iat - Issue time of the cookie being logged out.
+   * @param marker - Revocation file marker.
+   */
+  private retainFloor(iat: number, marker: number): void {
+    this._repairFloor = Math.max(this._repairFloor, iat, marker);
+  }
+
+  /**
    * Observes the repair floor and whether every bound could be read.
    * @param now - Current epoch milliseconds.
    * @param iat - Issue time of the cookie being logged out.
@@ -205,7 +220,10 @@ export default class SessionState {
     const marker = this._revocations.marker(now);
     if (isFail(marker)) return fail('Session revocation store is unavailable');
     const current = this._epoch.current();
-    if (isFail(current)) return fail('Session epoch store is unavailable');
+    if (isFail(current)) {
+      this.retainFloor(iat, marker.data);
+      return fail('Session epoch store is unavailable');
+    }
     if (marker.data <= current.data) return succeed({ consistent: true as const });
     const observed = this.observedFloor(now, iat, marker.data);
     if (!observed.complete) return fail('Session state is unavailable');
@@ -235,17 +253,20 @@ export default class SessionState {
    * @returns Procedure success when no repair is owed or it succeeded.
    */
   private settleDamage(now: number): Procedure<{ valid: true }> {
-    if (!this._damagePending) return succeed({ valid: true as const });
+    if (!this._damagePending && this._repairFloor === 0) {
+      return succeed({ valid: true as const });
+    }
     const marker = this._revocations.marker(now);
     if (isFail(marker)) return fail('Revocation state is unavailable');
     const bound = this._epoch.revokedThrough();
     if (isFail(bound)) return fail('Revocation state is unavailable');
-    const floor = Math.max(bound.data, this._damageFloor);
+    const floor = Math.max(bound.data, this._damageFloor, this._repairFloor);
     const target = Math.max(floor + 1, marker.data);
     const raised = this._epoch.reconcile(target, floor);
     if (isFail(raised)) return fail('Revocation state is unavailable');
     this._damagePending = false;
     this._damageFloor = 0;
+    this._repairFloor = 0;
     return succeed({ valid: true as const });
   }
 

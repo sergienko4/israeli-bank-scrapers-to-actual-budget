@@ -429,4 +429,77 @@ describe('SessionState', () => {
     if (isFail(bumped)) throw new Error(bumped.message);
     expect(bumped.data).toBe(NOW + 61);
   });
+
+  it('settles a retained repair floor before checking', () => {
+    const real = createNodeFileSystem();
+    let shouldFail = true;
+    const flaky: IFileSystem = {
+      ...real,
+      createExclusive: (filePath, contents) => {
+        if (shouldFail) {
+          shouldFail = false;
+          return fail('transient write failure', { status: 'EIO' });
+        }
+        return real.createExclusive(filePath, contents);
+      },
+    };
+    const flakyEpoch = new SessionEpochStore(flaky, epochPath);
+    const flakyState = new SessionState(revocations, flakyEpoch);
+    writeFileSync(
+      revocationsPath,
+      JSON.stringify({
+        revoked: [{ jti: 'jti-listed', expiresAt: NOW + 10 * HOUR, iat: NOW + 60 }],
+        epoch: NOW + 20,
+      }),
+    );
+    expect(isFail(flakyState.bumpPast(NOW + 10))).toBe(true);
+    writeFileSync(revocationsPath, 'not-json{');
+    expect(isFail(flakyState.check(cookie({ iat: NOW + 50 }), NOW))).toBe(true);
+    writeFileSync(
+      revocationsPath,
+      JSON.stringify({ revoked: [], epoch: NOW + 20 }),
+    );
+    expect(isFail(flakyState.check(cookie({ iat: NOW + 50 }), NOW))).toBe(true);
+    const current = flakyEpoch.current();
+    if (isFail(current)) throw new Error(current.message);
+    expect(current.data).toBe(NOW + 61);
+  });
+
+  it('retains the marker when the expired cut sees a newer one', () => {
+    writeFileSync(
+      revocationsPath,
+      JSON.stringify({
+        revoked: [{ jti: 'jti-listed', expiresAt: NOW + 10 * HOUR, iat: NOW + 60 }],
+        epoch: NOW + 20,
+      }),
+    );
+    expect(isFail(state.cutExpired(NOW + 10))).toBe(true);
+    writeFileSync(revocationsPath, 'not-json{');
+    const bumped = state.bumpPast(NOW + 10);
+    if (isFail(bumped)) throw new Error(bumped.message);
+    expect(bumped.data).toBe(NOW + 21);
+  });
+
+  it('retains the marker when the epoch read fails during revoke', () => {
+    const partialEpoch = {
+      current: () => fail('unavailable'),
+      revokedThrough: () => epoch.revokedThrough(),
+      reconcile: (minimum: number, bound: number) => epoch.reconcile(minimum, bound),
+    } as unknown as SessionEpochStore;
+    const partialState = new SessionState(revocations, partialEpoch);
+    writeFileSync(
+      revocationsPath,
+      JSON.stringify({
+        revoked: [{ jti: 'jti-listed', expiresAt: NOW + 10 * HOUR, iat: NOW + 60 }],
+        epoch: NOW + 20,
+      }),
+    );
+    expect(isFail(
+      partialState.revoke('jti-new', NOW + 2 * HOUR, { iat: NOW + 30, now: NOW }),
+    )).toBe(true);
+    writeFileSync(revocationsPath, 'not-json{');
+    const bumped = partialState.bumpPast(NOW + 10);
+    if (isFail(bumped)) throw new Error(bumped.message);
+    expect(bumped.data).toBe(NOW + 31);
+  });
 });
