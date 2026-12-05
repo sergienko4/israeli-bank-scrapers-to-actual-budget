@@ -249,6 +249,51 @@ describe('logout', () => {
     expect(isFail(flakyState.check(omittedSession.data, NOW))).toBe(true);
   });
 
+  it('keeps the repair floor when fallback reads fail', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    const rt = fakePortalRuntime();
+    const real = createNodeFileSystem();
+    let shouldFail = true;
+    const flaky: IFileSystem = {
+      ...real,
+      createExclusive: (filePath, contents) => {
+        if (shouldFail) {
+          shouldFail = false;
+          writeFileSync(join(dir, 'revocations.json'), 'not-json{');
+          return fail('transient write failure', { status: 'EIO' });
+        }
+        return real.createExclusive(filePath, contents);
+      },
+    };
+    const flakyEpoch = new SessionEpochStore(flaky, join(dir, 'epoch.json'));
+    const flakyState = new SessionState(revocations, flakyEpoch);
+    writeFileSync(
+      join(dir, 'revocations.json'),
+      JSON.stringify({
+        revoked: [{ jti: 'jti-listed', expiresAt: NOW + 10 * HOUR, iat: NOW + 60 }],
+        epoch: NOW + 20,
+      }),
+    );
+    const omitted = fakeSessionCookie(rt, { ttlMs: 5 * HOUR, issuedAt: NOW + 50 });
+    const omittedSession = readSessionIgnoringExpiry(omitted, rt.sessionSecret);
+    if (!isSuccess(omittedSession)) throw new Error(omittedSession.message);
+
+    const live = fakeSessionCookie(rt, { ttlMs: 5 * HOUR, issuedAt: NOW + 30 });
+    const { reply, clearCookie } = replyDouble();
+    await logout(reqWith(live), reply, { rt, state: flakyState });
+    expect(clearCookie).toHaveBeenCalled();
+    const after = flakyEpoch.current();
+    if (!isSuccess(after)) throw new Error(after.message);
+    expect(after.data).toBe(NOW + 61);
+
+    writeFileSync(
+      join(dir, 'revocations.json'),
+      JSON.stringify({ revoked: [], epoch: NOW + 20 }),
+    );
+    expect(isFail(flakyState.check(omittedSession.data, NOW))).toBe(true);
+  });
+
   it('keeps a live cookie between an expired cookie and a later revoked one', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);

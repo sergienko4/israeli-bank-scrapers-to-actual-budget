@@ -17,6 +17,9 @@ export default class SessionState {
   /** Highest issue time that triggered the pending repair. */
   private _damageFloor = 0;
 
+  /** Repair floor observed before a failed inconsistent-marker write. */
+  private _repairFloor = 0;
+
   /**
    * Binds the state to the two durable stores.
    * @param _revocations - Logout revocation list.
@@ -106,8 +109,13 @@ export default class SessionState {
   public bumpPast(iat: number, now: number = Date.now()): Procedure<number> {
     const bound = this._epoch.revokedThrough();
     if (isFail(bound)) return fail('Session epoch store is unavailable');
-    const floor = Math.max(iat, bound.data, ...this.listedFloor(now));
-    return this._epoch.reconcile(floor + 1, floor);
+    const floor = Math.max(
+      iat, bound.data, this._repairFloor, ...this.listedFloor(now),
+    );
+    const bumped = this._epoch.reconcile(floor + 1, floor);
+    if (isFail(bumped)) return bumped;
+    this._repairFloor = 0;
+    return bumped;
   }
 
   /**
@@ -185,8 +193,11 @@ export default class SessionState {
     const durable = this._epoch.revokedThrough();
     if (isFail(durable)) return fail('Session epoch store is unavailable');
     const floor = Math.max(iat, marker.data, durable.data, live.data, expired.data.bound);
+    this._repairFloor = Math.max(this._repairFloor, floor);
     const raised = this._epoch.reconcile(floor + 1, floor);
-    return isFail(raised) ? raised : succeed({ consistent: true as const });
+    if (isFail(raised)) return raised;
+    this._repairFloor = 0;
+    return succeed({ consistent: true as const });
   }
 
   /**
