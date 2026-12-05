@@ -203,13 +203,24 @@ describe('SessionState', () => {
     expect(isFail(state.check(first, NOW + 10))).toBe(true);
   });
 
+  it('cuts past the revoked bound even when the epoch is newer than the cookie', () => {
+    const revoked = cookie({
+      jti: 'jti-revoked', iat: NOW + 60, expires: NOW + 60 + HOUR,
+    });
+    state.revoke(revoked.jti ?? '', revoked.expires, { iat: revoked.iat ?? 0, now: NOW + 60 });
+    state.bump(NOW + 10);
+    const bumped = state.bumpPast(NOW);
+    if (isFail(bumped)) throw new Error(bumped.message);
+    expect(bumped.data).toBeGreaterThan(NOW + 60);
+  });
+
   it('cuts past the persisted revoked bound on logout fallback', () => {
     const revoked = cookie({
       jti: 'jti-revoked', iat: NOW + 60, expires: NOW + 60 + HOUR,
     });
     state.revoke(revoked.jti ?? '', revoked.expires, { iat: revoked.iat ?? 0, now: NOW + 60 });
     writeFileSync(revocationsPath, 'not-json{');
-    const bumped = state.bumpPast(NOW + 10, NOW + 10);
+    const bumped = state.bumpPast(NOW + 10);
     if (isFail(bumped)) throw new Error(bumped.message);
     expect(bumped.data).toBeGreaterThan(NOW + 60);
     writeFileSync(revocationsPath, JSON.stringify({ revoked: [], epoch: bumped.data }));
