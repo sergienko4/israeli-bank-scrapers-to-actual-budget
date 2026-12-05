@@ -166,6 +166,19 @@ describe('SessionEpochStore', () => {
     expect(isFail(store.reserveIssueTime(NOW))).toBe(true);
   });
 
+  it('rejects issuance stamps that cannot advance safely', () => {
+    store.initialize(NOW);
+    writeFileSync(path, JSON.stringify({
+      epoch: NOW, revokedThrough: 0, issuedThrough: Number.MAX_SAFE_INTEGER,
+    }));
+    expect(isFail(store.reserveIssueTime(NOW))).toBe(true);
+
+    writeFileSync(path, JSON.stringify({
+      epoch: NOW, revokedThrough: 0, issuedThrough: 1e20,
+    }));
+    expect(isFail(store.reserveIssueTime(NOW))).toBe(true);
+  });
+
   it('never lowers the revoked bound', () => {
     store.initialize(NOW, 0, NOW + 60);
     expect(isSuccess(store.noteRevoked(NOW + 10))).toBe(true);
