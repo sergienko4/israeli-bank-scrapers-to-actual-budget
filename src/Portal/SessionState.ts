@@ -112,6 +112,7 @@ export default class SessionState {
     const floor = Math.max(
       iat, bound.data, this._repairFloor, ...this.listedFloor(now),
     );
+    this._repairFloor = floor;
     const bumped = this._epoch.reconcile(floor + 1, floor);
     if (isFail(bumped)) return bumped;
     this._repairFloor = 0;
@@ -157,16 +158,19 @@ export default class SessionState {
   }
 
   /**
-   * Returns the readable marker and listed bounds for a repair.
+   * Returns every readable marker and listed bound for a repair.
    * @param now - Current epoch milliseconds.
-   * @returns The bounds, or an empty list when the revocation file is unreadable.
+   * @returns The bounds that could be read; empty when none could be read.
    */
   private listedFloor(now: number): number[] {
+    const bounds: number[] = [];
     const marker = this._revocations.marker(now);
+    if (!isFail(marker)) bounds.push(marker.data);
     const live = this._revocations.latestIssuedAt(now);
+    if (!isFail(live)) bounds.push(live.data);
     const expired = this._revocations.expiredIssuedAt(now);
-    if (isFail(marker) || isFail(live) || isFail(expired)) return [];
-    return [marker.data, live.data, expired.data.bound];
+    if (!isFail(expired)) bounds.push(expired.data.bound);
+    return bounds;
   }
 
   /**
