@@ -101,10 +101,17 @@ export default class SessionState {
     this._repairFloor = Math.max(this._repairFloor, iat, this._damageFloor);
     const bound = this._epoch.revokedThrough();
     if (isFail(bound)) return fail('Session epoch store is unavailable');
-    const floor = Math.max(
-      iat, bound.data, this._repairFloor, ...this.listedFloor(now),
-    );
+    const marker = this._revocations.marker(now);
+    const listed = this._revocations.bounds(now);
+    const floor = Math.max(iat, bound.data, this._repairFloor, ...listed.bounds);
     this._repairFloor = floor;
+    if (!isFail(marker)) {
+      const current = this._epoch.current();
+      if (isFail(current)) return fail('Session state is unavailable');
+      if (marker.data > current.data && !listed.complete) {
+        return this.recordIncomplete(current.data, floor);
+      }
+    }
     const bumped = this._epoch.reconcile(floor + 1, floor);
     if (isFail(bumped)) return bumped;
     this._repairFloor = 0;
@@ -158,22 +165,6 @@ export default class SessionState {
   }
 
   /**
-   * Returns every readable marker and listed bound for a repair.
-   * @param now - Current epoch milliseconds.
-   * @returns The bounds that could be read; empty when none could be read.
-   */
-  private listedFloor(now: number): number[] {
-    const bounds: number[] = [];
-    const marker = this._revocations.marker(now);
-    if (!isFail(marker)) bounds.push(marker.data);
-    const live = this._revocations.latestIssuedAt(now);
-    if (!isFail(live)) bounds.push(live.data);
-    const expired = this._revocations.expiredIssuedAt(now);
-    if (!isFail(expired)) bounds.push(expired.data.bound);
-    return bounds;
-  }
-
-  /**
    * Performs one durable revocation without changing the retained floor.
    * @param jti - Session identifier.
    * @param expiresAt - Cookie expiry.
@@ -192,14 +183,26 @@ export default class SessionState {
     const expired = this._revocations.expiredIssuedAt(now);
     if (isFail(expired)) return fail('Session revocation store is unavailable');
     if (expired.data.hasExpired) {
-      const raised = this._epoch.reconcile(
-        expired.data.bound + 1, expired.data.bound,
-      );
-      if (isFail(raised)) return fail('Session epoch store is unavailable');
+      const raised = this._epoch.reconcile(expired.data.bound + 1, expired.data.bound);
+      if (isFail(raised)) {
+        this._repairFloor = Math.max(this._repairFloor, timing.iat, expired.data.bound);
+        return fail('Session epoch store is unavailable');
+      }
     }
     const noted = this._epoch.noteRevoked(timing.iat);
     if (isFail(noted)) return fail('Session epoch store is unavailable');
     return this._revocations.revoke(jti, expiresAt, { iat: timing.iat, now });
+  }
+
+  /**
+   * Records a bound without clearing a marker-ahead rejection.
+   * @param epoch - Current epoch to keep unchanged.
+   * @param floor - Observed repair floor to persist.
+   * @returns Procedure failure after recording, or the recording failure.
+   */
+  private recordIncomplete(epoch: number, floor: number): Procedure<number> {
+    const recorded = this._epoch.reconcile(epoch, floor);
+    return isFail(recorded) ? recorded : fail('Session state is incomplete');
   }
 
   /**
@@ -221,12 +224,14 @@ export default class SessionState {
   private observedFloor(
     now: number, iat: number, marker: number,
   ): { floor: number; complete: boolean } {
-    const listed = this.listedFloor(now);
+    const listed = this._revocations.bounds(now);
     const durable = this._epoch.revokedThrough();
     const durableFloor = isFail(durable) ? 0 : durable.data;
-    const floor = Math.max(this._repairFloor, iat, marker, durableFloor, ...listed);
+    const floor = Math.max(
+      this._repairFloor, iat, marker, durableFloor, ...listed.bounds,
+    );
     this._repairFloor = floor;
-    return { floor, complete: !isFail(durable) && listed.length === 3 };
+    return { floor, complete: !isFail(durable) && listed.complete };
   }
 
   /**
@@ -262,17 +267,16 @@ export default class SessionState {
    * @returns Procedure with the floor, or a failure when a read fails.
    */
   private settledFloor(now: number): Procedure<number> {
+    let floor = Math.max(this._repairFloor, this._damageFloor);
     const bound = this._epoch.revokedThrough();
-    if (isFail(bound)) return fail('Revocation state is unavailable');
+    if (bound.success) floor = Math.max(floor, bound.data);
     const live = this._revocations.latestIssuedAt(now);
-    if (isFail(live)) return fail('Revocation state is unavailable');
+    if (live.success) floor = Math.max(floor, live.data);
     const expired = this._revocations.expiredIssuedAt(now);
-    if (isFail(expired)) return fail('Revocation state is unavailable');
-    const floor = Math.max(
-      bound.data, this._damageFloor, this._repairFloor,
-      live.data, expired.data.bound,
-    );
-    return succeed(floor);
+    if (expired.success) floor = Math.max(floor, expired.data.bound);
+    const isComplete = bound.success && live.success && expired.success;
+    this._repairFloor = floor;
+    return isComplete ? succeed(floor) : fail('Revocation state is unavailable');
   }
 
   /**

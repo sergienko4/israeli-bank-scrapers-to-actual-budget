@@ -334,15 +334,26 @@ describe('SessionState', () => {
   });
 
   it('preserves bounds that were read when another read fails', () => {
+    let failExpired = true;
     const partial = {
       marker: () => succeed(NOW + 60),
       latestIssuedAt: () => succeed(0),
-      expiredIssuedAt: () => fail('transient read failure'),
+      expiredIssuedAt: () => (failExpired
+        ? fail('transient read failure')
+        : succeed({ hasExpired: false, bound: 0 })),
+      bounds: () => ({
+        bounds: [NOW + 60, 0],
+        complete: !failExpired,
+      }),
+      isRevoked: () => succeed(false),
     } as unknown as SessionRevocationStore;
     const partialState = new SessionState(partial, epoch);
-    const bumped = partialState.bumpPast(NOW + 10);
-    if (isFail(bumped)) throw new Error(bumped.message);
-    expect(bumped.data).toBe(NOW + 61);
+    expect(isFail(partialState.bumpPast(NOW + 10))).toBe(true);
+    failExpired = false;
+    expect(isFail(partialState.check(cookie({ iat: NOW + 50 }), NOW))).toBe(true);
+    const current = epoch.current();
+    if (isFail(current)) throw new Error(current.message);
+    expect(current.data).toBe(NOW + 61);
   });
 
   it('revokes after repairing the full listed bound', () => {
@@ -418,6 +429,10 @@ describe('SessionState', () => {
       expiredIssuedAt: () => (failExpired
         ? fail('unavailable')
         : succeed({ hasExpired: false, bound: 0 })),
+      bounds: () => ({
+        bounds: failAll ? [] : [NOW + 20, NOW + 60],
+        complete: !failAll,
+      }),
     } as unknown as SessionRevocationStore;
     const partialState = new SessionState(partial, epoch);
     expect(isFail(

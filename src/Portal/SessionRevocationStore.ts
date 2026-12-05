@@ -144,6 +144,22 @@ export default class SessionRevocationStore {
   }
 
   /**
+   * Returns every readable marker and listed bound, with completeness.
+   * @param now - Current epoch milliseconds.
+   * @returns The readable bounds and whether all three were read.
+   */
+  public bounds(now: number = Date.now()): { bounds: number[]; complete: boolean } {
+    const bounds: number[] = [];
+    const marker = this.marker(now);
+    if (marker.success) bounds.push(marker.data);
+    const live = this.latestIssuedAt(now);
+    if (live.success) bounds.push(live.data);
+    const expired = this.expiredIssuedAt(now);
+    if (expired.success) bounds.push(expired.data.bound);
+    return { bounds, complete: bounds.length === 3 };
+  }
+
+  /**
    * Returns the epoch marker written into the file.
    * @param now - Current epoch milliseconds.
    * @returns Procedure with the marker, or a failure when missing/damaged.
