@@ -41,7 +41,7 @@ describe('PortalSession', () => {
       expect(result.data.expires).toBe(before + ACCESS_TTL_MS);
     });
 
-    it('uses an explicit issue time without extending expiry', () => {
+    it('counts expiry from the explicit issue time', () => {
       vi.useFakeTimers();
       vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
       const before = Date.now();
@@ -53,7 +53,7 @@ describe('PortalSession', () => {
       const result = readSession(token, SECRET);
       if (!isSuccess(result)) throw new Error(result.message);
       expect(result.data.iat).toBe(issuedAt);
-      expect(result.data.expires).toBe(before + ACCESS_TTL_MS);
+      expect(result.data.expires).toBe(issuedAt + ACCESS_TTL_MS);
     });
 
     it('defaults iat to creation time and gives each token a unique jti', () => {
