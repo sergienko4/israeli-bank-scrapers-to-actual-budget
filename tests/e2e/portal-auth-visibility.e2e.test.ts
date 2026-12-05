@@ -152,6 +152,40 @@ describe('Portal auth-affordance E2E', () => {
     }
   }, 120_000);
 
+  it('rejects a copied session after logout and clears the browser cookie', async () => {
+    let server: IPortalServer | undefined;
+    let context: BrowserContext | undefined;
+    try {
+      server = await startSeededPortal(seedConfig());
+      const opened = await openLogin(server);
+      context = opened.context;
+      const { page } = opened;
+      await loginOk(page);
+
+      const copied = (await context.cookies())
+        .find((cookie) => cookie.name === 'portal_session');
+      if (!copied) throw new Error('portal_session cookie was not set');
+
+      const [res] = await Promise.all([
+        page.waitForResponse((r) => r.url().includes('/auth/logout')),
+        page.click('#logout'),
+      ]);
+      expect(res.status()).toBe(200);
+      await page.waitForSelector('#pw', { state: 'visible' });
+
+      const afterLogout = (await context.cookies())
+        .find((cookie) => cookie.name === 'portal_session');
+      expect(afterLogout).toBeUndefined();
+
+      const replay = await fetch(`${server.baseUrl}/api/config`, {
+        headers: { cookie: `portal_session=${copied.value}` },
+      });
+      expect(replay.status).toBe(401);
+    } finally {
+      await teardown(server, context);
+    }
+  }, 120_000);
+
   it('hides the Google OAuth group until auth mode is Google', async () => {
     let server: IPortalServer | undefined;
     let context: BrowserContext | undefined;
