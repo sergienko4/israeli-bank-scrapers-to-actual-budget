@@ -502,4 +502,19 @@ describe('SessionState', () => {
     if (isFail(bumped)) throw new Error(bumped.message);
     expect(bumped.data).toBe(NOW + 31);
   });
+
+  it('settles listed bounds after a marker-ahead cutoff failure', () => {
+    writeFileSync(
+      revocationsPath,
+      JSON.stringify({
+        revoked: [{ jti: 'jti-listed', expiresAt: NOW + 10 * HOUR, iat: NOW + 60 }],
+        epoch: NOW + 20,
+      }),
+    );
+    expect(isFail(state.cutExpired(NOW + 10))).toBe(true);
+    expect(isFail(state.check(cookie({ iat: NOW + 50 }), NOW))).toBe(true);
+    const current = epoch.current();
+    if (isFail(current)) throw new Error(current.message);
+    expect(current.data).toBe(NOW + 61);
+  });
 });

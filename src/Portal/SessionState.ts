@@ -234,6 +234,25 @@ export default class SessionState {
   }
 
   /**
+   * Returns the repair floor for a pending damage or retained repair.
+   * @param now - Current epoch milliseconds.
+   * @returns Procedure with the floor, or a failure when a read fails.
+   */
+  private settledFloor(now: number): Procedure<number> {
+    const bound = this._epoch.revokedThrough();
+    if (isFail(bound)) return fail('Revocation state is unavailable');
+    const live = this._revocations.latestIssuedAt(now);
+    if (isFail(live)) return fail('Revocation state is unavailable');
+    const expired = this._revocations.expiredIssuedAt(now);
+    if (isFail(expired)) return fail('Revocation state is unavailable');
+    const floor = Math.max(
+      bound.data, this._damageFloor, this._repairFloor,
+      live.data, expired.data.bound,
+    );
+    return succeed(floor);
+  }
+
+  /**
    * Marks damage and raises the epoch past every revoked cookie.
    * @param iat - Issue time of the session that exposed the damage.
    * @param now - Current epoch milliseconds.
@@ -258,11 +277,10 @@ export default class SessionState {
     }
     const marker = this._revocations.marker(now);
     if (isFail(marker)) return fail('Revocation state is unavailable');
-    const bound = this._epoch.revokedThrough();
-    if (isFail(bound)) return fail('Revocation state is unavailable');
-    const floor = Math.max(bound.data, this._damageFloor, this._repairFloor);
-    const target = Math.max(floor + 1, marker.data);
-    const raised = this._epoch.reconcile(target, floor);
+    const floor = this.settledFloor(now);
+    if (isFail(floor)) return floor;
+    const target = Math.max(floor.data + 1, marker.data);
+    const raised = this._epoch.reconcile(target, floor.data);
     if (isFail(raised)) return fail('Revocation state is unavailable');
     this._damagePending = false;
     this._damageFloor = 0;
