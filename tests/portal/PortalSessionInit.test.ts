@@ -72,7 +72,9 @@ describe('portal session initialization', () => {
     const epoch = JSON.parse(readFileSync(epochPath, 'utf8')) as {
       epoch: number; revokedThrough: number;
     };
-    expect(epoch).toEqual({ epoch: NOW + 20, revokedThrough: NOW + 10 });
+    expect(epoch).toEqual({
+      epoch: NOW + 20, revokedThrough: NOW + 10, issuedThrough: 0,
+    });
     const revocations = JSON.parse(readFileSync(revocationsPath, 'utf8')) as {
       epoch: number;
     };
@@ -92,7 +94,9 @@ describe('portal session initialization', () => {
     const epoch = JSON.parse(readFileSync(epochPath, 'utf8')) as {
       epoch: number; revokedThrough: number;
     };
-    expect(epoch).toEqual({ epoch: NOW, revokedThrough: NOW + 30 });
+    expect(epoch).toEqual({
+      epoch: NOW, revokedThrough: NOW + 30, issuedThrough: 0,
+    });
   });
 
   it('preserves expired tombstones when clearing bootstrap', async () => {
