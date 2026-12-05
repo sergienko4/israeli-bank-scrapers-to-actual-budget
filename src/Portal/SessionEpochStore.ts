@@ -1,11 +1,13 @@
 /**
  * Durable session epoch. A cookie is accepted only when its `iat` is not older
  * than this value. The store also records the newest issue time of a revoked
- * cookie, so a damaged revocation list cannot revive it after recovery. The
- * value is initialized once and preserved across restarts; deleting the
- * revocation file never resets it, and a missing epoch after deployment is
- * treated as damage rather than a first start. A file missing either the epoch
- * or the revoked bound is damage, never a legacy zero.
+ * cookie, so a damaged revocation list cannot revive it after recovery, and the
+ * newest issue time reserved for a token, so sessions minted while the clock is
+ * behind the epoch still get distinct stamps. The epoch value is initialized
+ * once and preserved across restarts; deleting the revocation file never resets
+ * it, and a missing epoch after deployment is treated as damage rather than a
+ * first start. A file missing either the epoch or the revoked bound is damage,
+ * never a legacy zero.
  */
 import { dirname } from 'node:path';
 
@@ -21,10 +23,14 @@ const EPOCH_RECORD = 'epoch';
 /** Record key holding the newest revoked issue time. */
 const REVOKED_THROUGH_RECORD = 'revokedThrough';
 
+/** Record key holding the newest issue time reserved for a token. */
+const ISSUED_THROUGH_RECORD = 'issuedThrough';
+
 /** The epoch as read, and whether the file holds only what this store writes. */
 interface ILoadedEpoch {
   readonly epoch: number;
   readonly revokedThrough: number;
+  readonly issuedThrough: number;
 }
 
 /**
@@ -46,6 +52,17 @@ function toRevokedThrough(records: Readonly<Record<string, unknown>>): number | 
 }
 
 /**
+ * Parses the newest reserved issue time.
+ * @param records - The store's records.
+ * @returns The reserved stamp (0 when absent), or false when present and invalid.
+ */
+function toIssuedThrough(records: Readonly<Record<string, unknown>>): number | false {
+  return records[ISSUED_THROUGH_RECORD] === undefined
+    ? 0
+    : toEpoch(records[ISSUED_THROUGH_RECORD]);
+}
+
+/**
  * Reports whether a snapshot holds exactly what this store writes.
  * @param snapshot - The store's snapshot.
  * @returns True when the file is absent, or holds only valid fields.
@@ -53,9 +70,11 @@ function toRevokedThrough(records: Readonly<Record<string, unknown>>): number | 
 function isIntactSnapshot(snapshot: IStoreSnapshot): boolean {
   if (snapshot.state !== 'healthy') return snapshot.state === 'absent';
   const keys = Object.keys(snapshot.records);
-  return keys.every((key) => key === EPOCH_RECORD || key === REVOKED_THROUGH_RECORD)
+  return keys.every((key) => key === EPOCH_RECORD || key === REVOKED_THROUGH_RECORD
+      || key === ISSUED_THROUGH_RECORD)
     && toEpoch(snapshot.records[EPOCH_RECORD]) !== false
-    && toRevokedThrough(snapshot.records) !== false;
+    && toRevokedThrough(snapshot.records) !== false
+    && toIssuedThrough(snapshot.records) !== false;
 }
 
 /** Persists the session epoch on the portal volume. */
@@ -133,6 +152,27 @@ export default class SessionEpochStore {
   }
 
   /**
+   * Reserves a unique issue time for a new token.
+   *
+   * <p>The stamp is strictly greater than both the epoch and the last reserved
+   * stamp, so two tokens issued while the clock is behind the epoch can never
+   * share an issue time. Logging out one expired token then cannot revoke the
+   * other through the epoch cutoff.
+   * @param now - Current wall-clock milliseconds.
+   * @returns Procedure with the reserved stamp, or a failure when unusable.
+   */
+  public reserveIssueTime(now: number = Date.now()): Procedure<number> {
+    const loaded = this.load();
+    if (!loaded.success) return loaded;
+    if (loaded.data.epoch < 0) return fail('Session epoch store is missing');
+    const next = Math.max(now, loaded.data.epoch + 1, loaded.data.issuedThrough + 1);
+    const committed = this.commit(
+      loaded.data.epoch, loaded.data.revokedThrough, next,
+    );
+    return committed.success ? succeed(next) : committed;
+  }
+
+  /**
    * Advances the epoch so every session issued before `now` is rejected.
    * @param now - Current epoch milliseconds.
    * @param revokedThrough - Newest revoked issue time to record.
@@ -144,7 +184,7 @@ export default class SessionEpochStore {
     if (loaded.data.epoch < 0) return fail('Session epoch store is missing');
     const next = Math.max(now, loaded.data.epoch + 1);
     const bound = Math.max(loaded.data.revokedThrough, revokedThrough);
-    return this.commit(next, bound);
+    return this.commit(next, bound, loaded.data.issuedThrough);
   }
 
   /**
@@ -162,7 +202,7 @@ export default class SessionEpochStore {
     if (next === loaded.data.epoch && bound === loaded.data.revokedThrough) {
       return this.durable(next);
     }
-    return this.commit(next, bound);
+    return this.commit(next, bound, loaded.data.issuedThrough);
   }
 
   /**
@@ -176,7 +216,9 @@ export default class SessionEpochStore {
     if (!loaded.success) return loaded;
     if (loaded.data.epoch < 0) return fail('Session epoch store is missing');
     if (iat <= loaded.data.revokedThrough) return this.durable(loaded.data.revokedThrough);
-    const committed = this.commit(loaded.data.epoch, iat);
+    const committed = this.commit(
+      loaded.data.epoch, iat, loaded.data.issuedThrough,
+    );
     return committed.success ? succeed(iat) : committed;
   }
 
@@ -203,7 +245,9 @@ export default class SessionEpochStore {
       return fail('Invalid session epoch value');
     }
     const created = this._store.commitNew({
-      [EPOCH_RECORD]: initial, [REVOKED_THROUGH_RECORD]: revokedThrough,
+      [EPOCH_RECORD]: initial,
+      [REVOKED_THROUGH_RECORD]: revokedThrough,
+      [ISSUED_THROUGH_RECORD]: 0,
     });
     if (created.success) return this.durable({ epoch: initial, created: true });
     const retry = this.load();
@@ -214,17 +258,25 @@ export default class SessionEpochStore {
   }
 
   /**
-   * Writes the epoch and bound.
+   * Writes the epoch, bound and reserved issuance stamp.
    * @param epoch - Epoch to persist.
    * @param revokedThrough - Revoked issue-time bound to persist.
+   * @param issuedThrough - Newest reserved issue time to persist.
    * @returns Procedure with the epoch, or the commit failure.
    */
-  private commit(epoch: number, revokedThrough: number): Procedure<number> {
-    if (toEpoch(epoch) === false || toEpoch(revokedThrough) === false) {
+  private commit(
+    epoch: number, revokedThrough: number, issuedThrough: number,
+  ): Procedure<number> {
+    if (toEpoch(epoch) === false || toEpoch(revokedThrough) === false
+      || toEpoch(issuedThrough) === false) {
       return fail('Invalid session epoch value');
     }
     const committed = this._store.commit({
-      records: { [EPOCH_RECORD]: epoch, [REVOKED_THROUGH_RECORD]: revokedThrough },
+      records: {
+        [EPOCH_RECORD]: epoch,
+        [REVOKED_THROUGH_RECORD]: revokedThrough,
+        [ISSUED_THROUGH_RECORD]: issuedThrough,
+      },
       shouldQuarantine: false,
     });
     if (!committed.success) return committed;
@@ -257,14 +309,15 @@ export default class SessionEpochStore {
     const snapshot = this._store.read();
     if (!snapshot.success) return snapshot;
     if (snapshot.data.state === 'absent') {
-      return succeed({ epoch: -1, revokedThrough: 0 });
+      return succeed({ epoch: -1, revokedThrough: 0, issuedThrough: 0 });
     }
     const epoch = toEpoch(snapshot.data.records[EPOCH_RECORD]);
     const revokedThrough = toRevokedThrough(snapshot.data.records);
+    const issuedThrough = toIssuedThrough(snapshot.data.records);
     if (snapshot.data.state !== 'healthy' || epoch === false || revokedThrough === false
-      || !isIntactSnapshot(snapshot.data)) {
+      || issuedThrough === false || !isIntactSnapshot(snapshot.data)) {
       return fail('Session epoch store is damaged');
     }
-    return succeed({ epoch, revokedThrough });
+    return succeed({ epoch, revokedThrough, issuedThrough });
   }
 }

@@ -65,7 +65,7 @@ describe('portal session initialization', () => {
   it('cuts past the durable bound when the marker is ahead at boot', async () => {
     writeFileSync(
       epochPath,
-      JSON.stringify({ epoch: NOW, revokedThrough: NOW + 60 }),
+      JSON.stringify({ epoch: NOW, revokedThrough: NOW + 60, issuedThrough: 0 }),
     );
     writeFileSync(revocationsPath, JSON.stringify({
       revoked: [{ jti: 'jti-a', expiresAt: NOW + 60_000, iat: NOW + 30 }],
@@ -74,10 +74,10 @@ describe('portal session initialization', () => {
     const app = await buildPortal(fakePortalRuntime(), new PortalConfigStore(configPath));
     await app.close();
     const epoch = JSON.parse(readFileSync(epochPath, 'utf8')) as {
-      epoch: number; revokedThrough: number;
+      epoch: number; revokedThrough: number; issuedThrough: number;
     };
     expect(epoch).toEqual({
-      epoch: NOW + 61, revokedThrough: NOW + 60,
+      epoch: NOW + 61, revokedThrough: NOW + 60, issuedThrough: 0,
     });
   });
 
@@ -92,7 +92,7 @@ describe('portal session initialization', () => {
       epoch: number; revokedThrough: number;
     };
     expect(epoch).toEqual({
-      epoch: NOW + 21, revokedThrough: NOW + 10,
+      epoch: NOW + 21, revokedThrough: NOW + 10, issuedThrough: 0,
     });
     const revocations = JSON.parse(readFileSync(revocationsPath, 'utf8')) as {
       epoch: number;
@@ -114,7 +114,7 @@ describe('portal session initialization', () => {
       epoch: number; revokedThrough: number;
     };
     expect(epoch).toEqual({
-      epoch: NOW, revokedThrough: NOW + 30,
+      epoch: NOW, revokedThrough: NOW + 30, issuedThrough: 0,
     });
   });
 
