@@ -174,6 +174,34 @@ describe('logout', () => {
     expect(isFail(state.check(futureSession.data))).toBe(true);
   });
 
+  it('keeps expiry ordered with reserved stamps after a clock rollback', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    const rt = fakePortalRuntime();
+    const firstIat = state.issueTime();
+    if (isFail(firstIat)) throw new Error(firstIat.message);
+    const first = createSession(
+      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
+      rt.sessionSecret, { ttlMs: HOUR, issuedAt: firstIat.data },
+    );
+
+    vi.setSystemTime(NOW - 30 * 60_000);
+    const laterIat = state.issueTime();
+    if (isFail(laterIat)) throw new Error(laterIat.message);
+    const later = createSession(
+      { google: false, password: true, fingerprint: credentialFingerprint(rt), typ: 'cookie' },
+      rt.sessionSecret, { ttlMs: HOUR, issuedAt: laterIat.data },
+    );
+
+    const firstSession = readSessionIgnoringExpiry(first, rt.sessionSecret);
+    const laterSession = readSessionIgnoringExpiry(later, rt.sessionSecret);
+    if (!isSuccess(firstSession) || !isSuccess(laterSession)) {
+      throw new Error('expected both cookies to parse');
+    }
+    expect(laterIat.data).toBeGreaterThan(firstIat.data);
+    expect(laterSession.data.expires).toBeGreaterThan(firstSession.data.expires);
+  });
+
   it('keeps a live cookie issued below a future epoch when an earlier one expires', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
