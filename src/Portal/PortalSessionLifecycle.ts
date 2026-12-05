@@ -47,6 +47,9 @@ function secureSession(
  * <p>If the revocation write fails but the epoch can be bumped past the
  * cookie, the cookie is cleared and logout succeeds. If both writes fail,
  * logout reports 5xx and retains the cookie so the caller can retry.
+ * <p>A cookie whose fingerprint no longer matches is still revoked while it is
+ * unexpired, so restoring the old credentials cannot revive it. An expired
+ * stale cookie is skipped to avoid cutting unrelated live sessions.
  * @param req - Logout request.
  * @param reply - Reply used to clear the cookie.
  * @param ctx - Live runtime and durable session state.
@@ -58,11 +61,13 @@ export async function logout(
   const raw = req.cookies[PORTAL_SESSION_COOKIE];
   if (raw) {
     const session = readSessionIgnoringExpiry(raw, ctx.rt.sessionSecret);
-    if (isSuccess(session) && session.data.typ === 'cookie' && session.data.jti !== undefined
-      && session.data.fingerprint === credentialFingerprint(ctx.rt)) {
+    if (isSuccess(session) && session.data.typ === 'cookie' && session.data.jti !== undefined) {
       const now = Date.now();
-      const secured = secureSession(session.data, ctx.state, now);
-      if (isFail(secured)) return await reply.code(500).send({ error: 'Logout failed' });
+      const isStale = session.data.fingerprint !== credentialFingerprint(ctx.rt);
+      if (!isStale || session.data.expires > now) {
+        const secured = secureSession(session.data, ctx.state, now);
+        if (isFail(secured)) return await reply.code(500).send({ error: 'Logout failed' });
+      }
     }
   }
   return await reply.clearCookie(PORTAL_SESSION_COOKIE, { path: '/' }).send({ ok: true });

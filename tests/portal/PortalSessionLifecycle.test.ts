@@ -365,7 +365,23 @@ describe('logout', () => {
     expect(isSuccess(state.check(liveSession.data))).toBe(true);
   });
 
-  it('does not bump for a cookie whose fingerprint is stale', async () => {
+  it('revokes an unexpired cookie whose fingerprint is stale', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    const rt = fakePortalRuntime();
+    const token = createSession(
+      { google: false, password: true, fingerprint: 'stale', typ: 'cookie' },
+      rt.sessionSecret, HOUR,
+    );
+    const parsed = readSessionIgnoringExpiry(token, rt.sessionSecret);
+    if (!isSuccess(parsed)) throw new Error(parsed.message);
+    const { reply, clearCookie } = replyDouble();
+    await logout(reqWith(token), reply, { rt, state });
+    expect(clearCookie).toHaveBeenCalled();
+    expect(isFail(state.check(parsed.data))).toBe(true);
+  });
+
+  it('does not bump for an expired stale-fingerprint cookie', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
     const rt = fakePortalRuntime();
