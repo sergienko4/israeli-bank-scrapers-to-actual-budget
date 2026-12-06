@@ -309,6 +309,24 @@ describe('SessionState', () => {
     expect(isSuccess(state.check(parsed.data, NOW + 11))).toBe(true);
   });
 
+  it('ends a session issued after the clock is set back on time', () => {
+    expect(isSuccess(state.issueTime(NOW))).toBe(true);
+    const setBack = NOW - 30 * 24 * HOUR;
+    vi.useFakeTimers();
+    vi.setSystemTime(setBack);
+    const issued = state.issueTime(setBack);
+    if (isFail(issued)) throw new Error(issued.message);
+    const token = createSession(
+      { google: false, password: true, fingerprint: 'fp', typ: 'cookie' },
+      'secret', { ttlMs: HOUR, issuedAt: issued.data },
+    );
+    const parsed = readSession(token, 'secret');
+    if (isFail(parsed)) throw new Error(parsed.message);
+    expect(isSuccess(state.check(parsed.data, setBack))).toBe(true);
+    vi.setSystemTime(setBack + HOUR);
+    expect(isFail(readSession(token, 'secret'))).toBe(true);
+  });
+
   it('fails issuance when the epoch store is missing', () => {
     rmSync(epochPath);
     expect(isFail(state.issueTime(NOW))).toBe(true);
