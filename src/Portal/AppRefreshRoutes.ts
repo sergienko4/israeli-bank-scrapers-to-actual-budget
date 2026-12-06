@@ -79,15 +79,14 @@ export function parseRefreshBody(body: unknown): Procedure<string> {
  * Rebuilds the session a refresh token stands for, so the live auth mode can
  * be applied to it exactly as it would be to a browser session.
  * @param record - The refresh token record.
- * @param expires - When the access token minted from it will expire.
  * @returns A session payload carrying the record's factors.
  */
-function sessionOfRecord(record: IAppTokenRecord, expires: number): ISessionPayload {
+function sessionOfRecord(record: IAppTokenRecord): ISessionPayload {
   return {
     email: record.email,
     google: record.factors.google,
     password: record.factors.password,
-    expires,
+    expires: record.expiresAt,
     fingerprint: record.fingerprint,
     typ: 'access',
     family: record.familyId,
@@ -119,7 +118,7 @@ function reserveIssueTime(state: SessionState): Procedure<number> {
  *   reserved.
  */
 function admitRecord(record: IAppTokenRecord, deps: IRotationDeps): Procedure<number> {
-  const session = sessionOfRecord(record, record.expiresAt);
+  const session = sessionOfRecord(record);
   const isDrifted = record.fingerprint !== credentialFingerprint(deps.runtime);
   const isStillAllowed = isAuthorized(session, deps.runtime.authMode);
   if (isDrifted || !isStillAllowed) return fail(INVALID_GRANT, { status: DRIFTED });
@@ -158,7 +157,7 @@ function mintPair(
 ): IGrantedTokens {
   const minutes = runtime.app.accessTokenTtlMinutes;
   const ttlMs = minutes * MINUTE_MS;
-  const claims = sessionOfRecord(issued.record, issuedAt + ttlMs);
+  const claims = sessionOfRecord(issued.record);
   const accessToken = createSession(claims, runtime.sessionSecret, { ttlMs, issuedAt });
   return tokenResponse(issued, accessToken, minutes);
 }

@@ -41,11 +41,27 @@ describe('PortalSession', () => {
       expect(result.data.expires).toBe(before + ACCESS_TTL_MS);
     });
 
-    it('counts expiry from the explicit issue time', () => {
+    it('counts expiry from an issue time already past', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+      const issuedAt = Date.now() - 60_000;
+      const token = createSession(
+        { google: true, password: true, fingerprint: 'fp', typ: 'access' },
+        SECRET, { ttlMs: ACCESS_TTL_MS, issuedAt },
+      );
+      const result = readSession(token, SECRET);
+      if (!isSuccess(result)) throw new Error(result.message);
+      expect(result.data.expires).toBe(issuedAt + ACCESS_TTL_MS);
+    });
+
+    it.each([
+      ['a minute', 60_000],
+      ['a month', 30 * 24 * 60 * 60 * 1000],
+    ])('stamps an issue time %s ahead of the clock without lengthening the token', (_label, ahead) => {
       vi.useFakeTimers();
       vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
       const before = Date.now();
-      const issuedAt = before + 60_000;
+      const issuedAt = before + ahead;
       const token = createSession(
         { google: true, password: true, fingerprint: 'fp', typ: 'access' },
         SECRET, { ttlMs: ACCESS_TTL_MS, issuedAt },
@@ -53,7 +69,7 @@ describe('PortalSession', () => {
       const result = readSession(token, SECRET);
       if (!isSuccess(result)) throw new Error(result.message);
       expect(result.data.iat).toBe(issuedAt);
-      expect(result.data.expires).toBe(issuedAt + ACCESS_TTL_MS);
+      expect(result.data.expires).toBe(before + ACCESS_TTL_MS);
     });
 
     it('defaults iat to creation time and gives each token a unique jti', () => {

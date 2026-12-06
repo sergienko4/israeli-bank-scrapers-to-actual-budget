@@ -659,7 +659,8 @@ epoch bump can be rolled back.
 - **Short-lived by design.** A bearer token is the portal's stateless,
   HMAC-signed session token, and it expires 15 minutes after it is issued. The
   browser cookie is a separate, longer-lived token; neither is accepted in the
-  other's place.
+  other's place. Both lifetimes run on the server clock, so setting it back
+  never lengthens a token issued afterwards.
 - **Rotation evicts tokens.** The token embeds a fingerprint of the credentials
   in force when it was issued, so changing the portal password (or the Google
   allow-list) immediately invalidates every outstanding token — the client must
