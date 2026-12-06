@@ -31,18 +31,29 @@
  * be on an allow-list, local actions must be composite, and a privileged job
  * may not call a reusable workflow.
  *
- * It reads text, not bash. Continued lines are joined, quote characters and
- * backslashes are removed, and each mention is judged on its own, up to the
- * next `;`, `&`, `|`, `)`, `#`, backtick or line end, so a mention in a
- * comment or a message counts too: reword it. Out of scope by design:
- * indirection (a variable, a `${{ }}` expression, `eval`, an executable
- * script file, brace or glob expansion, a symbolic link, a redefined
- * `GITHUB_WORKSPACE`), code a script loads or starts through other runtime
- * interfaces (child processes, workers, `vm`, `process.dlopen`), npm or node
- * configuration files, what an allowed remote action does inside, and what a
- * downloaded artifact holds. The job split
- * keeps package code away from the credentials; this check keeps an edit
- * from undoing it by accident.
+ * It reads text, not bash, so it allows only what reads the same to both.
+ * An allowed form must start a command (a line, or after an unescaped `;`,
+ * `&`, `|` or `(` outside a redirection such as `>|` or `>&`, behind only
+ * `!`, `{` and reserved words such as `if`)
+ * and be plain words separated by spaces or tabs, up to a line end, `;`,
+ * `&` other than `&>`, `|`, `)` or a `#` that starts a word. Only its
+ * script path may be double-quoted: any other quote, a backslash, a `$`
+ * other than the workspace's, a backtick, a glued `#`, a carriage return or
+ * another kind of space refuses it. Every other mention counts once quotes,
+ * a `$` before a quote and backslashes are removed, so a mention in a
+ * comment or a message counts too: reword it. Continued lines are read as
+ * bash joins them, and again left apart after a `#` on their line, in case
+ * it starts a comment; a finding in either reading counts. A `$'…'` string
+ * with an octal, hex, Unicode or control escape is refused, as it can spell
+ * a name. Out of scope by design: indirection (a variable or any other
+ * expansion, what a substitution prints, a `${{ }}` expression, `eval`, a
+ * nested shell or heredoc, an executable script file, brace or glob
+ * expansion, a symbolic link, a redefined `GITHUB_WORKSPACE`), code a script
+ * loads or starts through other runtime interfaces (child processes,
+ * workers, `vm`, `process.dlopen`), npm or node configuration files, what an
+ * allowed remote action does inside, and what a downloaded artifact holds.
+ * The job split keeps package code away from the credentials; this check
+ * keeps an edit from undoing it by accident.
  */
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -64,11 +75,29 @@ const PRIVILEGED_SECRET = /\bsecrets\b(?:\s*\.\s*(?:RELEASE_TOKEN|GIST_SECRET|DO
 /** A package tool's name, alone or leading a name such as `node_modules`. */
 const TOOL = /(?<![\w.-])(?:npm|npx|node|yarn|pnpm|corepack|bun|deno)(?![a-z0-9-])/i;
 
-/** A mention, from the tool's name to the end of its command. */
-const COMMAND = /^[^\n;&|)#`]*/;
+/** A line continuation: an odd run of backslashes before a line feed. The pairs before the last backslash stay. */
+const CONTINUATION = /(?<!\\)((?:\\\\)*)\\\n/g;
+
+/** What a mention is read without: quotes, a `$` before a quote, and backslashes. */
+const QUOTING = /\$?['"]|\\/g;
+
+/** A command, from the tool's name to a line end, `;`, `&` other than `&>`, `|`, `)` or a `#` that starts a word. */
+const COMMAND = /^(?:[^\n;&|)#]|&(?=>)|(?<![ \t])#)*/;
+
+/** What may stand before a command on its line, after the last operator: `!`, `{` and reserved words. */
+const COMMAND_START = /^[ \t]*(?:(?:!|\{|if|then|else|elif|do|while|until|time)[ \t]+)*$/;
+
+/** Text ending in an operator character that is escaped, or that belongs to a redirection such as `>|`, `>&` or `<&`. */
+const NOT_AN_OPERATOR = /\\.$|[<>][&|]$/;
+
+/** The body of an ANSI-C string, `$'…'`, read from every `$'` so a stray quote cannot pair it wrongly. */
+const ANSI_C = /\$'(?=((?:[^'\\]|\\[^])*)')/g;
+
+/** An escape that can spell a letter in an ANSI-C string: octal, hex, Unicode or control. */
+const SPELLING_ESCAPE = /\\[0-7xuUc]/;
 
 /** An npm command that may only read registry metadata into the lockfile. */
-const LOCKFILE_ONLY = /^npm\s+(?:update|install|audit\s+fix)(?:\s+|$)/;
+const LOCKFILE_ONLY = /^npm[ \t]+(?:update|install|audit[ \t]+fix)(?:[ \t]+|$)/;
 
 /** Flags a lockfile-only npm command may carry. */
 const NPM_FLAGS = new Set(['--package-lock-only', '--ignore-scripts', '--save-exact', '--no-audit', '--no-fund']);
@@ -79,11 +108,11 @@ const PACKAGE_SPEC = /^(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*(?:@[\w.^~*+-]+)?$/
 /** A word npm takes as the value of the flag before it. */
 const FLAG_VALUE = /^(?:true|false)$/i;
 
-/** `node` on a repository script, from the workspace or the working folder. */
-const LOCAL_SCRIPT = /^node\s+(\$\{?GITHUB_WORKSPACE\}?\/)?((?:scripts|config)\/[\w./-]+\.mjs)(?:\s|$)/;
+/** `node` on a repository script, from the workspace or the working folder; only the path may be double-quoted. */
+const LOCAL_SCRIPT = /^node[ \t]+(")?(\$GITHUB_WORKSPACE\/|\$\{GITHUB_WORKSPACE\}\/)?((?:scripts|config)\/[\w./-]+\.mjs)\1(?=[ \t\n;&|)]|$)/;
 
 /** A word in a run script that can change its working folder. */
-const CHANGES_DIRECTORY = /(?:^|[\s;&|(`{])(?:(?:cd|pushd|popd)(?![\w.-])|-C|--chdir)/m;
+const CHANGES_DIRECTORY = /(?:^|[\s;&|()`{])(?:(?:cd|pushd|popd)(?![\w.-])|-C|--chdir)/m;
 
 /** Names of functions that load a module. */
 const LOADERS = new Set(['require', 'getBuiltinModule']);
@@ -151,6 +180,12 @@ interface IScope {
 /** A privileged job's scope, and whether its defaults set a working folder. */
 interface IJobScope extends IScope {
   readonly moved: boolean;
+}
+
+/** An allowed form at a command's start: how long it is, and what its script imports. */
+interface IAllowedForm {
+  readonly length: number;
+  readonly findings: readonly string[];
 }
 
 /**
@@ -278,64 +313,116 @@ function stepFindings(scope: IJobScope, step: IStep): string[] {
 }
 
 /**
- * Judges every mention of a package tool in a run script on its own.
+ * Lists what in a run script can run package code. Continued lines are read
+ * twice: joined as bash joins them, and left apart after a `#` on their line,
+ * in case it starts a comment. A finding in either reading counts.
  * @param root - Repository root.
  * @param run - The `run:` script.
  * @param moved - Whether the step sets a working folder.
- * @returns Each mention that is not an allowed form, or what its script imports.
+ * @returns Each mention that is not an allowed form, what an allowed script imports, and each spelling escape.
  */
 function runFindings(root: string, run: string, moved: boolean): string[] {
-  const text = run.replace(/\s*\\\r?\n\s*/g, ' ').replace(/['"\\]/g, '');
-  const elsewhere = moved || CHANGES_DIRECTORY.test(text);
-  const findings: string[] = [];
-  let allowedUntil = 0;
-  for (const mention of text.matchAll(new RegExp(TOOL.source, 'gi'))) {
-    if (mention.index < allowedUntil) continue;
-    const command = COMMAND.exec(text.slice(mention.index))?.[0].trim() ?? '';
-    const found = commandFindings(root, command, elsewhere);
-    findings.push(...found);
-    if (found.length === 0) allowedUntil = mention.index + allowedLength(command);
-  }
-  return findings;
+  const joined = run.replace(CONTINUATION, '$1');
+  const commented = run.replace(CONTINUATION, (match: string, pairs: string, at: number) =>
+    run.slice(run.lastIndexOf('\n', at) + 1, at).includes('#') ? match : pairs,
+  );
+  const elsewhere = moved || [joined, commented].some((text) => CHANGES_DIRECTORY.test(text.replace(QUOTING, '')));
+  const first = readingFindings(root, joined, elsewhere);
+  const second = readingFindings(root, commented, elsewhere);
+  return [...first, ...second.filter((finding) => !first.includes(finding))];
 }
 
 /**
- * Judges one command that starts with a package tool's name.
+ * Lists what one reading of a run script can run: allowed forms are judged
+ * where they start a command, then left out, and every other mention counts.
  * @param root - Repository root.
- * @param command - The command, from the tool's name on.
+ * @param text - The script, its continued lines read one way.
  * @param elsewhere - Whether the script may run outside the workspace root, so only a workspace path names a repository file.
- * @returns Nothing for an allowed form; else the command, or what its script imports.
+ * @returns What allowed scripts import, each spelling escape, then each other mention.
  */
-function commandFindings(root: string, command: string, elsewhere: boolean): string[] {
-  if (isLockfileOnly(command)) return [];
-  const [, workspace, script] = LOCAL_SCRIPT.exec(command) ?? [];
-  const path = script === undefined ? '' : posix.normalize(script);
-  const anchored = workspace !== undefined || !elsewhere;
-  if (!anchored || !/^(?:scripts|config)\//.test(path) || !isOwnFile(path)) return [command];
-  return importFindings({ root, seen: new Set() }, path);
+function readingFindings(root: string, text: string, elsewhere: boolean): string[] {
+  const findings: string[] = [];
+  let rest = text;
+  for (const { index } of text.matchAll(new RegExp(TOOL.source, 'gi'))) {
+    const form = startsCommand(text, index) ? allowedForm(root, text.slice(index), elsewhere) : undefined;
+    if (form === undefined) continue;
+    findings.push(...form.findings);
+    rest = rest.slice(0, index) + ' '.repeat(form.length) + rest.slice(index + form.length);
+  }
+  return [...findings, ...escapeFindings(text), ...mentionFindings(rest)];
 }
 
 /**
- * Measures the start of an allowed command whose every word was validated,
- * so a mention inside it, such as `@types/node`, is not judged again.
- * @param command - An allowed command.
- * @returns The whole length of a lockfile-only command; else the length of `node` and its script path.
+ * Reports whether a mention starts a command: after its line's start, or
+ * its line's last operator if that is neither escaped nor part of a
+ * redirection, only `!`, `{` and reserved words come before it.
+ * @param text - One reading of a run script.
+ * @param index - Where the mention starts.
+ * @returns Whether bash would run the mention as a command.
  */
-function allowedLength(command: string): number {
-  return isLockfileOnly(command) ? command.length : (LOCAL_SCRIPT.exec(command)?.[0].length ?? 0);
+function startsCommand(text: string, index: number): boolean {
+  const line = text.slice(text.lastIndexOf('\n', index - 1) + 1, index);
+  const cut = Math.max(...[';', '&', '|', '('].map((operator) => line.lastIndexOf(operator)));
+  return !NOT_AN_OPERATOR.test(line.slice(0, cut + 1)) && COMMAND_START.test(line.slice(cut + 1));
+}
+
+/**
+ * Judges a command that starts with a package tool's name against the allowed forms.
+ * @param root - Repository root.
+ * @param command - The script, from the tool's name on.
+ * @param elsewhere - Whether the script may run outside the workspace root, so only a workspace path names a repository file.
+ * @returns The allowed form's length and what its script imports, or undefined when it is none.
+ */
+function allowedForm(root: string, command: string, elsewhere: boolean): IAllowedForm | undefined {
+  const span = COMMAND.exec(command)?.[0] ?? '';
+  if (isLockfileOnly(span)) return { length: span.length, findings: [] };
+  const [match = '', , workspace, script = ''] = LOCAL_SCRIPT.exec(command) ?? [];
+  const path = posix.normalize(script);
+  const anchored = workspace !== undefined || !elsewhere;
+  if (match === '' || !anchored || !/^(?:scripts|config)\//.test(path) || !isOwnFile(path)) return undefined;
+  return { length: match.length, findings: importFindings({ root, seen: new Set() }, path) };
 }
 
 /**
  * Reports whether an npm command can only write the lockfile from metadata.
- * @param command - The command, from `npm` on.
+ * @param command - The command, from `npm` to its end.
  * @returns Whether it is an allowed lockfile-only command, every word of which is known.
  */
 function isLockfileOnly(command: string): boolean {
   const verb = LOCKFILE_ONLY.exec(command)?.[0];
   if (verb === undefined) return false;
-  const words = command.slice(verb.length).split(/\s+/).filter((word) => word !== '');
+  const words = command.slice(verb.length).split(/[ \t]+/).filter((word) => word !== '');
   const known = words.every((word) => !FLAG_VALUE.test(word) && (NPM_FLAGS.has(word) || PACKAGE_SPEC.test(word)));
   return known && words.includes('--package-lock-only') && words.includes('--ignore-scripts');
+}
+
+/**
+ * Names each ANSI-C string whose escapes can spell a name, such as `$'\x6e'pm`.
+ * @param text - One reading of a run script.
+ * @returns One finding per such string; `$'\t'` and other escapes that spell no letter pass.
+ */
+function escapeFindings(text: string): string[] {
+  const bodies = [...text.matchAll(ANSI_C)].map(([, body = '']) => body);
+  return bodies.filter((body) => SPELLING_ESCAPE.test(body.replace(/\\\\/g, ''))).map((body) => `escapes in $'${body}'`);
+}
+
+/**
+ * Names each mention left once quotes, a `$` before a quote and backslashes are removed.
+ * @param text - One reading of a run script, its allowed forms blanked.
+ * @returns Each mention, up to the end of its command.
+ */
+function mentionFindings(text: string): string[] {
+  const plain = text.replace(QUOTING, '');
+  return [...plain.matchAll(new RegExp(TOOL.source, 'gi'))].map(({ index }) => display(plain.slice(index)));
+}
+
+/**
+ * Shows a mention as one line.
+ * @param command - The script, from the mention on.
+ * @returns The mention's command, its words separated by single spaces.
+ */
+function display(command: string): string {
+  return (COMMAND.exec(command)?.[0] ?? '').split(/[ \t]+/).filter((word) => word !== '').join(' ');
 }
 
 /**
