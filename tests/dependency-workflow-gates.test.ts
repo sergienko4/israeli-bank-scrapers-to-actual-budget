@@ -2160,6 +2160,9 @@ describe('privileged jobs run no package code', () => {
     'scripts/element-require.mjs': "module['require']('yaml');\n",
     'scripts/builtin.mjs': "process.getBuiltinModule('module').createRequire(import.meta.url)('yaml');\n",
     'scripts/builtin-name.mjs': "const { getBuiltinModule } = process;\ngetBuiltinModule('node:module');\n",
+    'scripts/paren-loader.mjs': "(process.getBuiltinModule)('module').createRequire(import.meta.url)('yaml');\n",
+    'scripts/call-loader.mjs': "require.call(null, 'yaml');\n",
+    'scripts/alias-loader.mjs': "const load = process.getBuiltinModule;\nload('module');\n",
     '.github/actions/wd/action.yml': composite({ run: 'node scripts/ok.mjs', shell: 'bash', 'working-directory': 'nested' }),
     'scripts/cycle-a.mjs': "import './cycle-b.mjs';\n",
     'scripts/cycle-b.mjs': "import './cycle-a.mjs';\n",
@@ -2226,6 +2229,9 @@ describe('privileged jobs run no package code', () => {
     ['a secret by index', { env: { T: "${{ secrets['ANY'] }}" } }, {}],
     ['the whole secrets context', { env: { T: '${{ toJSON(secrets) }}' } }, {}],
     ['the whole secrets context over several lines', { env: { T: '${{ toJSON(\n  secrets\n) }}' } }, {}],
+    ['every secret through a filter', { env: { T: '${{ toJSON(secrets.*) }}' } }, {}],
+    ['every secret joined', { env: { T: "${{ join(secrets.*, ',') }}" } }, {}],
+    ['the whole secrets context after a quoted brace', { env: { T: "${{ format('}}', toJSON(secrets)) }}" } }, {}],
     ['RELEASE_TOKEN in the workflow env', {}, { env: { T: '${{ secrets.RELEASE_TOKEN }}' } }],
     ['packages: write', { permissions: { packages: 'write' } }, {}],
     ['write-all', { permissions: 'write-all' }, {}],
@@ -2241,8 +2247,18 @@ describe('privileged jobs run no package code', () => {
     expect(guard({ steps: [login, { run: 'npm ci' }] })).toEqual({ 'w.yml:j': ['npm ci'] });
   });
 
+  it('reads an expression with an unclosed quote in linear time', () => {
+    const unclosed = "${{ '" + "a''".repeat(25) + "a'' }}";
+    const started = performance.now();
+    const found = guard({ env: { T: unclosed }, steps: [{ run: 'npm ci' }] });
+
+    expect({ found, fast: performance.now() - started < 1000 }).toEqual({ found: {}, fast: true });
+  });
+
   it.each([
     ['another secret', { env: { T: '${{ secrets.SONAR_TOKEN }}' } }],
+    ['a longer name that starts with a guarded one', { env: { T: '${{ secrets.RELEASE_TOKEN_OLD }}' } }],
+    ['the word secrets outside an expression', { env: { T: 'no secrets here' }, steps: [{ name: 'Scan for secrets', run: 'npm ci' }] }],
     ['packages: read', { permissions: { packages: 'read' } }],
     ['no secret', {}],
   ])('leaves a job that holds %s alone', (_case, job) => {
@@ -2338,7 +2354,14 @@ describe('privileged jobs run no package code', () => {
     ['a script that calls require by a quoted name', 'node scripts/element-require.mjs', ['scripts/element-require.mjs imports yaml']],
     ['a script after env -C', 'env -C nested node scripts/ok.mjs', ['node scripts/ok.mjs']],
     ['a script that loads the module built-in at run time', 'node scripts/builtin.mjs', ['scripts/builtin.mjs imports module']],
-    ['a script that loads a built-in by a bare name', 'node scripts/builtin-name.mjs', ['scripts/builtin-name.mjs imports node:module']],
+    [
+      'a script that loads a built-in by a bare name',
+      'node scripts/builtin-name.mjs',
+      ['scripts/builtin-name.mjs imports a computed specifier', 'scripts/builtin-name.mjs imports node:module'],
+    ],
+    ['a script that calls a loader in parentheses', 'node scripts/paren-loader.mjs', ['scripts/paren-loader.mjs imports module']],
+    ['a script that calls a loader through call', 'node scripts/call-loader.mjs', ['scripts/call-loader.mjs imports a computed specifier']],
+    ['a script that calls a loader by another name', 'node scripts/alias-loader.mjs', ['scripts/alias-loader.mjs imports a computed specifier']],
     ['a relative script after a change of directory', 'cd nested && node scripts/ok.mjs', ['node scripts/ok.mjs']],
     ['a relative script after pushd', 'pushd nested; node scripts/ok.mjs', ['node scripts/ok.mjs']],
   ])('refuses %s in a privileged run step', (_case, run, expected) => {

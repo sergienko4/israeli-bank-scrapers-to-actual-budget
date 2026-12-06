@@ -1,15 +1,15 @@
 /**
  * Guards the privilege split of the workflows against accidental edits.
  *
- * A privileged job holds a release credential: any string in it or in the
- * workflow env names RELEASE_TOKEN, GIST_SECRET or DOCKERHUB_TOKEN (in any
- * case), indexes or serialises the whole `secrets` context; or it passes
- * `secrets: inherit`, or holds `packages: write` or `write-all` at job or
- * workflow level. Such a job, and every local action it runs, may name a
- * package tool (npm, npx, node, yarn, pnpm, corepack, bun or deno, in any
- * case, including within a name such as `node_modules` or `NODE_OPTIONS`, in
- * a run script, a shell or an env variable's name or value) in two forms
- * only:
+ * A privileged job holds a release credential: a `${{ }}` expression in it
+ * or in the workflow env names RELEASE_TOKEN, GIST_SECRET or DOCKERHUB_TOKEN
+ * (in any case), or reads the `secrets` context other than by one name (an
+ * index, `secrets.*`, or the whole context); or it passes `secrets: inherit`,
+ * or holds `packages: write` or `write-all` at job or workflow level. Such
+ * a job, and every local action it runs, may name a package tool (npm, npx,
+ * node, yarn, pnpm, corepack, bun or deno, in any case, including within a
+ * name such as `node_modules` or `NODE_OPTIONS`, in a run script, a shell or
+ * an env variable's name or value) in two forms only:
  * - `npm update`, `npm install` or `npm audit fix` with `--package-lock-only`
  *   and `--ignore-scripts`, where every other word is `--save-exact`,
  *   `--no-audit`, `--no-fund` or a registry package name with an optional
@@ -21,8 +21,10 @@
  *   `$GITHUB_WORKSPACE`, or relative to it when nothing in the step can move
  *   it elsewhere: no `working-directory`, and no `cd`, `pushd`, `popd`, `-C`
  *   or `--chdir` in the script. Imports are read with the TypeScript parser:
- *   `import`, `export … from`, `import()`, and calls to `require` or
- *   `getBuiltinModule`, by name or as a property such as `module.require`.
+ *   `import`, `export … from`, `import()`, and direct calls to `require` or
+ *   `getBuiltinModule`, by name or as a property such as `module.require`,
+ *   in any parentheses. Any other use of those names, such as `.call` or a
+ *   copy under another name, counts as a computed import.
  * A mention inside a word of an allowed form, such as `@types/node` or
  * `scripts/node.mjs`, is part of that form. Files under any `node_modules`
  * folder are package code, never the repository's own. Remote actions must
@@ -34,11 +36,11 @@
  * next `;`, `&`, `|`, `)`, `#`, backtick or line end, so a mention in a
  * comment or a message counts too: reword it. Out of scope by design:
  * indirection (a variable, a `${{ }}` expression, `eval`, an executable
- * script file, brace or glob expansion, a symbolic link, an aliased loader,
- * a redefined `GITHUB_WORKSPACE`), code a script loads or starts through
- * other runtime interfaces (child processes, workers, `vm`,
- * `process.dlopen`), npm or node configuration files, what an allowed remote
- * action does inside, and what a downloaded artifact holds. The job split
+ * script file, brace or glob expansion, a symbolic link, a redefined
+ * `GITHUB_WORKSPACE`), code a script loads or starts through other runtime
+ * interfaces (child processes, workers, `vm`, `process.dlopen`), npm or node
+ * configuration files, what an allowed remote action does inside, and what a
+ * downloaded artifact holds. The job split
  * keeps package code away from the credentials; this check keeps an edit
  * from undoing it by accident.
  */
@@ -49,9 +51,15 @@ import { join, posix } from 'node:path';
 import ts from 'typescript';
 import { parse } from 'yaml';
 
-/** A guarded secret by name, or a read of the whole `secrets` context. */
-const PRIVILEGED_SECRET =
-  /\bsecrets\s*(?:\.\s*(?:RELEASE_TOKEN|GIST_SECRET|DOCKERHUB_TOKEN)\b|\[)|\btoJSON\s*\(\s*secrets\s*\)/i;
+/**
+ * A `${{ }}` expression; a quoted `}}` inside it does not end it. A quoted
+ * string may not end right before another quote, so `''` is read one way
+ * only, as an escaped quote, and the match takes linear time.
+ */
+const EXPRESSION = /\$\{\{(?:'(?:[^']|'')*'(?!')|[^'}]|\}(?!\}))*\}\}/g;
+
+/** In an expression: a guarded secret by name, or a read of the `secrets` context other than by one name. */
+const PRIVILEGED_SECRET = /\bsecrets\b(?:\s*\.\s*(?:RELEASE_TOKEN|GIST_SECRET|DOCKERHUB_TOKEN)\b|(?!\s*\.\s*[a-z_]))/i;
 
 /** A package tool's name, alone or leading a name such as `node_modules`. */
 const TOOL = /(?<![\w.-])(?:npm|npx|node|yarn|pnpm|corepack|bun|deno)(?![a-z0-9-])/i;
@@ -77,7 +85,7 @@ const LOCAL_SCRIPT = /^node\s+(\$\{?GITHUB_WORKSPACE\}?\/)?((?:scripts|config)\/
 /** A word in a run script that can change its working folder. */
 const CHANGES_DIRECTORY = /(?:^|[\s;&|(`{])(?:(?:cd|pushd|popd)(?![\w.-])|-C|--chdir)/m;
 
-/** Calls that load a module by name. */
+/** Names of functions that load a module. */
 const LOADERS = new Set(['require', 'getBuiltinModule']);
 
 /** Remote actions a privileged job may run. */
@@ -176,11 +184,20 @@ function workflowFindings(root: string, name: string): [string, string[]][] {
  */
 function isPrivileged(workflow: IWorkflow, job: IJob): boolean {
   return (
-    stringsOf([workflow.env, job]).some((text) => PRIVILEGED_SECRET.test(text)) ||
+    stringsOf([workflow.env, job]).some(readsGuardedSecret) ||
     job.secrets === 'inherit' ||
     writesPackages(workflow.permissions) ||
     writesPackages(job.permissions)
   );
+}
+
+/**
+ * Reports whether a string's `${{ }}` expressions can read a guarded secret.
+ * @param text - A string from the workflow.
+ * @returns Whether an expression names a guarded secret or reads the `secrets` context other than by one name.
+ */
+function readsGuardedSecret(text: string): boolean {
+  return (text.match(EXPRESSION) ?? []).some((expression) => PRIVILEGED_SECRET.test(expression));
 }
 
 /**
@@ -376,28 +393,33 @@ function specifiersOf(text: string): string[] {
 }
 
 /**
- * Reads what one syntax node loads.
+ * Reads what one syntax node loads. A loader's name used other than in a
+ * direct call, such as through `.call` or a copy, loads a computed specifier.
  * @param node - Syntax node.
  * @returns The specifier, empty when computed, or undefined when the node loads nothing.
  */
 function loadedBy(node: ts.Node): string | undefined {
   if (ts.isImportDeclaration(node)) return literalText(node.moduleSpecifier);
   if (ts.isExportDeclaration(node)) return node.moduleSpecifier && literalText(node.moduleSpecifier);
-  if (!ts.isCallExpression(node)) return undefined;
-  const callee = node.expression;
-  const loads = callee.kind === ts.SyntaxKind.ImportKeyword || LOADERS.has(calleeName(callee));
-  return loads ? literalText(node.arguments[0]) : undefined;
+  if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) return literalText(node.arguments[0]);
+  if (!((ts.isIdentifier(node) || ts.isStringLiteralLike(node)) && LOADERS.has(node.text))) return undefined;
+  const call = callOf(node);
+  return call === undefined ? '' : literalText(call.arguments[0]);
 }
 
 /**
- * Names the function a call invokes, as a bare name or a property such as `module.require`.
- * @param callee - The called expression.
- * @returns Its name, or empty when it has none written out.
+ * Finds the call that calls a loader's name directly: by name, as a property
+ * or a quoted property, in any parentheses.
+ * @param name - A loader's name in the syntax tree.
+ * @returns The call, or undefined when the name is used any other way.
  */
-function calleeName(callee: ts.Expression): string {
-  if (ts.isIdentifier(callee)) return callee.text;
-  if (ts.isPropertyAccessExpression(callee)) return callee.name.text;
-  return ts.isElementAccessExpression(callee) ? literalText(callee.argumentExpression) : '';
+function callOf(name: ts.Node): ts.CallExpression | undefined {
+  const holder = name.parent;
+  const property = ts.isPropertyAccessExpression(holder) && holder.name === name;
+  const quoted = ts.isElementAccessExpression(holder) && holder.argumentExpression === name;
+  let callee: ts.Node = property || quoted ? holder : name;
+  while (ts.isParenthesizedExpression(callee.parent)) callee = callee.parent;
+  return ts.isCallExpression(callee.parent) && callee.parent.expression === callee ? callee.parent : undefined;
 }
 
 /**
