@@ -11,8 +11,9 @@ import SessionEpochStore from '../../src/Portal/SessionEpochStore.js';
 import SessionRevocationStore from '../../src/Portal/SessionRevocationStore.js';
 import SessionState from '../../src/Portal/SessionState.js';
 import createNodeFileSystem from '../../src/Storage/NodeFileSystem.js';
+import type { IFileSystem } from '../../src/Storage/FileSystemPort.js';
 import { fakeSessionPayload } from '../helpers/factories.js';
-import { isFail, isSuccess } from '../../src/Types/Index.js';
+import { fail, isFail, isSuccess } from '../../src/Types/Index.js';
 
 const NOW = 1_700_000_000_000;
 const HOUR = 60 * 60 * 1000;
@@ -209,11 +210,55 @@ describe('SessionState', () => {
     });
     state.revoke(revoked.jti ?? '', revoked.expires, { iat: revoked.iat ?? 0, now: NOW + 60 });
     writeFileSync(revocationsPath, 'not-json{');
-    const bumped = state.bumpPast(NOW + 10, NOW + 10);
+    const bumped = state.bumpPast(NOW + 10);
     if (isFail(bumped)) throw new Error(bumped.message);
     expect(bumped.data).toBeGreaterThan(NOW + 60);
     writeFileSync(revocationsPath, JSON.stringify({ revoked: [], epoch: bumped.data }));
     expect(isFail(state.check(revoked, NOW + 11))).toBe(true);
+  });
+
+  it('leaves the epoch alone when it already rejects the cookie', () => {
+    const raised = state.bump(NOW + 60);
+    if (isFail(raised)) throw new Error(raised.message);
+    const bumped = state.bumpPast(NOW + 10);
+    if (isFail(bumped)) throw new Error(bumped.message);
+    expect(bumped.data).toBe(raised.data);
+    const current = epoch.current();
+    if (isFail(current)) throw new Error(current.message);
+    expect(current.data).toBe(raised.data);
+    expect(isSuccess(state.check(cookie({ iat: raised.data + 1 }), NOW + 121))).toBe(true);
+  });
+
+  it('keeps sessions issued after the logged-out one across fallback logouts', () => {
+    const signedOut = cookie({ jti: 'jti-a', iat: NOW + 10, expires: NOW + 10 + HOUR });
+    const sibling = cookie({ jti: 'jti-c', iat: NOW + 15, expires: NOW + 15 + HOUR });
+    const first = state.bumpPast(signedOut.iat ?? 0);
+    if (isFail(first)) throw new Error(first.message);
+    expect(isFail(state.check(signedOut, NOW + 21))).toBe(true);
+    expect(isSuccess(state.check(sibling, NOW + 21))).toBe(true);
+    const other = cookie({ jti: 'jti-b', iat: NOW + 30, expires: NOW + 30 + HOUR });
+    state.revoke(other.jti ?? '', other.expires, { iat: other.iat ?? 0, now: NOW + 40 });
+    const later = cookie({ jti: 'jti-d', iat: NOW + 35, expires: NOW + 35 + HOUR });
+    const repeat = state.bumpPast(signedOut.iat ?? 0);
+    if (isFail(repeat)) throw new Error(repeat.message);
+    expect(isFail(state.check(other, NOW + 51))).toBe(true);
+    expect(isSuccess(state.check(later, NOW + 51))).toBe(true);
+  });
+
+  it('still fails a repeated fallback logout whose epoch file cannot be made durable', () => {
+    const real = createNodeFileSystem();
+    let failSync = false;
+    const wrapped: IFileSystem = {
+      ...real,
+      syncDirectory: (directoryPath) => (failSync
+        ? fail('EIO')
+        : real.syncDirectory(directoryPath)),
+    };
+    const flaky = new SessionState(revocations, new SessionEpochStore(wrapped, epochPath));
+    const first = flaky.bumpPast(NOW + 10);
+    if (isFail(first)) throw new Error(first.message);
+    failSync = true;
+    expect(isFail(flaky.bumpPast(NOW + 10))).toBe(true);
   });
 
   it('records revocation damage before refusing to issue a token', () => {

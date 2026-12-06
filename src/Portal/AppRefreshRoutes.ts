@@ -13,7 +13,10 @@
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
-import { fail, isFail, type Procedure, succeed } from '../Types/Index.js';
+import { getLogger } from '../Logger/Index.js';
+import {
+  fail, type IProcedureFailure, isFail, isSuccess, type Procedure, succeed,
+} from '../Types/Index.js';
 import {
   APP_UNCONFIGURED,
   type IGrantedTokens,
@@ -21,6 +24,7 @@ import {
   INVALID_REQUEST,
   isField,
   MINUTE_MS,
+  refuseGrant,
   tokenResponse,
 } from './AppTokenRoutes.js';
 import type {
@@ -34,13 +38,29 @@ import {
   type IPortalRuntime,
   type RuntimeAccessor,
 } from './PortalRuntime.js';
-import { createSession, type ISessionPayload } from './PortalSession.js';
+import { createSession, type ISessionPayload, SESSION_NOT_ISSUED } from './PortalSession.js';
+import type SessionState from './SessionState.js';
+
+/** Failure status of a record whose credentials or factors no longer earn access. */
+const DRIFTED = 'drifted';
 
 /** Collaborators the refresh endpoints need, injected to avoid an import cycle. */
 export interface IAppRefreshDeps {
   live: RuntimeAccessor;
   /** Opens the refresh-token store with the lifetime new tokens get. */
   openTokens: AppTokenOpener;
+  /** Durable session state every minted access token reserves its issue time from. */
+  state: SessionState;
+}
+
+/** What one rotation works with. */
+export interface IRotationDeps {
+  /** The token store opened for this request. */
+  tokens: AppTokenStore;
+  /** Live portal runtime. */
+  runtime: IPortalRuntime;
+  /** Durable session state the access token's issue time is reserved from. */
+  state: SessionState;
 }
 
 /**
@@ -75,48 +95,95 @@ function sessionOfRecord(record: IAppTokenRecord, expires: number): ISessionPayl
 }
 
 /**
- * Re-checks a rotated record against the live configuration, destroying the
- * family when it no longer earns the access it was originally granted.
- * @param issued - The freshly rotated token pair.
- * @param tokens - The token store opened for this request.
- * @param runtime - Live portal runtime.
- * @returns Procedure with the pair, or a failure naming `invalid_grant`.
+ * Reserves the issue time of the access token a rotation will mint.
+ * @param state - Durable session state.
+ * @returns Procedure with the issue time, or a failure naming `SESSION_NOT_ISSUED`.
  */
-function validateRotation(
-  issued: IIssuedToken,
-  tokens: AppTokenStore,
-  runtime: IPortalRuntime,
-): Procedure<IIssuedToken> {
-  const { record } = issued;
+function reserveIssueTime(state: SessionState): Procedure<number> {
+  const reserved = state.issueTime();
+  if (isSuccess(reserved)) return reserved;
+  getLogger().warn('App refresh deferred: no session issue time could be reserved', {
+    event: 'refresh-deferred',
+  });
+  return fail(SESSION_NOT_ISSUED);
+}
+
+/**
+ * Decides whether a record may rotate: it must still earn the access it was
+ * granted, and only then is an issue time reserved for its access token. It
+ * runs inside the rotation's read, so a refusal saves nothing.
+ * @param record - The record the app presented, live or within its overlap.
+ * @param deps - The token store, runtime and session state of this rotation.
+ * @returns Procedure with the issue time, or a failure: `DRIFTED` status when
+ *   the record no longer qualifies, `SESSION_NOT_ISSUED` when nothing could be
+ *   reserved.
+ */
+function admitRecord(record: IAppTokenRecord, deps: IRotationDeps): Procedure<number> {
   const session = sessionOfRecord(record, record.expiresAt);
-  const isDrifted = record.fingerprint !== credentialFingerprint(runtime);
-  const isStillAllowed = isAuthorized(session, runtime.authMode);
-  if (!isDrifted && isStillAllowed) return succeed(issued);
-  tokens.revokeFamily(record.familyId);
+  const isDrifted = record.fingerprint !== credentialFingerprint(deps.runtime);
+  const isStillAllowed = isAuthorized(session, deps.runtime.authMode);
+  if (isDrifted || !isStillAllowed) return fail(INVALID_GRANT, { status: DRIFTED });
+  return reserveIssueTime(deps.state);
+}
+
+/**
+ * Turns a refused rotation into the answer the app gets, destroying the family
+ * of a record that no longer qualifies.
+ * @param refused - Why the rotation was refused.
+ * @param presented - The refresh token and the instant its rotation ran at.
+ * @param presented.token - The refresh token presented by the app.
+ * @param presented.now - The instant the refused rotation ran at.
+ * @param tokens - The token store opened for this request.
+ * @returns `SESSION_NOT_ISSUED` unchanged, and `invalid_grant` for anything else.
+ */
+function refuseRotation(
+  refused: IProcedureFailure,
+  presented: { readonly token: string; readonly now: number },
+  tokens: AppTokenStore,
+): IProcedureFailure {
+  if (refused.message === SESSION_NOT_ISSUED) return refused;
+  if (refused.status === DRIFTED) tokens.revokeByToken(presented.token, presented.now);
   return fail(INVALID_GRANT);
 }
 
 /**
- * Rotates a refresh token and mints the access token that goes with it.
- * @param token - The refresh token presented by the app.
- * @param tokens - The token store opened for this request.
+ * Mints the access token for an admitted rotation and shapes the response.
+ * @param issued - The rotated token pair.
  * @param runtime - Live portal runtime.
- * @returns Procedure with the response body, or a failure naming `invalid_grant`.
+ * @param issuedAt - The issue time reserved for the access token.
+ * @returns The response body handed to the app.
  */
-export function rotateTokens(
-  token: string,
-  tokens: AppTokenStore,
-  runtime: IPortalRuntime,
-): Procedure<IGrantedTokens> {
-  const rotated = tokens.rotate(token);
-  if (isFail(rotated)) return fail(INVALID_GRANT);
-  const checked = validateRotation(rotated.data, tokens, runtime);
-  if (isFail(checked)) return checked;
+function mintPair(
+  issued: IIssuedToken, runtime: IPortalRuntime, issuedAt: number,
+): IGrantedTokens {
   const minutes = runtime.app.accessTokenTtlMinutes;
   const ttlMs = minutes * MINUTE_MS;
-  const claims = sessionOfRecord(checked.data.record, Date.now() + ttlMs);
-  const accessToken = createSession(claims, runtime.sessionSecret, ttlMs);
-  const body = tokenResponse(checked.data, accessToken, minutes);
+  const claims = sessionOfRecord(issued.record, issuedAt + ttlMs);
+  const accessToken = createSession(claims, runtime.sessionSecret, { ttlMs, issuedAt });
+  return tokenResponse(issued, accessToken, minutes);
+}
+
+/**
+ * Rotates a refresh token and mints the access token that goes with it. The
+ * issue time is reserved inside the rotation, before it is saved, so a
+ * session-state outage leaves the token unrotated for a retry, and a token
+ * that is unknown, replayed or no longer qualifies never reserves one.
+ * @param token - The refresh token presented by the app.
+ * @param deps - The token store, runtime and session state of this rotation.
+ * @returns Procedure with the response body, or a failure naming
+ *   `SESSION_NOT_ISSUED` or `invalid_grant`.
+ */
+export function rotateTokens(token: string, deps: IRotationDeps): Procedure<IGrantedTokens> {
+  /**
+   * Admits the presented record for this rotation.
+   * @param record - The record the app presented.
+   * @returns Procedure with the reserved issue time, or why it was refused.
+   */
+  const gate = (record: IAppTokenRecord): Procedure<number> => admitRecord(record, deps);
+  const now = Date.now();
+  const rotated = deps.tokens.rotateWith(token, { gate, now });
+  if (isFail(rotated)) return refuseRotation(rotated, { token, now }, deps.tokens);
+  const body = mintPair(rotated.data, deps.runtime, rotated.data.admitted);
   return succeed(body);
 }
 
@@ -137,8 +204,8 @@ function handleRefresh(
   const parsed = parseRefreshBody(req.body);
   if (isFail(parsed)) return reply.code(400).send({ error: INVALID_REQUEST });
   const tokens = deps.openTokens(runtime.app.refreshTokenTtlDays);
-  const granted = rotateTokens(parsed.data, tokens, runtime);
-  if (isFail(granted)) return reply.code(400).send({ error: INVALID_GRANT });
+  const granted = rotateTokens(parsed.data, { tokens, runtime, state: deps.state });
+  if (isFail(granted)) return refuseGrant(reply, granted.message);
   return reply.code(200).send(granted.data);
 }
 

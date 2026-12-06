@@ -10,7 +10,7 @@ import {
   AppTokenStore, DEFAULT_REFRESH_TTL_DAYS, resolveAppTokensPath, ROTATION_OVERLAP_MS,
 } from '../../src/Portal/AppTokenStore.js';
 import createNodeFileSystem from '../../src/Storage/NodeFileSystem.js';
-import { isFail, isSuccess } from '../../src/Types/Index.js';
+import { fail, isFail, isSuccess, succeed } from '../../src/Types/Index.js';
 import FakeFileSystem from '../storage/FakeFileSystem.js';
 
 const NOW = 1_700_000_000_000;
@@ -157,6 +157,48 @@ describe('AppTokenStore', () => {
       if (!isSuccess(second)) throw new Error('expected rotation to succeed');
       store.rotate(first.token, PAST_OVERLAP);
       expect(isFail(store.rotate(second.data.token, PAST_OVERLAP + 1))).toBe(true);
+    });
+  });
+
+  describe('rotateWith', () => {
+    const refuse = (): ReturnType<typeof fail> => fail('closed');
+
+    it('hands the gate the presented record and returns what it admitted', () => {
+      const issued = store.issue(GRANT, NOW);
+      const gate = vi.fn(() => succeed(42));
+      const result = store.rotateWith(issued.token, { gate, now: NOW + 1000 });
+      if (!isSuccess(result)) throw new Error('expected rotation to succeed');
+      expect(result.data.admitted).toBe(42);
+      expect(gate).toHaveBeenCalledWith(expect.objectContaining({ id: issued.record.id }));
+    });
+
+    it('saves nothing when the gate refuses a live token', () => {
+      const issued = store.issue(GRANT, NOW);
+      const before = readFileSync(file, 'utf8');
+      const result = store.rotateWith(issued.token, { gate: refuse, now: NOW + 1000 });
+      expect(isFail(result) && result.message).toBe('closed');
+      expect(readFileSync(file, 'utf8')).toBe(before);
+      expect(isSuccess(store.rotate(issued.token, PAST_OVERLAP))).toBe(true);
+    });
+
+    it('saves nothing when the gate refuses a spent token within the overlap', () => {
+      const first = store.issue(GRANT, NOW);
+      const second = store.rotate(first.token, NOW + 1000);
+      if (!isSuccess(second)) throw new Error('expected rotation to succeed');
+      const before = readFileSync(file, 'utf8');
+      const result = store.rotateWith(first.token, { gate: refuse, now: NOW + 2000 });
+      expect(isFail(result) && result.message).toBe('closed');
+      expect(readFileSync(file, 'utf8')).toBe(before);
+    });
+
+    it('never consults the gate for a replay, which still revokes the family', () => {
+      const first = store.issue(GRANT, NOW);
+      store.rotate(first.token, NOW + 1000);
+      const gate = vi.fn(refuse);
+      const replay = store.rotateWith(first.token, { gate, now: PAST_OVERLAP });
+      expect(isFail(replay) && replay.status).toBe('reused');
+      expect(gate).not.toHaveBeenCalled();
+      expect(store.list(PAST_OVERLAP)).toHaveLength(0);
     });
   });
 

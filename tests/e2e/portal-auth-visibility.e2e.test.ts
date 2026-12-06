@@ -6,7 +6,8 @@
  *     guard (400), so the session cookie was never cleared. The frontend fix only
  *     declares a JSON content-type when a body exists; this test proves logout
  *     returns 200 and the session is actually gone (a fresh visit lands back on
- *     the login form instead of auto-loading the app).
+ *     the login form instead of auto-loading the app), and that a cookie copied
+ *     before logout is refused afterwards because logout revokes it server-side.
  *  2. "Google config showed before it was selected": the manifest now gates the
  *     Google OAuth group behind `showWhen: authMode in {google, both}`, so the
  *     group must be hidden under password auth and appear only once the user
@@ -124,7 +125,7 @@ describe('Portal auth-affordance E2E', () => {
     }
   }, 120_000);
 
-  it('logs out cleanly (200) and clears the session', async () => {
+  it('logs out cleanly (200), clears the session and refuses a copied cookie', async () => {
     let server: IPortalServer | undefined;
     let context: BrowserContext | undefined;
     try {
@@ -133,6 +134,8 @@ describe('Portal auth-affordance E2E', () => {
       context = opened.context;
       const { page } = opened;
       await loginOk(page);
+      const copied = (await context.cookies()).find((c) => c.name === 'portal_session');
+      expect(copied).toBeDefined();
 
       const [res] = await Promise.all([
         page.waitForResponse((r) => r.url().includes('/auth/logout')),
@@ -147,6 +150,12 @@ describe('Portal auth-affordance E2E', () => {
       // shell instead of the password prompt.
       await page.waitForSelector('#pw', { state: 'visible' });
       expect(await page.locator('#app').isHidden()).toBe(true);
+
+      // A cookie copied before logout (outside the browser) is dead server-side.
+      const replay = await fetch(`${server.baseUrl}/api/config`, {
+        headers: { cookie: `portal_session=${copied?.value ?? ''}` },
+      });
+      expect(replay.status).toBe(401);
     } finally {
       await teardown(server, context);
     }

@@ -1,20 +1,36 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import Fastify, { type FastifyInstance, type LightMyRequestResponse } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { registerAppRefreshRoutes } from '../../src/Portal/AppRefreshRoutes.js';
+import { registerAppRefreshRoutes, rotateTokens } from '../../src/Portal/AppRefreshRoutes.js';
 import {
   AppTokenStore, ROTATION_OVERLAP_MS, type TokenGrant,
 } from '../../src/Portal/AppTokenStore.js';
+import { MINUTE_MS } from '../../src/Portal/AppTokenRoutes.js';
 import { credentialFingerprint, type IPortalRuntime } from '../../src/Portal/PortalRuntime.js';
+import { SESSION_NOT_ISSUED } from '../../src/Portal/PortalSession.js';
 import { verifyToken } from '../../src/Portal/PortalTokenAuth.js';
-import { succeed } from '../../src/Types/Index.js';
+import type SessionEpochStore from '../../src/Portal/SessionEpochStore.js';
+import type SessionState from '../../src/Portal/SessionState.js';
+import { fail, isFail, succeed } from '../../src/Types/Index.js';
 import createNodeFileSystem from '../../src/Storage/NodeFileSystem.js';
+import openSessionState from '../helpers/openSessionState.js';
 import { fakePortalConfig, fakePortalRuntime } from '../helpers/portalFactories.js';
 import FakeFileSystem from '../storage/FakeFileSystem.js';
+
+const { mockLogger } = vi.hoisted(() => ({
+  mockLogger: { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
+
+vi.mock('../../src/Logger/Index.js', () => ({
+  getLogger: () => mockLogger,
+  createLogger: vi.fn(),
+  getLogBuffer: vi.fn(),
+  deriveLogFormat: vi.fn(() => 'words'),
+}));
 
 const REDIRECT = 'bankimporter://auth';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -24,6 +40,9 @@ let tokens: AppTokenStore;
 let runtime: IPortalRuntime;
 let dir: string;
 let unreadableToken: string;
+let state: SessionState;
+let epoch: SessionEpochStore;
+let epochPath: string;
 
 /**
  * Builds a runtime with app sign-in enabled.
@@ -82,12 +101,15 @@ describe('AppRefreshRoutes', () => {
     tokens = new AppTokenStore(createNodeFileSystem(), path);
     const openTokens = (ttlDays: number): AppTokenStore =>
       new AppTokenStore(createNodeFileSystem(), path, ttlDays);
+    ({ state, epoch, epochPath } = openSessionState(dir));
     app = Fastify({ logger: false });
-    registerAppRefreshRoutes(app, { live: () => runtime, openTokens });
+    registerAppRefreshRoutes(app, { live: () => runtime, openTokens, state });
     await app.ready();
   });
   afterEach(async () => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.clearAllMocks();
     await app.close();
     rmSync(dir, { recursive: true, force: true });
   });
@@ -167,6 +189,21 @@ describe('AppRefreshRoutes', () => {
     expect(tokens.list()).toHaveLength(0);
   });
 
+  it('revokes a drifted re-grant at the instant its rotation was refused', () => {
+    const issued = tokens.issue({
+      deviceName: 'Pixel', factors: { google: false, password: true },
+      fingerprint: credentialFingerprint(runtime),
+    });
+    const rotatedAt = issued.record.expiresAt - 1000;
+    if (isFail(tokens.rotate(issued.token, rotatedAt))) throw new Error('expected rotation');
+    const presentedAt = rotatedAt + ROTATION_OVERLAP_MS;
+    runtime = enabledRuntime('both');
+    vi.spyOn(Date, 'now').mockReturnValueOnce(presentedAt).mockReturnValue(presentedAt + 1);
+    const refused = rotateTokens(issued.token, { tokens, runtime, state });
+    expect(isFail(refused) && refused.message).toBe('invalid_grant');
+    expect(tokens.list(presentedAt + 1)).toHaveLength(0);
+  });
+
   it('refuses a token minted against different credentials', async () => {
     const token = issueToken({ fingerprint: 'stale-fingerprint' });
     const res = await post('/auth/app/refresh', { refreshToken: token });
@@ -191,6 +228,89 @@ describe('AppRefreshRoutes', () => {
     expect(res.statusCode).toBe(200);
     const [rotated] = tokens.list();
     expect(rotated.expiresAt - rotated.issuedAt).toBe(7 * DAY_MS);
+  });
+
+  describe('issue-time reservation', () => {
+    const accessOptions = (): Parameters<typeof verifyToken>[2] => (
+      { expected: 'access', familyStatus: () => succeed(true), state }
+    );
+
+    it('answers 503 without rotating when no issue time can be reserved', async () => {
+      const token = issueToken();
+      vi.spyOn(state, 'issueTime').mockReturnValueOnce(fail('Session state is unavailable'));
+      const refused = await post('/auth/app/refresh', { refreshToken: token });
+      expect(refused.statusCode).toBe(503);
+      expect(refused.json()).toEqual({ error: SESSION_NOT_ISSUED });
+      expect(mockLogger.warn).toHaveBeenCalledWith(
+        expect.any(String), { event: 'refresh-deferred' },
+      );
+      passOverlap();
+      const retry = await post('/auth/app/refresh', { refreshToken: token });
+      expect(retry.statusCode).toBe(200);
+    });
+
+    it('refuses an unknown refresh token without writing the session epoch', async () => {
+      const before = readFileSync(epochPath, 'utf8');
+      const issueTime = vi.spyOn(state, 'issueTime');
+      const res = await post('/auth/app/refresh', { refreshToken: 'nope' });
+      expect(res.json().error).toBe('invalid_grant');
+      expect(issueTime).not.toHaveBeenCalled();
+      expect(readFileSync(epochPath, 'utf8')).toBe(before);
+    });
+
+    it('mints an access token the session state accepts while the epoch is ahead of the clock', async () => {
+      const raised = epoch.bump(Date.now() + MINUTE_MS);
+      if (isFail(raised)) throw new Error(raised.message);
+      const res = await post('/auth/app/refresh', { refreshToken: issueToken() });
+      expect(res.statusCode).toBe(200);
+      expect(verifyToken(res.json().accessToken, runtime, accessOptions()).success).toBe(true);
+    });
+
+    it('leaves the token unrotated when the reservation fails, even if a lookup would miss it', async () => {
+      const token = issueToken();
+      vi.spyOn(AppTokenStore.prototype, 'findByToken').mockReturnValue(undefined);
+      vi.spyOn(state, 'issueTime').mockReturnValueOnce(fail('Session state is unavailable'));
+      const refused = await post('/auth/app/refresh', { refreshToken: token });
+      expect(refused.statusCode).toBe(503);
+      passOverlap();
+      const retry = await post('/auth/app/refresh', { refreshToken: token });
+      expect(retry.statusCode).toBe(200);
+    });
+
+    it('revokes the family of a replayed token even while no issue time can be reserved', async () => {
+      const token = issueToken();
+      const first = await post('/auth/app/refresh', { refreshToken: token });
+      expect(first.statusCode).toBe(200);
+      passOverlap();
+      const issueTime = vi.spyOn(state, 'issueTime').mockReturnValue(fail('Session state is unavailable'));
+      const replay = await post('/auth/app/refresh', { refreshToken: token });
+      expect(replay.statusCode).toBe(400);
+      expect(replay.json().error).toBe('invalid_grant');
+      expect(issueTime).not.toHaveBeenCalled();
+      expect(tokens.list()).toHaveLength(0);
+    });
+
+    it('refuses a signed-out token without writing the session epoch', async () => {
+      const token = issueToken();
+      await post('/auth/app/revoke', { refreshToken: token });
+      const before = readFileSync(epochPath, 'utf8');
+      const issueTime = vi.spyOn(state, 'issueTime');
+      const res = await post('/auth/app/refresh', { refreshToken: token });
+      expect(res.json().error).toBe('invalid_grant');
+      expect(issueTime).not.toHaveBeenCalled();
+      expect(readFileSync(epochPath, 'utf8')).toBe(before);
+    });
+
+    it('refuses a token minted against different credentials without writing the session epoch', async () => {
+      const token = issueToken({ fingerprint: 'stale-fingerprint' });
+      const before = readFileSync(epochPath, 'utf8');
+      const issueTime = vi.spyOn(state, 'issueTime');
+      const res = await post('/auth/app/refresh', { refreshToken: token });
+      expect(res.json().error).toBe('invalid_grant');
+      expect(issueTime).not.toHaveBeenCalled();
+      expect(readFileSync(epochPath, 'utf8')).toBe(before);
+      expect(tokens.list()).toHaveLength(0);
+    });
   });
 
   it('revokes a refresh token and everything issued alongside it', async () => {
@@ -224,7 +344,7 @@ describe('AppRefreshRoutes', () => {
       unreadableToken = issueToken();
       fileSystem.forcedFailures.set('openForRead', 'EACCES');
       app = Fastify({ logger: false });
-      registerAppRefreshRoutes(app, { live: () => runtime, openTokens: () => seeded });
+      registerAppRefreshRoutes(app, { live: () => runtime, openTokens: () => seeded, state });
       await app.ready();
     });
 

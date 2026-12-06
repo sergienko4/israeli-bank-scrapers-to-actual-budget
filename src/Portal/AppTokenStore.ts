@@ -26,10 +26,11 @@ import StorageError from '../Errors/StorageError.js';
 import type { IFileSystem } from '../Storage/FileSystemPort.js';
 import SecureJsonStore from '../Storage/SecureJsonStore.js';
 import type { ISweepReport } from '../Storage/StoreTypes.js';
-import type { Procedure } from '../Types/Index.js';
+import type { IProcedureFailure, Procedure } from '../Types/Index.js';
 import { fail, succeed } from '../Types/Index.js';
 import type { IAppTokenRecord, ILoadedTokens } from './AppTokenRecords.js';
 import loadTokens, { TOKENS_RECORD } from './AppTokenRecords.js';
+import type { IGatedRotation, IRotationCall } from './AppTokenRotation.js';
 
 export type { IAppTokenRecord } from './AppTokenRecords.js';
 
@@ -70,6 +71,14 @@ export type AppTokenOpener = (ttlDays: number) => AppTokenStore;
 export interface IIssuedToken {
   record: IAppTokenRecord;
   token: string;
+}
+
+/**
+ * Admits every record, for a rotation nothing else has to agree to.
+ * @returns A success.
+ */
+function admitAll(): Procedure<true> {
+  return succeed(true as const);
 }
 
 /**
@@ -197,19 +206,36 @@ export class AppTokenStore {
    * @throws StorageError when the current file cannot be read or the new one saved.
    */
   public rotate(token: string, now: number = Date.now()): Procedure<IIssuedToken> {
+    return this.rotateWith(token, { gate: admitAll, now });
+  }
+
+  /**
+   * Rotates as {@link rotate} does, once the gate admits the presented record.
+   * The gate sees only a live token or a spent one its overlap would re-grant;
+   * an unknown token and a replay never reach it, so a replay revokes its
+   * family whatever the gate would have said.
+   * @param token - The plaintext refresh token presented by the client.
+   * @param call - The gate and the current time.
+   * @returns Procedure with the replacement token and what the gate admitted,
+   *   or a failure: the gate's own, unchanged, or the store's reason.
+   * @throws StorageError when the current file cannot be read or the new one saved.
+   */
+  public rotateWith<T>(token: string, call: IRotationCall<T>): Procedure<IGatedRotation<T>> {
     const loaded = this.loadForWrite();
-    const records = unexpired(loaded.records, now);
+    const records = unexpired(loaded.records, call.now);
     const hash = hashToken(token);
     const record = records.find((entry) => entry.tokenHash === hash);
     if (!record) return fail('Unknown refresh token');
-    if (record.revokedAt !== undefined) return this.rotateSpent(loaded, record, now);
-    const issued = this.build(record.familyId, record, now);
-    record.revokedAt = now;
-    record.lastUsedAt = now;
+    if (record.revokedAt !== undefined) return this.rotateSpent(loaded, record, call);
+    const admitted = call.gate(record);
+    if (!admitted.success) return admitted;
+    const issued = this.build(record.familyId, record, call.now);
+    record.revokedAt = call.now;
+    record.lastUsedAt = call.now;
     record.successorId = issued.record.id;
-    record.expiresAt = Math.max(record.expiresAt, now + ROTATION_OVERLAP_MS + 1);
+    record.expiresAt = Math.max(record.expiresAt, call.now + ROTATION_OVERLAP_MS + 1);
     this.save([...records, issued.record], loaded.isIntact);
-    return succeed(issued);
+    return succeed({ ...issued, admitted: admitted.data });
   }
 
   /**
@@ -329,25 +355,28 @@ export class AppTokenStore {
 
   /**
    * Answers a spent token: within the overlap it replaces the unused successor
-   * with a new one, and otherwise it is a replay.
+   * with a new one, once the gate admits it, and otherwise it is a replay.
    * @param loaded - The records as read for this rotation.
    * @param spent - The already-revoked record that was presented.
-   * @param now - Current epoch milliseconds.
-   * @returns Procedure with the replacement token, or the replay failure.
+   * @param call - The gate and the current time.
+   * @returns Procedure with the replacement token, or the gate's or the replay's failure.
    * @throws StorageError when the new file cannot be saved.
    */
-  private rotateSpent(
-    loaded: ILoadedTokens, spent: IAppTokenRecord, now: number,
-  ): Procedure<IIssuedToken> {
+  private rotateSpent<T>(
+    loaded: ILoadedTokens, spent: IAppTokenRecord, call: IRotationCall<T>,
+  ): Procedure<IGatedRotation<T>> {
+    const { now } = call;
     const records = unexpired(loaded.records, now);
     const successor = overlapSuccessor(records, spent, now);
     if (!successor.success) return this.reuseDetected(loaded, spent, now);
+    const admitted = call.gate(spent);
+    if (!admitted.success) return admitted;
     const issued = this.build(spent.familyId, spent, now);
     successor.data.revokedAt = now;
     spent.lastUsedAt = now;
     spent.successorId = issued.record.id;
     this.save([...records, issued.record], loaded.isIntact);
-    return succeed(issued);
+    return succeed({ ...issued, admitted: admitted.data });
   }
 
   /**
@@ -360,7 +389,7 @@ export class AppTokenStore {
    */
   private reuseDetected(
     loaded: ILoadedTokens, record: IAppTokenRecord, now: number,
-  ): Procedure<IIssuedToken> {
+  ): IProcedureFailure {
     const revoked = this.revokeIn(loaded, record.familyId, now);
     return fail('Refresh token reuse detected', {
       status: 'reused', details: [`id=${record.id}`, `revoked=${String(revoked)}`],

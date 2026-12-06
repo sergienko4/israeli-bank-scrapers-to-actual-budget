@@ -16,7 +16,7 @@ import { OAUTH_MAX, RATE_WINDOW } from './PortalRateLimit.js';
 import {
 type IPortalRuntime,   isGoogleConfigComplete, portalCookieOptions, type RuntimeAccessor,
 } from './PortalRuntime.js';
-import type { ISessionPayload } from './PortalSession.js';
+import { type ISessionPayload, SESSION_NOT_ISSUED } from './PortalSession.js';
 
 const STATE_COOKIE = 'portal_oauth_state';
 const STATE_MAX_AGE = 600;
@@ -30,8 +30,11 @@ export interface IGrantArgs {
   factor: Partial<ISessionPayload>;
 }
 
-/** Merges a verified factor into the session cookie; reports completion. */
-export type GrantFn = (args: IGrantArgs) => { granted: true };
+/**
+ * Merges a verified factor into the session cookie. Fails, without setting a
+ * cookie, when durable session state cannot issue a new session.
+ */
+export type GrantFn = (args: IGrantArgs) => Procedure<{ granted: true }>;
 
 /** Live-runtime accessor plus the factor-granting callback. */
 interface IGoogleRouteCtx {
@@ -87,7 +90,8 @@ interface ICallbackArgs {
 }
 
 /**
- * Verifies the exchanged email against the allow-list and grants the factor.
+ * Verifies the exchanged email against the allow-list and grants the factor;
+ * answers 503 when no session can be issued.
  * @param resolved - Live runtime + verified Google config for this request.
  * @param ctx - Live-runtime accessor and grant callback.
  * @param args - The callback request, reply, and exchanged email.
@@ -102,7 +106,9 @@ async function finishCallback(
   if (!isEmailAllowed(email.data, resolved.google.allowedEmails ?? [])) {
     return await reply.code(403).send({ error: 'Email not allowed' });
   }
-  ctx.grant({ req, reply, rt: resolved.rt, factor: { google: true, email: email.data } });
+  const factor = { google: true, email: email.data };
+  const granted = ctx.grant({ req, reply, rt: resolved.rt, factor });
+  if (isFail(granted)) return await reply.code(503).send({ error: SESSION_NOT_ISSUED });
   return await reply.redirect('/');
 }
 
@@ -110,7 +116,7 @@ async function finishCallback(
  * Handles the Google OAuth callback: resolves the live Google config, validates
  * the CSRF state, then delegates to {@link finishCallback}. Upstream token
  * exchange failures map to 502; a disallowed email maps to 403; an unconfigured
- * Google client maps to 503.
+ * Google client or a session that cannot be issued maps to 503.
  * @param ctx - Live-runtime accessor and grant callback.
  * @param req - Inbound callback request (carries code, state, and the cookie).
  * @param reply - Reply used to redirect on success or send an error status.

@@ -19,6 +19,12 @@ export const COOKIE_TTL_MS = 12 * 60 * 60 * 1000;
 export const ACCESS_TTL_MS = 15 * 60 * 1000;
 
 /**
+ * Reply sent when durable session state cannot reserve an issue time, so no
+ * token is minted rather than one the guard could not account for.
+ */
+export const SESSION_NOT_ISSUED = 'Session could not be issued';
+
+/**
  * Transport a session token is valid for. Cookie sessions and bearer access
  * tokens are signed with the same key, so without this claim either could be
  * replayed as the other.

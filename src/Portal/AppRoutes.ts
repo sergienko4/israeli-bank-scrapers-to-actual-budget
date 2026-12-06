@@ -17,6 +17,7 @@ import { registerAppTokenRoutes } from './AppTokenRoutes.js';
 import type { RuntimeAccessor } from './PortalRuntime.js';
 import type { IPortalStores } from './PortalStores.js';
 import type { FamilyStatus } from './PortalTokenAuth.js';
+import type SessionState from './SessionState.js';
 
 /** What the app sign-in routes need. */
 export interface IAppRouteDeps {
@@ -28,25 +29,27 @@ export interface IAppRouteDeps {
   readonly stores: Pick<IPortalStores, 'appTokens'>;
   /** Live refresh-family check shared with the API guard. */
   readonly familyStatus: FamilyStatus;
+  /** Durable session state every minted access token reserves its issue time from. */
+  readonly state: SessionState;
 }
 
 /**
  * Registers every app sign-in route against one shared code table and one
  * shared refresh-token store.
  * @param app - Fastify instance to register on.
- * @param deps - The runtime accessor, session resolver and store bag.
+ * @param deps - The runtime accessor, session resolver, store bag and session state.
  * @returns A marker confirming registration ran.
  */
 export default function registerAppRoutes(
   app: FastifyInstance,
   deps: IAppRouteDeps,
 ): { registered: true } {
-  const { live, sessionOf, familyStatus } = deps;
+  const { live, sessionOf, familyStatus, state } = deps;
   const codes = new AppAuthCodes();
   const openTokens = deps.stores.appTokens;
   registerAppAuthRoutes(app, { live, codes, sessionOf });
-  registerAppTokenRoutes(app, { live, codes, openTokens });
-  registerAppRefreshRoutes(app, { live, openTokens });
+  registerAppTokenRoutes(app, { live, codes, openTokens, state });
+  registerAppRefreshRoutes(app, { live, openTokens, state });
   registerAppSessionRoutes(app, { live, openTokens, familyStatus });
   return { registered: true };
 }

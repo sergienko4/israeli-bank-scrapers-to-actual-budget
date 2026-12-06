@@ -7,14 +7,15 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 import type { Procedure } from '../Types/Index.js';
-import { isFail } from '../Types/Index.js';
+import { isFail, succeed } from '../Types/Index.js';
 import registerAppRoutes from './AppRoutes.js';
 import {
   type ISessionChecks,
   PORTAL_SESSION_COOKIE, registerGuardHook, registerStatusRoute, sessionOf,
 } from './PortalAuthGuard.js';
 import type PortalConfigStore from './PortalConfigStore.js';
-import { type IGrantArgs, registerGoogleRoutes } from './PortalGoogleRoutes.js';
+import { type GrantFn, type IGrantArgs, registerGoogleRoutes } from './PortalGoogleRoutes.js';
+import registerLogoutRoute from './PortalLogoutRoute.js';
 import { verifyPassword } from './PortalPassword.js';
 import { LOGIN_MAX, RATE_WINDOW } from './PortalRateLimit.js';
 import {
@@ -23,7 +24,7 @@ import {
 } from './PortalRuntime.js';
 import type { ISessionPayload } from './PortalSession.js';
 import {
-  ACCESS_TTL_MS, COOKIE_TTL_MS, createSession,
+  ACCESS_TTL_MS, COOKIE_TTL_MS, createSession, SESSION_NOT_ISSUED,
 } from './PortalSession.js';
 import type { IPortalStores } from './PortalStores.js';
 import type { FamilyStatus } from './PortalTokenAuth.js';
@@ -34,22 +35,38 @@ export const BOTH_MODE_REFUSAL =
   "Password alone cannot satisfy authMode 'both'. Use /auth/app/authorize.";
 
 /**
- * Writes a session cookie, merging the new factor onto any existing one and
- * stamping it with the current credential fingerprint so a later credential
- * change evicts it.
+ * Writes a session cookie, merging the new factor onto the request's prior
+ * session only when durable state still accepts it, so a revoked, legacy or
+ * pre-epoch cookie can never lend its factor to a fresh one. The cookie is
+ * stamped with the current credential fingerprint so a later credential change
+ * evicts it, and with an issue time reserved from durable state.
+ * @param state - Durable revocation/epoch state.
  * @param args - Request, reply, runtime, and partial factor flags to merge.
- * @returns Confirmation that the cookie was granted.
+ * @returns Procedure success once the cookie is set, or a failure (and no
+ *   cookie) when no issue time could be reserved.
  */
-function grant(args: IGrantArgs): { granted: true } {
+function grantFactor(state: SessionState, args: IGrantArgs): Procedure<{ granted: true }> {
   const { req, reply, rt: runtime, factor } = args;
-  const prior = sessionOf(req, runtime);
+  const prior = sessionOf(req, runtime, { state });
+  const issuedAt = state.issueTime();
+  if (isFail(issuedAt)) return issuedAt;
   const base = isFail(prior) ? { google: false, password: false } : prior.data;
   const fingerprint = credentialFingerprint(runtime);
   const payload = { ...base, ...factor, fingerprint, typ: 'cookie' as const };
-  const token = createSession(payload, runtime.sessionSecret, COOKIE_TTL_MS);
+  const options = { ttlMs: COOKIE_TTL_MS, issuedAt: issuedAt.data };
+  const token = createSession(payload, runtime.sessionSecret, options);
   const cookieOpts = portalCookieOptions(runtime);
   reply.setCookie(PORTAL_SESSION_COOKIE, token, cookieOpts);
-  return { granted: true };
+  return succeed({ granted: true as const });
+}
+
+/**
+ * Binds the factor-granting callback to one durable state instance.
+ * @param state - Durable revocation/epoch state.
+ * @returns The grant callback shared by password and Google sign-in.
+ */
+function grantWith(state: SessionState): GrantFn {
+  return (args) => grantFactor(state, args);
 }
 
 /**
@@ -69,22 +86,57 @@ async function passwordMatches(req: FastifyRequest, rt: IPortalRuntime): Promise
   return await verifyPassword(password, hash);
 }
 
+/** Live runtime plus the grant callback a password login needs. */
+interface ILoginDeps {
+  readonly rt: IPortalRuntime;
+  readonly grant: GrantFn;
+}
+
 /**
  * Handles a password-login attempt: on success grants the password factor to the
  * session cookie (web SPA flow).
  * @param req - Incoming login request.
  * @param reply - Reply used to set the cookie or send an error.
- * @param rt - Live portal runtime carrying the current password hash.
- * @returns The reply after sending the login outcome.
+ * @param deps - Live portal runtime and the grant callback.
+ * @returns The reply after sending the login outcome: 200, 401, or 503 when no
+ *   session can be issued.
  */
 async function handleLogin(
-  req: FastifyRequest, reply: FastifyReply, rt: IPortalRuntime,
+  req: FastifyRequest, reply: FastifyReply, deps: ILoginDeps,
 ): Promise<FastifyReply> {
-  if (!(await passwordMatches(req, rt))) {
+  if (!(await passwordMatches(req, deps.rt))) {
     return await reply.code(401).send({ error: 'Invalid password' });
   }
-  grant({ req, reply, rt, factor: { password: true } });
+  const granted = deps.grant({ req, reply, rt: deps.rt, factor: { password: true } });
+  if (isFail(granted)) return await reply.code(503).send({ error: SESSION_NOT_ISSUED });
   return await reply.send({ ok: true });
+}
+
+/** Live runtime plus the durable state a bearer-token request needs. */
+interface ITokenDeps {
+  readonly rt: IPortalRuntime;
+  readonly state: SessionState;
+}
+
+/**
+ * Mints a password-factor access token stamped with an issue time reserved
+ * from durable state.
+ * @param deps - Live runtime and durable state.
+ * @returns Procedure with the signed token, or a failure when no issue time
+ *   could be reserved.
+ */
+function mintAccessToken(deps: ITokenDeps): Procedure<string> {
+  const issuedAt = deps.state.issueTime();
+  if (isFail(issuedAt)) return issuedAt;
+  const payload = {
+    google: false,
+    password: true,
+    fingerprint: credentialFingerprint(deps.rt),
+    typ: 'access' as const,
+  };
+  const options = { ttlMs: ACCESS_TTL_MS, issuedAt: issuedAt.data };
+  const token = createSession(payload, deps.rt.sessionSecret, options);
+  return succeed(token);
 }
 
 /**
@@ -98,26 +150,22 @@ async function handleLogin(
  * `/auth/app/authorize`, where the second factor can actually be collected.
  * @param req - Incoming token request carrying the JSON `{ password }` body.
  * @param reply - Reply used to send the token or an error.
- * @param rt - Live portal runtime carrying the current password hash + secret.
- * @returns The reply after sending `{ token }`, a 401, or a 409.
+ * @param deps - Live portal runtime and durable session state.
+ * @returns The reply after sending `{ token }`, a 401, a 409, or a 503 when no
+ *   token can be issued.
  */
 async function handleToken(
-  req: FastifyRequest, reply: FastifyReply, rt: IPortalRuntime,
+  req: FastifyRequest, reply: FastifyReply, deps: ITokenDeps,
 ): Promise<FastifyReply> {
-  if (rt.authMode === 'both') {
+  if (deps.rt.authMode === 'both') {
     return await reply.code(409).send({ error: BOTH_MODE_REFUSAL });
   }
-  if (!(await passwordMatches(req, rt))) {
+  if (!(await passwordMatches(req, deps.rt))) {
     return await reply.code(401).send({ error: 'Invalid password' });
   }
-  const payload = {
-    google: false,
-    password: true,
-    fingerprint: credentialFingerprint(rt),
-    typ: 'access' as const,
-  };
-  const token = createSession(payload, rt.sessionSecret, ACCESS_TTL_MS);
-  return await reply.send({ token });
+  const token = mintAccessToken(deps);
+  if (isFail(token)) return await reply.code(503).send({ error: SESSION_NOT_ISSUED });
+  return await reply.send({ token: token.data });
 }
 
 /**
@@ -126,13 +174,16 @@ async function handleToken(
  * applies on the next login without a process restart.
  * @param app - Fastify instance.
  * @param live - Accessor returning the current per-request portal runtime.
+ * @param grant - Callback that merges the password factor into the session.
  * @returns Confirmation that the login route is registered.
  */
-function registerLoginRoute(app: FastifyInstance, live: RuntimeAccessor): { registered: true } {
+function registerLoginRoute(
+  app: FastifyInstance, live: RuntimeAccessor, grant: GrantFn,
+): { registered: true } {
   const loginLimit = { config: { rateLimit: { max: LOGIN_MAX, timeWindow: RATE_WINDOW } } };
   app.post('/auth/login', loginLimit, async (req, reply) => {
     const rt = live();
-    return await handleLogin(req, reply, rt);
+    return await handleLogin(req, reply, { rt, grant });
   });
   return { registered: true };
 }
@@ -143,13 +194,16 @@ function registerLoginRoute(app: FastifyInstance, live: RuntimeAccessor): { regi
  * request so a UI password change applies to new tokens without a restart.
  * @param app - Fastify instance.
  * @param live - Accessor returning the current per-request portal runtime.
+ * @param state - Durable state that reserves each token's issue time.
  * @returns Confirmation that the token route is registered.
  */
-function registerTokenRoute(app: FastifyInstance, live: RuntimeAccessor): { registered: true } {
+function registerTokenRoute(
+  app: FastifyInstance, live: RuntimeAccessor, state: SessionState,
+): { registered: true } {
   const tokenLimit = { config: { rateLimit: { max: LOGIN_MAX, timeWindow: RATE_WINDOW } } };
   app.post('/auth/token', tokenLimit, async (req, reply) => {
     const rt = live();
-    return await handleToken(req, reply, rt);
+    return await handleToken(req, reply, { rt, state });
   });
   return { registered: true };
 }
@@ -231,13 +285,14 @@ export function registerAuthRoutes(
   const state = buildSessionState(deps.stores);
   const checks: ISessionChecks = { state, familyStatus };
   const appSessionOf = statefulSessionOf(state);
+  const grant = grantWith(state);
   registerStatusRoute(app, live, checks);
-  registerLoginRoute(app, live);
-  registerTokenRoute(app, live);
-  app.post('/auth/logout', (_req, reply) => reply.clearCookie(PORTAL_SESSION_COOKIE, { path: '/' }).send({ ok: true }));
+  registerLoginRoute(app, live, grant);
+  registerTokenRoute(app, live, state);
+  registerLogoutRoute(app, { live, state });
   registerGoogleRoutes(app, live, grant);
   registerAppRoutes(app, {
-    live, sessionOf: appSessionOf, stores: deps.stores, familyStatus,
+    live, sessionOf: appSessionOf, stores: deps.stores, familyStatus, state,
   });
   registerGuardHook(app, live, checks);
   return { registered: true };
