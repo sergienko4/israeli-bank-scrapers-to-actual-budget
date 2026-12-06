@@ -2153,6 +2153,14 @@ describe('privileged jobs run no package code', () => {
     'scripts/node_modules/x/index.mjs': '',
     'node_modules/ms/index.js': '',
     'node_modules/x/action.yml': composite({ run: 'echo ok', shell: 'bash' }),
+    'nested/scripts/ok.mjs': "import 'yaml';\n",
+    'scripts/cjs.mjs': "import './helper.cjs';\n",
+    'scripts/helper.cjs': "module.require('yaml');\n",
+    'scripts/module-require.mjs': "module.require('yaml');\n",
+    'scripts/element-require.mjs': "module['require']('yaml');\n",
+    'scripts/builtin.mjs': "process.getBuiltinModule('module').createRequire(import.meta.url)('yaml');\n",
+    'scripts/builtin-name.mjs': "const { getBuiltinModule } = process;\ngetBuiltinModule('node:module');\n",
+    '.github/actions/wd/action.yml': composite({ run: 'node scripts/ok.mjs', shell: 'bash', 'working-directory': 'nested' }),
     'scripts/cycle-a.mjs': "import './cycle-b.mjs';\n",
     'scripts/cycle-b.mjs': "import './cycle-a.mjs';\n",
     'tests/x.mjs': '',
@@ -2217,6 +2225,7 @@ describe('privileged jobs run no package code', () => {
     ['GIST_SECRET in upper case', { env: { T: '${{ SECRETS.GIST_SECRET }}' } }, {}],
     ['a secret by index', { env: { T: "${{ secrets['ANY'] }}" } }, {}],
     ['the whole secrets context', { env: { T: '${{ toJSON(secrets) }}' } }, {}],
+    ['the whole secrets context over several lines', { env: { T: '${{ toJSON(\n  secrets\n) }}' } }, {}],
     ['RELEASE_TOKEN in the workflow env', {}, { env: { T: '${{ secrets.RELEASE_TOKEN }}' } }],
     ['packages: write', { permissions: { packages: 'write' } }, {}],
     ['write-all', { permissions: 'write-all' }, {}],
@@ -2289,6 +2298,11 @@ describe('privileged jobs run no package code', () => {
       ['npm install x --location=global --package-lock-only --ignore-scripts'],
     ],
     ['a short alias', 'npm i x --package-lock-only --ignore-scripts', ['npm i x --package-lock-only --ignore-scripts']],
+    [
+      'a flag turned off by the next word',
+      'npm install x --package-lock-only false --ignore-scripts',
+      ['npm install x --package-lock-only false --ignore-scripts'],
+    ],
     ['a short location flag', 'npm install x --package-lock-only --ignore-scripts -L global', ['npm install x --package-lock-only --ignore-scripts -L global']],
     ['bundled short flags', 'npm install x --package-lock-only --ignore-scripts -Eg', ['npm install x --package-lock-only --ignore-scripts -Eg']],
     ['flags after the option terminator', 'npm install -- x --package-lock-only --ignore-scripts', ['npm install -- x --package-lock-only --ignore-scripts']],
@@ -2319,6 +2333,14 @@ describe('privileged jobs run no package code', () => {
     ['a script that imports from outside the repository', 'node scripts/up.mjs', ['scripts/up.mjs imports ../../outside.mjs']],
     ['a script that imports from node_modules', 'node scripts/nm.mjs', ['scripts/nm.mjs imports ../node_modules/ms/index.js']],
     ['a script inside node_modules', 'node scripts/node_modules/x/index.mjs', ['node scripts/node_modules/x/index.mjs', 'node_modules/x/index.mjs']],
+    ['a script that imports a CommonJS file', 'node scripts/cjs.mjs', ['scripts/cjs.mjs imports ./helper.cjs']],
+    ['a script that calls module.require', 'node scripts/module-require.mjs', ['scripts/module-require.mjs imports yaml']],
+    ['a script that calls require by a quoted name', 'node scripts/element-require.mjs', ['scripts/element-require.mjs imports yaml']],
+    ['a script after env -C', 'env -C nested node scripts/ok.mjs', ['node scripts/ok.mjs']],
+    ['a script that loads the module built-in at run time', 'node scripts/builtin.mjs', ['scripts/builtin.mjs imports module']],
+    ['a script that loads a built-in by a bare name', 'node scripts/builtin-name.mjs', ['scripts/builtin-name.mjs imports node:module']],
+    ['a relative script after a change of directory', 'cd nested && node scripts/ok.mjs', ['node scripts/ok.mjs']],
+    ['a relative script after pushd', 'pushd nested; node scripts/ok.mjs', ['node scripts/ok.mjs']],
   ])('refuses %s in a privileged run step', (_case, run, expected) => {
     expect(stepFindings({ run })).toEqual(expected);
   });
@@ -2335,8 +2357,25 @@ describe('privileged jobs run no package code', () => {
     'node scripts/cycle-a.mjs',
     'npm install @types/node --package-lock-only --ignore-scripts',
     'node scripts/node.mjs',
+    '(cd nested && node "${GITHUB_WORKSPACE}/config/ok.mjs")',
   ])('allows %s in a privileged run step', (run) => {
     expect(stepFindings({ run })).toEqual([]);
+  });
+
+  it.each([
+    ['its own working directory', { 'working-directory': 'nested' }, {}, {}],
+    ['a job default working directory', {}, { defaults: { run: { 'working-directory': 'nested' } } }, {}],
+    ['a workflow default working directory', {}, {}, { defaults: { run: { 'working-directory': 'nested' } } }],
+  ])('refuses a relative script in a privileged step with %s', (_case, step, job, workflow) => {
+    const steps = [{ run: 'node scripts/ok.mjs', ...step }];
+
+    expect(guard({ permissions: { packages: 'write' }, steps, ...job }, workflow)['w.yml:j']).toEqual(['node scripts/ok.mjs']);
+  });
+
+  it('allows a workspace script in a privileged step with its own working directory', () => {
+    const step = { run: 'node "${GITHUB_WORKSPACE}/config/ok.mjs"', 'working-directory': 'nested' };
+
+    expect(stepFindings(step)).toEqual([]);
   });
 
   it.each([
@@ -2372,6 +2411,7 @@ describe('privileged jobs run no package code', () => {
     ['a missing local action', './.github/actions/none', ['.github/actions/none has no action.yml']],
     ['a local action outside the repository', './../x', ['../x is outside the repository']],
     ['a local action inside node_modules', './node_modules/x', ['node_modules/x is outside the repository']],
+    ['a local action that runs a relative script elsewhere', './.github/actions/wd', ['.github/actions/wd: node scripts/ok.mjs']],
   ])('refuses %s in a privileged job', (_case, uses, expected) => {
     expect(stepFindings({ uses })).toEqual(expected);
   });
