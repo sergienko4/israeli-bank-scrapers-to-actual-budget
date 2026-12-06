@@ -714,11 +714,15 @@ Reach your own importer over a **private tunnel** instead:
 - Signing out revokes the session on the server, even when the server clock has
   run past the cookie's expiry, so a copy of the cookie taken before sign-out is
   refused afterwards. If the revocation cannot be saved, the portal moves the
-  session cutoff past that cookie instead: sessions issued before it are signed
-  out too, later ones stay signed in. If neither can be saved, sign-out answers
-  `503`, still clears the browser cookie, and the page reports the failure. A
-  copy of the cookie can then stay usable, and signing out again cannot end it
-  because the browser no longer holds it: rotate `portal.sessionSecret` in
+  session cutoff past that cookie and every cookie already signed out, so those
+  sign-outs hold even if their revocation entries are lost. Every session
+  issued before the cutoff is signed out too, including ones issued after that
+  cookie but before a later signed-out one. Sessions issued after the cutoff
+  stay signed in while the revocation file stays readable; an unreadable one
+  signs out every session. If neither can be saved, sign-out answers `503`,
+  still clears the browser cookie, and the page reports the failure. A copy of
+  the cookie can then stay usable, and signing out again cannot end it because
+  the browser no longer holds it: rotate `portal.sessionSecret` in
   `credentials.json` and restart the portal to end every session.
 - A new sign-in never revives a dead session: a factor proven by a cookie that
   was signed out, issued before the cutoff, or issued by a release before

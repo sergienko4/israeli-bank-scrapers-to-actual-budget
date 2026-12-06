@@ -242,6 +242,7 @@ describe('SessionState', () => {
     const repeat = state.bumpPast(signedOut.iat ?? 0);
     if (isFail(repeat)) throw new Error(repeat.message);
     expect(isFail(state.check(other, NOW + 51))).toBe(true);
+    expect(isFail(state.check(sibling, NOW + 51))).toBe(true);
     expect(isSuccess(state.check(later, NOW + 51))).toBe(true);
   });
 
