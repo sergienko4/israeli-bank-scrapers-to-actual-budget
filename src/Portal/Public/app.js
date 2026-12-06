@@ -245,19 +245,49 @@ function showLogin(status) {
 }
 
 /**
+ * Shows the login card with a recoverable notice and a reload button in place
+ * of the sign-in controls.
+ * @param {string} hint what happened
+ * @param {string} detail what to do next
+ * @returns {void}
+ */
+function showLoginNotice(hint, detail) {
+  $('google-btn').classList.add('hidden');
+  $('pw').classList.add('hidden');
+  $('pw-btn').classList.add('hidden');
+  $('reload-btn').classList.remove('hidden');
+  $('login-hint').textContent = hint;
+  $('login-err').textContent = detail;
+  $('login').classList.remove('hidden');
+  $('reload-btn').focus();
+}
+
+/**
  * Shows a recoverable error when the user is authenticated but the config could
  * not be loaded, offering a reload instead of a dead-end blank login card.
  * @returns {void}
  */
 function showLoadError() {
-  $('google-btn').classList.add('hidden');
-  $('pw').classList.add('hidden');
-  $('pw-btn').classList.add('hidden');
-  $('reload-btn').classList.remove('hidden');
-  $('login-hint').textContent = 'Signed in, but your configuration could not be loaded.';
-  $('login-err').textContent = 'Could not load configuration. Check the server logs, then reload.';
-  $('login').classList.remove('hidden');
-  $('reload-btn').focus();
+  showLoginNotice(
+    'Signed in, but your configuration could not be loaded.',
+    'Could not load configuration. Check the server logs, then reload.',
+  );
+}
+
+/**
+ * Shows a sign-out the server could not record, and how to end the session for
+ * good, instead of reloading into a login form that looks like success.
+ * @param {unknown} err why the logout request failed
+ * @returns {void}
+ */
+function showLogoutError(err) {
+  const reason = err instanceof Error && err.message ? err.message : 'no answer from the server';
+  $('app').classList.add('hidden');
+  showLoginNotice(
+    `Sign-out failed: ${reason}.`,
+    'A copy of this session may still work. To end every session, rotate '
+      + 'portal.sessionSecret in credentials.json and restart the portal.',
+  );
 }
 
 /**
@@ -1518,7 +1548,20 @@ $('pw').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') void login();
 });
 $('logout').onclick = async () => {
-  await api('/auth/logout', { method: 'POST' }).catch(() => ({}));
+  const btn = $('logout');
+  if (btn.disabled) return;
+  // A second request would carry no cookie, succeed, and reload over the
+  // failure. Re-enabled once answered (the error view hides it first), since
+  // Firefox keeps a disabled button disabled across a reload.
+  btn.disabled = true;
+  try {
+    await api('/auth/logout', { method: 'POST' });
+  } catch (err) {
+    showLogoutError(err);
+    return;
+  } finally {
+    btn.disabled = false;
+  }
   location.reload();
 };
 $('save').onclick = save;

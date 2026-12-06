@@ -8,6 +8,8 @@
  *     returns 200 and the session is actually gone (a fresh visit lands back on
  *     the login form instead of auto-loading the app), and that a cookie copied
  *     before logout is refused afterwards because logout revokes it server-side.
+ *     A sign-out the server cannot record is shown as a failure, not hidden
+ *     behind the normal reload into the login form.
  *  2. "Google config showed before it was selected": the manifest now gates the
  *     Google OAuth group behind `showWhen: authMode in {google, both}`, so the
  *     group must be hidden under password auth and appear only once the user
@@ -20,10 +22,12 @@
 import { rmSync } from 'node:fs';
 
 import type { Browser, BrowserContext, Locator, Page } from 'playwright-core';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { fakeBankConfig, fakeBankTarget, fakeImporterConfig } from '../helpers/factories.js';
+import SessionState from '../../src/Portal/SessionState.js';
 import type { IImporterConfig } from '../../src/Types/Index.js';
+import { fail } from '../../src/Types/Index.js';
 import {
   type IPortalServer, launchPortalBrowser, PORTAL_PASSWORD, startSeededPortal,
 } from './helpers/portalHarness.js';
@@ -157,6 +161,33 @@ describe('Portal auth-affordance E2E', () => {
       });
       expect(replay.status).toBe(401);
     } finally {
+      await teardown(server, context);
+    }
+  }, 120_000);
+
+  it('shows a sign-out the server could not record instead of reloading', async () => {
+    let server: IPortalServer | undefined;
+    let context: BrowserContext | undefined;
+    try {
+      server = await startSeededPortal(seedConfig());
+      const opened = await openLogin(server);
+      context = opened.context;
+      const { page } = opened;
+      await loginOk(page);
+      vi.spyOn(SessionState.prototype, 'revoke').mockReturnValue(fail('store unavailable'));
+      vi.spyOn(SessionState.prototype, 'bumpPast').mockReturnValue(fail('epoch unavailable'));
+
+      const [res] = await Promise.all([
+        page.waitForResponse((r) => r.url().includes('/auth/logout')),
+        page.click('#logout'),
+      ]);
+      expect(res.status()).toBe(503);
+
+      await page.waitForSelector('#login-err:has-text("portal.sessionSecret")', { timeout: 10_000 });
+      expect(await page.locator('#app').isHidden()).toBe(true);
+      expect(await page.locator('#reload-btn').isVisible()).toBe(true);
+    } finally {
+      vi.restoreAllMocks();
       await teardown(server, context);
     }
   }, 120_000);

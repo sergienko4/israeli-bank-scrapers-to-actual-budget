@@ -184,6 +184,40 @@ function isIntactSnapshot(snapshot: IStoreSnapshot, kept: readonly IAppTokenReco
 }
 
 /**
+ * Drops expired records. Expired records are pruned on every load so the
+ * file cannot grow without bound.
+ * @param records - Records as read.
+ * @param now - Current epoch milliseconds.
+ * @returns The records that have not expired.
+ */
+export function unexpired(records: readonly IAppTokenRecord[], now: number): IAppTokenRecord[] {
+  return records.filter((record) => record.expiresAt > now);
+}
+
+/**
+ * Keeps the records that can still be refreshed: unexpired and not revoked.
+ * @param records - Records as read.
+ * @param now - Current epoch milliseconds.
+ * @returns The live records, in file order.
+ */
+export function liveRecords(records: readonly IAppTokenRecord[], now: number): IAppTokenRecord[] {
+  return unexpired(records, now).filter((record) => record.revokedAt === undefined);
+}
+
+/**
+ * Drops the records of one family that the clock has run past.
+ * @param records - Records as read, expired ones included.
+ * @param familyId - Family being revoked.
+ * @param now - Current epoch milliseconds.
+ * @returns Every other record, and the family's unexpired ones.
+ */
+export function withoutExpiredOf(
+  records: readonly IAppTokenRecord[], familyId: string, now: number,
+): IAppTokenRecord[] {
+  return records.filter((record) => record.familyId !== familyId || record.expiresAt > now);
+}
+
+/**
  * Reads the records out of a snapshot and judges the file.
  * @param snapshot - The store's snapshot.
  * @returns The unique well-formed records of every sign-in in the shape the

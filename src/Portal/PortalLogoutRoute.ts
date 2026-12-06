@@ -13,7 +13,7 @@ import { fail, isFail, isSuccess, succeed } from '../Types/Index.js';
 import { PORTAL_SESSION_COOKIE } from './PortalAuthGuard.js';
 import { LOGOUT_MAX, RATE_WINDOW } from './PortalRateLimit.js';
 import type { RuntimeAccessor } from './PortalRuntime.js';
-import { readSession } from './PortalSession.js';
+import { readSessionIgnoringExpiry } from './PortalSession.js';
 import type SessionState from './SessionState.js';
 
 /** Reply and log message when neither revocation nor epoch could be recorded. */
@@ -35,9 +35,10 @@ export interface ILogoutDeps {
 }
 
 /**
- * Reads the presented cookie's identity from its signature and expiry alone,
- * so a store outage never stops logout from recognising the session. Access
- * tokens and cookies without an identity are not revocable here.
+ * Reads the presented cookie's identity from its signature alone, so neither
+ * a store outage nor a server clock running past its expiry stops logout from
+ * ending the session. Access tokens and cookies without an identity are not
+ * revocable here.
  * @param req - Incoming logout request.
  * @param secret - Portal session secret.
  * @returns Procedure with the cookie's identity, or a failure when there is
@@ -46,7 +47,7 @@ export interface ILogoutDeps {
 function revocableOf(req: FastifyRequest, secret: string): Procedure<IRevocable> {
   const raw = req.cookies[PORTAL_SESSION_COOKIE];
   if (!raw) return fail('No session cookie');
-  const session = readSession(raw, secret);
+  const session = readSessionIgnoringExpiry(raw, secret);
   if (isFail(session)) return session;
   const { typ, jti, iat, expires } = session.data;
   if (typ !== 'cookie' || jti === undefined || iat === undefined) {

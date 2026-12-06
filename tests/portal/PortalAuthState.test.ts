@@ -33,15 +33,16 @@ let dir: string;
 let runtime: ReturnType<typeof fakePortalRuntime>;
 
 /**
- * Logs in with the seeded password and returns the session cookie.
- * @returns The portal_session cookie value.
+ * Logs in with the seeded password and returns the session cookie it grants.
+ * @param prior - Cookie the browser already holds, if any.
+ * @returns The new portal_session cookie value.
  */
-async function loginCookie(): Promise<string> {
-  const res = await app.inject({
-    method: 'POST', url: '/auth/login', payload: { password: PORTAL_TEST_PASSWORD },
-  });
+async function loginCookie(prior?: string): Promise<string> {
+  const res = await loginWith(prior);
   expect(res.statusCode).toBe(200);
-  return res.cookies[0].value;
+  const value = sessionCookieOf(res);
+  if (value === undefined) throw new Error('login set no cookie');
+  return value;
 }
 
 /**
@@ -93,19 +94,6 @@ async function loginWith(prior?: string): Promise<LightMyRequestResponse> {
   return await app.inject({
     method: 'POST', url: '/auth/login', cookies, payload: { password: PORTAL_TEST_PASSWORD },
   });
-}
-
-/**
- * Returns the session cookie a successful password login grants.
- * @param prior - Cookie the browser already holds, if any.
- * @returns The new portal_session cookie value.
- */
-async function passwordCookie(prior?: string): Promise<string> {
-  const res = await loginWith(prior);
-  expect(res.statusCode).toBe(200);
-  const value = sessionCookieOf(res);
-  if (value === undefined) throw new Error('login set no cookie');
-  return value;
 }
 
 /**
@@ -269,7 +257,7 @@ describe('factor grant honours durable session state (both mode)', () => {
 
   it('accepts a live Google cookie upgraded by the password', async () => {
     const google = await googleCookie();
-    const both = await passwordCookie(google);
+    const both = await loginCookie(google);
     expect(await apiStatus(both)).toBe(200);
     expect(await authorizeEnd(both)).toMatch(/^bankimporter:\/\/auth\?code=/);
   });
@@ -277,7 +265,7 @@ describe('factor grant honours durable session state (both mode)', () => {
   it('drops the factor of a revoked Google cookie at password login', async () => {
     const google = await googleCookie();
     revokeCookie(google);
-    const laundered = await passwordCookie(google);
+    const laundered = await loginCookie(google);
     expect(await apiStatus(laundered)).toBe(401);
     expect(await authorizeEnd(laundered)).toMatch(LOGIN_BOUNCE);
   });
@@ -285,7 +273,7 @@ describe('factor grant honours durable session state (both mode)', () => {
   it('drops the factor of a legacy Google cookie at password login', async () => {
     const legacy = legacyGoogleCookie();
     expect(isSuccess(readSession(legacy, runtime.sessionSecret))).toBe(true);
-    const laundered = await passwordCookie(legacy);
+    const laundered = await loginCookie(legacy);
     expect(await apiStatus(laundered)).toBe(401);
   });
 
@@ -295,20 +283,20 @@ describe('factor grant honours durable session state (both mode)', () => {
       fingerprint: credentialFingerprint(runtime), typ: 'cookie',
     }, runtime.sessionSecret, { ttlMs: COOKIE_TTL_MS, issuedAt: Date.now() - ELEVEN_HOURS_MS });
     expect(isSuccess(readSession(stale, runtime.sessionSecret))).toBe(true);
-    const laundered = await passwordCookie(stale);
+    const laundered = await loginCookie(stale);
     expect(await apiStatus(laundered)).toBe(401);
   });
 
   it('accepts a live password cookie upgraded at the Google step', async () => {
-    const both = await googleCookie(await passwordCookie());
+    const both = await googleCookie(await loginCookie());
     expect(await apiStatus(both)).toBe(200);
     expect(await authorizeEnd(both)).toMatch(/^bankimporter:\/\/auth\?code=/);
   });
 
   it('drops the factor of a revoked password cookie at the Google step', async () => {
-    const password = await passwordCookie();
-    revokeCookie(password);
-    const laundered = await googleCookie(password);
+    const first = await loginCookie();
+    revokeCookie(first);
+    const laundered = await googleCookie(first);
     expect(await apiStatus(laundered)).toBe(401);
     expect(await authorizeEnd(laundered)).toMatch(LOGIN_BOUNCE);
   });

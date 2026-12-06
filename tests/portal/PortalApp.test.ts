@@ -289,7 +289,9 @@ function route(path: string, method: string): FakeResponse {
     return state.loginOk ? makeResponse(200, { ok: true }) : makeResponse(state.loginFail.status, state.loginFail.body, state.loginFail.throwJson);
   }
   if (path === '/auth/logout') {
-    return state.logoutOk ? makeResponse(204, {}) : makeResponse(500, { error: 'logout failed' });
+    return state.logoutOk
+      ? makeResponse(204, {})
+      : makeResponse(503, { error: 'Logout could not be recorded' });
   }
   return makeResponse(404, { error: 'not found' });
 }
@@ -1242,12 +1244,38 @@ describe('PortalApp logout and reload wiring', () => {
     expect(reloadSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('reloads even when the logout request fails', async () => {
+  it('shows a failed sign-out and how to end the session instead of reloading', async () => {
     state.logoutOk = false;
     await boot();
     clickId('logout');
     await settle();
-    expect(reloadSpy).toHaveBeenCalledTimes(1);
+    expect(reloadSpy).not.toHaveBeenCalled();
+    expect(byId('app').classList.contains('hidden')).toBe(true);
+    expect(byId('login').classList.contains('hidden')).toBe(false);
+    expect(byId('pw').classList.contains('hidden')).toBe(true);
+    expect(byId('reload-btn').classList.contains('hidden')).toBe(false);
+    expect(byId('login-hint').textContent).toContain('Logout could not be recorded');
+    expect(byId('login-err').textContent).toContain('portal.sessionSecret');
+  });
+
+  it.each([
+    ['succeeded', true],
+    ['failed', false],
+  ])('leaves sign-out enabled once it has %s', async (_how, isOk) => {
+    state.logoutOk = isOk;
+    await boot();
+    clickId('logout');
+    await settle();
+    expect((byId('logout') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('sends one sign-out however often it is clicked', async () => {
+    state.logoutOk = false;
+    await boot();
+    clickId('logout');
+    clickId('logout');
+    await settle();
+    expect(fetchMock.mock.calls.filter((c) => c[0] === '/auth/logout')).toHaveLength(1);
   });
 
   it('reloads from the load-error reload button', async () => {

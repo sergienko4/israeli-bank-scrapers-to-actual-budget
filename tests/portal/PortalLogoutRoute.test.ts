@@ -22,6 +22,7 @@ vi.mock('../../src/Logger/Index.js', () => ({
 const { default: PortalConfigStore } = await import('../../src/Portal/PortalConfigStore.js');
 const { buildPortal } = await import('../../src/Portal/PortalServer.js');
 const { LOGOUT_MAX } = await import('../../src/Portal/PortalRateLimit.js');
+const { COOKIE_TTL_MS } = await import('../../src/Portal/PortalSession.js');
 const { default: SessionState } = await import('../../src/Portal/SessionState.js');
 const { fail } = await import('../../src/Types/Index.js');
 const { fakeImporterConfig } = await import('../helpers/factories.js');
@@ -218,6 +219,37 @@ describe('POST /auth/logout', () => {
     expect((await logout(old)).statusCode).toBe(200);
     expect(await apiStatus(old)).toBe(401);
     expect(await apiStatus(sibling)).toBe(200);
+  });
+
+  it.each([
+    ['on time', 0],
+    ['while the clock runs past its expiry', COOKIE_TTL_MS + SECOND_MS],
+    ['while the clock runs far past its expiry', 10 * COOKIE_TTL_MS],
+  ])('keeps a cookie signed out %s dead once the clock is back', async (_when, skew) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const start = Date.now();
+    vi.setSystemTime(start);
+    const cookie = await loginCookie();
+    vi.setSystemTime(start + skew);
+    expect((await logout(cookie)).statusCode).toBe(200);
+    vi.setSystemTime(start + SECOND_MS);
+    expect(await apiStatus(cookie)).toBe(401);
+  });
+
+  it('keeps a skewed logout dead after a later write prunes its record', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const start = Date.now();
+    vi.setSystemTime(start);
+    const first = await loginCookie();
+    const second = await loginCookie();
+    const untouched = await loginCookie();
+    vi.setSystemTime(start + COOKIE_TTL_MS + SECOND_MS);
+    expect((await logout(first)).statusCode).toBe(200);
+    expect((await logout(second)).statusCode).toBe(200);
+    vi.setSystemTime(start + SECOND_MS);
+    expect(await apiStatus(first)).toBe(401);
+    expect(await apiStatus(second)).toBe(401);
+    expect(await apiStatus(untouched)).toBe(200);
   });
 
   it('caps logout at its own rate-limit ceiling', async () => {
