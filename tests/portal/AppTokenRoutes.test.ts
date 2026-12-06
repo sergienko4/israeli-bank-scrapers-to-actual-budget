@@ -3,15 +3,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import Fastify, { type FastifyInstance, type LightMyRequestResponse } from 'fastify';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AppAuthCodes, type AuthCodeInput } from '../../src/Portal/AppAuthCodes.js';
 import { AppTokenStore } from '../../src/Portal/AppTokenStore.js';
-import { registerAppTokenRoutes } from '../../src/Portal/AppTokenRoutes.js';
+import { MINUTE_MS, registerAppTokenRoutes } from '../../src/Portal/AppTokenRoutes.js';
 import { credentialFingerprint, type IPortalRuntime } from '../../src/Portal/PortalRuntime.js';
+import { SESSION_NOT_ISSUED } from '../../src/Portal/PortalSession.js';
 import { verifyToken } from '../../src/Portal/PortalTokenAuth.js';
-import { succeed } from '../../src/Types/Index.js';
+import type SessionEpochStore from '../../src/Portal/SessionEpochStore.js';
+import type SessionState from '../../src/Portal/SessionState.js';
+import { fail, isFail, succeed } from '../../src/Types/Index.js';
 import createNodeFileSystem from '../../src/Storage/NodeFileSystem.js';
+import openSessionState from '../helpers/openSessionState.js';
 import { fakePortalConfig, fakePortalRuntime } from '../helpers/portalFactories.js';
 
 const REDIRECT = 'bankimporter://auth';
@@ -24,6 +28,8 @@ let codes: AppAuthCodes;
 let tokens: AppTokenStore;
 let runtime: IPortalRuntime;
 let dir: string;
+let state: SessionState;
+let epoch: SessionEpochStore;
 
 /**
  * Builds a runtime with app sign-in enabled.
@@ -86,11 +92,13 @@ describe('AppTokenRoutes', () => {
     tokens = new AppTokenStore(createNodeFileSystem(), path);
     const openTokens = (ttlDays: number): AppTokenStore =>
       new AppTokenStore(createNodeFileSystem(), path, ttlDays);
+    ({ state, epoch } = openSessionState(dir));
     app = Fastify({ logger: false });
-    registerAppTokenRoutes(app, { live: () => runtime, codes, openTokens });
+    registerAppTokenRoutes(app, { live: () => runtime, codes, openTokens, state });
     await app.ready();
   });
   afterEach(async () => {
+    vi.restoreAllMocks();
     await app.close();
     rmSync(dir, { recursive: true, force: true });
   });
@@ -194,6 +202,37 @@ describe('AppTokenRoutes', () => {
     await post({ code, code_verifier: VERIFIER, redirect_uri: REDIRECT });
     const found = tokens.findByToken(refreshToken);
     expect(found?.revokedAt).toBeGreaterThan(0);
+  });
+
+  describe('issue-time reservation', () => {
+    it('reserves no issue time for a code that fails validation', async () => {
+      const issueTime = vi.spyOn(state, 'issueTime');
+      const code = mintCode();
+      await post({ code, code_verifier: 'x'.repeat(43), redirect_uri: REDIRECT });
+      expect(issueTime).not.toHaveBeenCalled();
+    });
+
+    it('answers 503 and leaves the code redeemable once when no issue time can be reserved', async () => {
+      vi.spyOn(state, 'issueTime').mockReturnValueOnce(fail('Session state is unavailable'));
+      const body = { code: mintCode(), code_verifier: VERIFIER, redirect_uri: REDIRECT };
+      const refused = await post(body);
+      expect(refused.statusCode).toBe(503);
+      expect(refused.json()).toEqual({ error: SESSION_NOT_ISSUED });
+      expect(tokens.list()).toHaveLength(0);
+      const retry = await post(body);
+      expect(retry.statusCode).toBe(200);
+      const replay = await post(body);
+      expect(replay.json().error).toBe('invalid_grant');
+    });
+
+    it('mints an access token the session state accepts while the epoch is ahead of the clock', async () => {
+      const raised = epoch.bump(Date.now() + MINUTE_MS);
+      if (isFail(raised)) throw new Error(raised.message);
+      const res = await post({ code: mintCode(), code_verifier: VERIFIER, redirect_uri: REDIRECT });
+      expect(res.statusCode).toBe(200);
+      const options = { expected: 'access' as const, familyStatus: () => succeed(true), state };
+      expect(verifyToken(res.json().accessToken, runtime, options).success).toBe(true);
+    });
   });
 
   describe('the refresh-token lifetime', () => {

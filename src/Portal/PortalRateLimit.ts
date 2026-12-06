@@ -19,5 +19,7 @@ export const OTP_SUBMIT_MAX = 10;
 export const REFRESH_MAX = 30;
 /** Requests per {@link RATE_WINDOW} allowed on the app session list and revoke routes. */
 export const SESSIONS_MAX = 30;
+/** Requests per {@link RATE_WINDOW} allowed on the logout route. */
+export const LOGOUT_MAX = 30;
 /** Shared sliding window applied to every portal auth rate limit. */
 export const RATE_WINDOW = '1 minute';

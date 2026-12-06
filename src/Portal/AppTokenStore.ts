@@ -26,10 +26,13 @@ import StorageError from '../Errors/StorageError.js';
 import type { IFileSystem } from '../Storage/FileSystemPort.js';
 import SecureJsonStore from '../Storage/SecureJsonStore.js';
 import type { ISweepReport } from '../Storage/StoreTypes.js';
-import type { Procedure } from '../Types/Index.js';
+import type { IProcedureFailure, Procedure } from '../Types/Index.js';
 import { fail, succeed } from '../Types/Index.js';
 import type { IAppTokenRecord, ILoadedTokens } from './AppTokenRecords.js';
-import loadTokens, { TOKENS_RECORD } from './AppTokenRecords.js';
+import loadTokens, {
+  liveRecords, TOKENS_RECORD, unexpired, withoutExpiredOf,
+} from './AppTokenRecords.js';
+import type { IGatedRotation, IRotationCall } from './AppTokenRotation.js';
 
 export type { IAppTokenRecord } from './AppTokenRecords.js';
 
@@ -73,6 +76,14 @@ export interface IIssuedToken {
 }
 
 /**
+ * Admits every record, for a rotation nothing else has to agree to.
+ * @returns A success.
+ */
+function admitAll(): Procedure<true> {
+  return succeed(true as const);
+}
+
+/**
  * Resolves the app-token registry path from `APP_TOKENS_PATH`, falling back to
  * the default Docker data path when the env var is unset or blank.
  * @returns The absolute app-tokens file path.
@@ -89,27 +100,6 @@ export function resolveAppTokensPath(): string {
  */
 function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
-}
-
-/**
- * Drops expired records. Expired records are pruned on every load so the
- * file cannot grow without bound.
- * @param records - Records as read.
- * @param now - Current epoch milliseconds.
- * @returns The records that have not expired.
- */
-function unexpired(records: readonly IAppTokenRecord[], now: number): IAppTokenRecord[] {
-  return records.filter((record) => record.expiresAt > now);
-}
-
-/**
- * Keeps the records that can still be refreshed: unexpired and not revoked.
- * @param records - Records as read.
- * @param now - Current epoch milliseconds.
- * @returns The live records, in file order.
- */
-function liveRecords(records: readonly IAppTokenRecord[], now: number): IAppTokenRecord[] {
-  return unexpired(records, now).filter((record) => record.revokedAt === undefined);
 }
 
 /**
@@ -197,24 +187,41 @@ export class AppTokenStore {
    * @throws StorageError when the current file cannot be read or the new one saved.
    */
   public rotate(token: string, now: number = Date.now()): Procedure<IIssuedToken> {
-    const loaded = this.loadForWrite();
-    const records = unexpired(loaded.records, now);
-    const hash = hashToken(token);
-    const record = records.find((entry) => entry.tokenHash === hash);
-    if (!record) return fail('Unknown refresh token');
-    if (record.revokedAt !== undefined) return this.rotateSpent(loaded, record, now);
-    const issued = this.build(record.familyId, record, now);
-    record.revokedAt = now;
-    record.lastUsedAt = now;
-    record.successorId = issued.record.id;
-    record.expiresAt = Math.max(record.expiresAt, now + ROTATION_OVERLAP_MS + 1);
-    this.save([...records, issued.record], loaded.isIntact);
-    return succeed(issued);
+    return this.rotateWith(token, { gate: admitAll, now });
   }
 
   /**
-   * Revokes the family a live record belongs to, so signing a device out kills
-   * its replacements too. It reads the file as a write does, so an unreadable
+   * Rotates as {@link rotate} does, once the gate admits the presented record.
+   * The gate sees only a live token or a spent one its overlap would re-grant;
+   * an unknown token and a replay never reach it, so a replay revokes its
+   * family whatever the gate would have said.
+   * @param token - The plaintext refresh token presented by the client.
+   * @param call - The gate and the current time.
+   * @returns Procedure with the replacement token and what the gate admitted,
+   *   or a failure: the gate's own, unchanged, or the store's reason.
+   * @throws StorageError when the current file cannot be read or the new one saved.
+   */
+  public rotateWith<T>(token: string, call: IRotationCall<T>): Procedure<IGatedRotation<T>> {
+    const loaded = this.loadForWrite();
+    const records = unexpired(loaded.records, call.now);
+    const hash = hashToken(token);
+    const record = records.find((entry) => entry.tokenHash === hash);
+    if (!record) return fail('Unknown refresh token');
+    if (record.revokedAt !== undefined) return this.rotateSpent(loaded, record, call);
+    const admitted = call.gate(record);
+    if (!admitted.success) return admitted;
+    const issued = this.build(record.familyId, record, call.now);
+    record.revokedAt = call.now;
+    record.lastUsedAt = call.now;
+    record.successorId = issued.record.id;
+    record.expiresAt = Math.max(record.expiresAt, call.now + ROTATION_OVERLAP_MS + 1);
+    this.save([...records, issued.record], loaded.isIntact);
+    return succeed({ ...issued, admitted: admitted.data });
+  }
+
+  /**
+   * Revokes the family an unrevoked record belongs to, even one the clock has
+   * run past, so signing a device out kills its replacements too. It reads the file as a write does, so an unreadable
    * file throws rather than reading as "no such session".
    * @param id - Public record id, as shown in the sessions list.
    * @param now - Current epoch milliseconds, injectable for tests.
@@ -223,15 +230,13 @@ export class AppTokenStore {
    */
   public revoke(id: string, now: number = Date.now()): boolean {
     const loaded = this.loadForWrite();
-    const record = liveRecords(loaded.records, now).find((entry) => entry.id === id);
-    if (!record) return false;
-    this.revokeIn(loaded, record.familyId, now);
-    return true;
+    const record = loaded.records.find((entry) => entry.id === id && entry.revokedAt === undefined);
+    return record !== undefined && this.endFamily(loaded, record, now);
   }
 
   /**
    * Revokes the family of the record a refresh token belongs to, whether or
-   * not that record was already rotated. It reads the file as a write does, so
+   * not that record was already rotated or the clock has run past it. It reads the file as a write does, so
    * an unreadable file throws rather than reading as "no such token".
    * @param token - The plaintext refresh token.
    * @param now - Current epoch milliseconds, injectable for tests.
@@ -241,10 +246,8 @@ export class AppTokenStore {
   public revokeByToken(token: string, now: number = Date.now()): boolean {
     const loaded = this.loadForWrite();
     const hash = hashToken(token);
-    const record = unexpired(loaded.records, now).find((entry) => entry.tokenHash === hash);
-    if (!record) return false;
-    this.revokeIn(loaded, record.familyId, now);
-    return true;
+    const record = loaded.records.find((entry) => entry.tokenHash === hash);
+    return record !== undefined && this.endFamily(loaded, record, now);
   }
 
   /**
@@ -313,41 +316,66 @@ export class AppTokenStore {
   }
 
   /**
-   * Revokes every live record of a family within records already read.
+   * Ends the family a sign-out named, whether or not the clock has run past
+   * the named record.
+   * @param loaded - The records as read for this write.
+   * @param record - The record the sign-out named.
+   * @param now - Current epoch milliseconds.
+   * @returns True when the named record was unexpired.
+   * @throws StorageError when the new file cannot be saved.
+   */
+  private endFamily(loaded: ILoadedTokens, record: IAppTokenRecord, now: number): boolean {
+    const isLive = record.expiresAt > now;
+    this.revokeIn(loaded, record.familyId, now);
+    return isLive;
+  }
+
+  /**
+   * Kills a family within records already read: its unexpired records are
+   * revoked and the ones the clock has run past are deleted, so no token of it
+   * works again if the clock was running ahead and is later corrected. Other
+   * families are left as they are.
    * @param loaded - The records as read for this write.
    * @param familyId - The family to kill.
    * @param now - Current epoch milliseconds.
-   * @returns How many records were revoked.
+   * @returns How many unrevoked records were revoked or deleted.
+   * @throws StorageError when the new file cannot be saved.
    */
   private revokeIn(loaded: ILoadedTokens, familyId: string, now: number): number {
-    const records = unexpired(loaded.records, now);
-    const doomed = records.filter((r) => r.familyId === familyId && r.revokedAt === undefined);
+    const doomed = loaded.records.filter(
+      (record) => record.familyId === familyId && record.revokedAt === undefined,
+    );
     for (const record of doomed) record.revokedAt = now;
-    if (doomed.length > 0) this.save(records, loaded.isIntact);
+    const records = withoutExpiredOf(loaded.records, familyId, now);
+    const isChanged = doomed.length > 0 || records.length < loaded.records.length;
+    if (isChanged) this.save(records, loaded.isIntact);
     return doomed.length;
   }
 
   /**
    * Answers a spent token: within the overlap it replaces the unused successor
-   * with a new one, and otherwise it is a replay.
+   * with a new one, once the gate admits it, and otherwise it is a replay.
    * @param loaded - The records as read for this rotation.
    * @param spent - The already-revoked record that was presented.
-   * @param now - Current epoch milliseconds.
-   * @returns Procedure with the replacement token, or the replay failure.
+   * @param call - The gate and the current time.
+   * @returns Procedure with the replacement token, or the gate's or the replay's failure.
    * @throws StorageError when the new file cannot be saved.
    */
-  private rotateSpent(
-    loaded: ILoadedTokens, spent: IAppTokenRecord, now: number,
-  ): Procedure<IIssuedToken> {
+  private rotateSpent<T>(
+    loaded: ILoadedTokens, spent: IAppTokenRecord, call: IRotationCall<T>,
+  ): Procedure<IGatedRotation<T>> {
+    const { now } = call;
     const records = unexpired(loaded.records, now);
     const successor = overlapSuccessor(records, spent, now);
     if (!successor.success) return this.reuseDetected(loaded, spent, now);
+    const admitted = call.gate(spent);
+    if (!admitted.success) return admitted;
     const issued = this.build(spent.familyId, spent, now);
     successor.data.revokedAt = now;
     spent.lastUsedAt = now;
     spent.successorId = issued.record.id;
     this.save([...records, issued.record], loaded.isIntact);
-    return succeed(issued);
+    return succeed({ ...issued, admitted: admitted.data });
   }
 
   /**
@@ -360,7 +388,7 @@ export class AppTokenStore {
    */
   private reuseDetected(
     loaded: ILoadedTokens, record: IAppTokenRecord, now: number,
-  ): Procedure<IIssuedToken> {
+  ): IProcedureFailure {
     const revoked = this.revokeIn(loaded, record.familyId, now);
     return fail('Refresh token reuse detected', {
       status: 'reused', details: [`id=${record.id}`, `revoked=${String(revoked)}`],

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { isFail, isSuccess } from '../../src/Types/Index.js';
 import {
-  ACCESS_TTL_MS, COOKIE_TTL_MS, createSession, readSession,
+  ACCESS_TTL_MS, COOKIE_TTL_MS, createSession, readSession, readSessionIgnoringExpiry,
 } from '../../src/Portal/PortalSession.js';
 
 const SECRET = 'portal-test-secret';
@@ -150,6 +150,23 @@ describe('PortalSession', () => {
       const result = readSession(token, SECRET);
       expect(isFail(result)).toBe(true);
       if (isFail(result)) expect(result.message).toMatch(/expired/);
+    });
+  });
+
+  describe('readSessionIgnoringExpiry', () => {
+    const claims = { google: false, password: true, fingerprint: 'fp', typ: 'cookie' } as const;
+
+    it('reads an expired token whose signature is valid', () => {
+      const token = createSession(claims, SECRET, COOKIE_TTL_MS);
+      vi.spyOn(Date, 'now').mockReturnValue(Date.now() + TWELVE_HOURS_MS + 1000);
+      expect(isFail(readSession(token, SECRET))).toBe(true);
+      const result = readSessionIgnoringExpiry(token, SECRET);
+      expect(isSuccess(result) && result.data.fingerprint).toBe('fp');
+    });
+
+    it('still rejects a token signed with another secret', () => {
+      const token = createSession(claims, 'another-portal-secret', COOKIE_TTL_MS);
+      expect(isFail(readSessionIgnoringExpiry(token, SECRET))).toBe(true);
     });
   });
 });

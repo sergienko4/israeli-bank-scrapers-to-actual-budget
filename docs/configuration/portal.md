@@ -578,6 +578,11 @@ that phone out. Rolling back to a release from 1.43.0 on keeps every phone
 signed in, but such a release discards the tokens this one spent, so presenting
 one of them is refused as unknown rather than revoking the sign-in.
 
+If the portal cannot save its session state, `/auth/app/refresh` answers `503`
+and leaves the refresh token unspent, so the phone can retry with the same
+token once storage recovers. A replayed spent token still revokes the sign-in
+during such an outage.
+
 ### Use the token
 
 Send it as an `Authorization: Bearer` header on any `/api/*` request:
@@ -706,6 +711,25 @@ Reach your own importer over a **private tunnel** instead:
   portal password or the Google `allowedEmails` list immediately invalidates every
   existing session, so a rotated password or a revoked account cannot keep using an
   already-issued cookie (users must sign in again).
+- Signing out revokes the session on the server, even when the server clock has
+  run past the cookie's expiry, so a copy of the cookie taken before sign-out is
+  refused afterwards. If the revocation cannot be saved, the portal moves the
+  session cutoff past that cookie and every cookie already signed out, so those
+  sign-outs hold even if their revocation entries are lost. Every session
+  issued before the cutoff is signed out too, including ones issued after that
+  cookie but before a later signed-out one. Sessions issued after the cutoff
+  stay signed in while the revocation file stays readable; an unreadable one
+  signs out every session. If neither can be saved, sign-out answers `503`,
+  still clears the browser cookie, and the page reports the failure. A copy of
+  the cookie can then stay usable, and signing out again cannot end it because
+  the browser no longer holds it: rotate `portal.sessionSecret` in
+  `credentials.json` and restart the portal to end every session.
+- A new sign-in never revives a dead session: a factor proven by a cookie that
+  was signed out, issued before the cutoff, or issued by a release before
+  durable sessions is not carried into the next sign-in step.
+- If the portal cannot save its session state, password sign-in, the Google
+  sign-in, `/auth/token` and the app sign-in answer `503` instead of issuing a
+  session that a later sign-out could not tell apart from others.
 - The `/api` also accepts **bearer tokens** (`POST /auth/token`) for native apps
   and scripts — see *API access for apps and scripts* above. Expose that surface
   only over a private tunnel (Tailscale) or a TLS proxy; never publish it to the

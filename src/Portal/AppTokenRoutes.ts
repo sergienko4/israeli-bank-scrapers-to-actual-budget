@@ -22,7 +22,8 @@ import {
   type IPortalRuntime,
   type RuntimeAccessor,
 } from './PortalRuntime.js';
-import { createSession, type ISessionPayload } from './PortalSession.js';
+import { createSession, type ISessionPayload, SESSION_NOT_ISSUED } from './PortalSession.js';
+import type SessionState from './SessionState.js';
 
 /** Longest value accepted in any request field, well above every real one. */
 const MAX_FIELD = 512;
@@ -43,12 +44,21 @@ export interface IAppTokenDeps {
   codes: AppAuthCodes;
   /** Opens the refresh-token store with the lifetime new tokens get. */
   openTokens: AppTokenOpener;
+  /** Durable session state every minted access token reserves its issue time from. */
+  state: SessionState;
 }
 
-/** What one exchange works with: the code table and the store opened for it. */
+/** What one exchange works with: the code table, the store opened for it and session state. */
 interface IExchange {
   codes: AppAuthCodes;
   tokens: AppTokenStore;
+  state: SessionState;
+}
+
+/** A spent code together with the issue time reserved for its access token. */
+interface IRedeemed {
+  record: IAuthCodeRecord;
+  issuedAt: number;
 }
 
 /** The validated shape of a token request body. */
@@ -150,17 +160,37 @@ function revokeReplayedFamily(exchange: IExchange, code: string): number {
 }
 
 /**
+ * Reserves the access token's issue time, then spends the code. Reserving
+ * first means a session-state outage leaves the code redeemable for a retry.
+ * @param exchange - The code table, token store and session state of this exchange.
+ * @param code - The validated code to spend.
+ * @returns Procedure with the spent code and its issue time, or a failure
+ *   naming `SESSION_NOT_ISSUED` or `invalid_grant`.
+ */
+function spendCode(exchange: IExchange, code: string): Procedure<IRedeemed> {
+  const issuedAt = exchange.state.issueTime();
+  if (isFail(issuedAt)) return fail(SESSION_NOT_ISSUED);
+  const consumed = exchange.codes.consume(code);
+  if (isFail(consumed)) {
+    if (consumed.status === 'reused') revokeReplayedFamily(exchange, code);
+    return fail(INVALID_GRANT);
+  }
+  return succeed({ record: consumed.data, issuedAt: issuedAt.data });
+}
+
+/**
  * Redeems the code and re-validates it, treating a replay as a breach.
- * @param exchange - The code table and token store of this exchange.
+ * @param exchange - The code table, token store and session state of this exchange.
  * @param request - The validated token request.
  * @param runtime - Live portal runtime.
- * @returns Procedure with the record, or a failure naming `invalid_grant`.
+ * @returns Procedure with the spent code and its issue time, or a failure
+ *   naming `SESSION_NOT_ISSUED` or `invalid_grant`.
  */
 function redeemCode(
   exchange: IExchange,
   request: ITokenRequest,
   runtime: IPortalRuntime,
-): Procedure<IAuthCodeRecord> {
+): Procedure<IRedeemed> {
   const peeked = exchange.codes.peek(request.code);
   if (isFail(peeked)) {
     if (peeked.status === 'reused') revokeReplayedFamily(exchange, request.code);
@@ -168,12 +198,19 @@ function redeemCode(
   }
   const validated = validateGrant(peeked.data, request, runtime);
   if (isFail(validated)) return fail(INVALID_GRANT);
-  const consumed = exchange.codes.consume(request.code);
-  if (isFail(consumed)) {
-    if (consumed.status === 'reused') revokeReplayedFamily(exchange, request.code);
-    return fail(INVALID_GRANT);
-  }
-  return consumed;
+  return spendCode(exchange, request.code);
+}
+
+/**
+ * Answers a refused grant: 503 when no issue time could be reserved, so the
+ * app retries later, and `invalid_grant` for everything else.
+ * @param reply - Outgoing reply.
+ * @param reason - The refusal's failure message.
+ * @returns The reply, already sent.
+ */
+export function refuseGrant(reply: FastifyReply, reason: string): FastifyReply {
+  if (reason === SESSION_NOT_ISSUED) return reply.code(503).send({ error: SESSION_NOT_ISSUED });
+  return reply.code(400).send({ error: INVALID_GRANT });
 }
 
 /**
@@ -198,17 +235,18 @@ export function tokenResponse(
 }
 
 /**
- * Issues the token pair for a validated code.
- * @param record - The redeemed authorization code.
+ * Issues the token pair for a spent code.
+ * @param redeemed - The spent code and the issue time reserved for it.
  * @param exchange - The code table and token store of this exchange.
  * @param runtime - Live portal runtime.
  * @returns The response body handed to the app.
  */
 function issueTokens(
-  record: IAuthCodeRecord,
+  redeemed: IRedeemed,
   exchange: IExchange,
   runtime: IPortalRuntime,
 ): IGrantedTokens {
+  const { record, issuedAt } = redeemed;
   const minutes = runtime.app.accessTokenTtlMinutes;
   const grant = {
     deviceName: record.deviceName,
@@ -220,7 +258,7 @@ function issueTokens(
   exchange.codes.bindFamily(record.code, issued.record.familyId);
   const claims = { ...sessionOfCode(record), family: issued.record.familyId };
   const ttlMs = minutes * MINUTE_MS;
-  const accessToken = createSession(claims, runtime.sessionSecret, ttlMs);
+  const accessToken = createSession(claims, runtime.sessionSecret, { ttlMs, issuedAt });
   return tokenResponse(issued, accessToken, minutes);
 }
 
@@ -241,9 +279,9 @@ function handleToken(
   const parsed = parseTokenBody(req.body);
   if (isFail(parsed)) return reply.code(400).send({ error: INVALID_REQUEST });
   const tokens = deps.openTokens(runtime.app.refreshTokenTtlDays);
-  const exchange: IExchange = { codes: deps.codes, tokens };
+  const exchange: IExchange = { codes: deps.codes, tokens, state: deps.state };
   const granted = redeemCode(exchange, parsed.data, runtime);
-  if (isFail(granted)) return reply.code(400).send({ error: INVALID_GRANT });
+  if (isFail(granted)) return refuseGrant(reply, granted.message);
   const body = issueTokens(granted.data, exchange, runtime);
   return reply.code(200).send(body);
 }

@@ -16,6 +16,7 @@ import {
 } from '../../src/Portal/PortalRateLimit.js';
 import createNodeFileSystem from '../../src/Storage/NodeFileSystem.js';
 import { fail } from '../../src/Types/Index.js';
+import openSessionState from '../helpers/openSessionState.js';
 import { fakePortalRuntime } from '../helpers/portalFactories.js';
 
 let app: FastifyInstance;
@@ -58,8 +59,9 @@ describe('PortalRateLimit app routes', () => {
     await app.register(rateLimit, { global: false });
     registerAppAuthRoutes(app, { live, codes, sessionOf: () => fail('No session') });
     const openTokens = (): AppTokenStore => tokens;
-    registerAppTokenRoutes(app, { live, codes, openTokens });
-    registerAppRefreshRoutes(app, { live, openTokens });
+    const { state } = openSessionState(dir);
+    registerAppTokenRoutes(app, { live, codes, openTokens, state });
+    registerAppRefreshRoutes(app, { live, openTokens, state });
     await app.ready();
   });
   afterEach(async () => {
