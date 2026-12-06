@@ -145,7 +145,7 @@ export const RUNS_NPM: readonly string[] = [
   'cat <<< ${x:-<(npm ci)}',
   'case x in ${x:-<(npm ci)}) ;; esac',
   '[[ x =~ (${x:-<(npm ci)}) ]] || true',
-  '[[ x =~ (a|\\\n|b) ]] || npm ci',
+  '[[ x =~ (a|\\\nb) ]] || npm ci',
 ];
 
 /** Scripts bash runs to a clean exit without running npm, though each names it. */
