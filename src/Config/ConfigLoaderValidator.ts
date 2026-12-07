@@ -60,7 +60,8 @@ export function validateServerUrl(url: string): Procedure<{ valid: true }> {
 }
 
 /**
- * Validates notification settings (Telegram and webhook) when notifications are enabled.
+ * Validates notification settings: the channels (Telegram and webhook) when
+ * notifications are enabled, and Telegram's `allowedUserIds` either way.
  *
  * A disabled block needs no channel, so its channel checks are skipped,
  * mirroring `checkNotificationsOffline` so the two validators agree on the

@@ -1,11 +1,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { isAbsolute } from 'node:path';
 import { ConfigLoader } from '../../src/Config/ConfigLoader.js';
+import { ConfigValidator } from '../../src/Config/ConfigValidator.js';
+import { allowedUserIdsProblem } from '../../src/Config/Validators/TelegramAllowlist.js';
 import * as fs from 'fs';
 import { faker } from '@faker-js/faker';
 import { TEST_CREDENTIAL } from '../helpers/testCredentials.js';
 import {
   isSuccess, isFail, type IBankConfig, type IBankTarget, type IImporterConfig,
+  type INotificationConfig,
 } from '../../src/Types/Index.js';
 
 vi.mock('fs');
@@ -680,6 +683,40 @@ describe('ConfigLoader', () => {
     it('rejects a bank missing a required credential', () => {
       const config = makeValidConfig({ banks: { discount: { num: 'AB12CD', targets: [DEFAULT_TARGET] } as IBankConfig } });
       expect(isFail(ConfigLoader.validateBootable(config))).toBe(true);
+    });
+
+    describe('agrees with the shared Telegram allowlist rule', () => {
+      const LISTS: readonly unknown[] = [
+        [], [111_111], ['222222'], [111_111, '222222'], ['@alice_cohen'], [0], [-5], [1.5],
+        ['0123'], [111_111, '111111'], [Number.MAX_SAFE_INTEGER + 1], '111111', {},
+      ];
+
+      /**
+       * Builds a bootable config whose Telegram block carries the given list.
+       * @param enabled - Whether notifications are on.
+       * @param allowedUserIds - The list under test, possibly malformed.
+       * @returns The config.
+       */
+      function withAllowlist(enabled: boolean, allowedUserIds: unknown): IImporterConfig {
+        const telegram = { botToken: '123456789:ABCdef', chatId: '-100123', allowedUserIds };
+        return { ...makeValidConfig(), notifications: { enabled, telegram } as INotificationConfig };
+      }
+
+      it.each([true, false])('at boot and offline when notifications.enabled is %s', (enabled) => {
+        for (const ids of LISTS) {
+          const valid = allowedUserIdsProblem(ids) === false;
+          const config = withAllowlist(enabled, ids);
+          const offlineFails = ConfigValidator.validateOffline(config)
+            .filter((result) => result.check === 'telegram.allowedUserIds' && result.status === 'fail');
+          expect(isSuccess(ConfigLoader.validateBootable(config)), JSON.stringify(ids)).toBe(valid);
+          expect(offlineFails.length === 0, JSON.stringify(ids)).toBe(valid);
+        }
+      });
+    });
+
+    it('still boots a disabled notifications block whose channel settings are blank', () => {
+      const notifications = { enabled: false, telegram: { botToken: '', chatId: '' } };
+      expect(isSuccess(ConfigLoader.validateBootable({ ...makeValidConfig(), notifications }))).toBe(true);
     });
   });
 
