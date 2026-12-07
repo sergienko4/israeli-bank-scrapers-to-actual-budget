@@ -12,7 +12,9 @@
  */
 
 import { NetworkError } from '../../Errors/ErrorTypes.js';
-import { fail, type ITelegramApiResponse, type Procedure, succeed } from '../../Types/Index.js';
+import {
+  fail, type ITelegramApiResponse, type ITelegramConfig, type Procedure, succeed,
+} from '../../Types/Index.js';
 
 const TELEGRAM_API = 'https://api.telegram.org';
 
@@ -33,15 +35,23 @@ export default class TelegramApiClient {
   /** Default chat id used by sendHtmlMessage when not overridden. */
   private readonly _chatId: string;
 
+  /** Users who may answer in the chat besides a private chat's own user. */
+  private readonly _allowedUserIds: NonNullable<ITelegramConfig['allowedUserIds']>;
+
   /**
    * Constructs a new client bound to a single bot+chat combination.
    *
    * @param botToken - Bot token from @BotFather.
    * @param chatId - Default chat id used by sendHtmlMessage when not overridden.
+   * @param allowedUserIds - Telegram user ids that may answer in the chat.
    */
-  constructor(botToken: string, chatId: string) {
+  constructor(
+    botToken: string, chatId: string,
+    allowedUserIds: NonNullable<ITelegramConfig['allowedUserIds']> = [],
+  ) {
     this._botToken = botToken;
     this._chatId = chatId;
+    this._allowedUserIds = allowedUserIds;
   }
 
   /**
@@ -50,6 +60,15 @@ export default class TelegramApiClient {
    * @returns The chat id passed at construction time.
    */
   public get chatId(): string { return this._chatId; }
+
+  /**
+   * Users who may answer in the chat besides a private chat's own user.
+   *
+   * @returns The allowlist passed at construction time.
+   */
+  public get allowedUserIds(): NonNullable<ITelegramConfig['allowedUserIds']> {
+    return this._allowedUserIds;
+  }
 
   /**
    * Sends an HTML-parsed message, optionally with an inline keyboard.

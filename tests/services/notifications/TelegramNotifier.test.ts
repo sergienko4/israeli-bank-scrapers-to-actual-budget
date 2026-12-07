@@ -6,6 +6,9 @@ import {
   assertProcedureSuccess, fakeImportSummary, fakeAccountMetrics, fakeBankMetrics,
 } from '../../helpers/factories.js';
 
+/** Group member allowed to answer 2FA prompts in the `-100` test group. */
+const MEMBER = { id: 777_000, is_bot: false };
+
 const pinnedAccount = fakeAccountMetrics({
   accountNumber: '0152228812',
   balance: 16242.97,
@@ -72,7 +75,9 @@ describe('TelegramNotifier', () => {
     options?: Partial<ITelegramConfig>,
     maxTransactions?: number,
   ): TelegramNotifier {
-    const config: ITelegramConfig = { botToken: '123:ABC', chatId: '-100', ...options };
+    const config: ITelegramConfig = {
+      botToken: '123:ABC', chatId: '-100', allowedUserIds: [MEMBER.id], ...options,
+    };
     return new TelegramNotifier(config, maxTransactions);
   }
 
@@ -548,7 +553,7 @@ describe('TelegramNotifier', () => {
         if (callCount === 2) return Promise.resolve({ ok: true, text: vi.fn() });
         return Promise.resolve({
           ok: true,
-          json: () => Promise.resolve({ ok: true, result: [{ update_id: 1, message: { chat: { id: -100 }, text: '654321', date: futureTime } }] })
+          json: () => Promise.resolve({ ok: true, result: [{ update_id: 1, message: { chat: { id: -100 }, from: MEMBER, text: '654321', date: futureTime } }] })
         });
       });
       const result = await notifier.waitForReply('Enter OTP:', 5000);
@@ -576,7 +581,7 @@ describe('TelegramNotifier', () => {
         if (callCount === 2) return Promise.resolve({ ok: true, text: vi.fn() });
         return Promise.resolve({
           ok: true,
-          json: () => Promise.resolve({ ok: true, result: [{ update_id: 1, message: { chat: { id: -100 }, text: '111111', date: 0 } }] })
+          json: () => Promise.resolve({ ok: true, result: [{ update_id: 1, message: { chat: { id: -100 }, from: MEMBER, text: '111111', date: 0 } }] })
         });
       });
       await expect(notifier.waitForReply('Enter OTP:', 50)).rejects.toThrow('2FA reply wait timed out');
@@ -592,7 +597,7 @@ describe('TelegramNotifier', () => {
         if (callCount === 2) return Promise.resolve({ ok: true, text: vi.fn() });
         return Promise.resolve({
           ok: true,
-          json: () => Promise.resolve({ ok: true, result: [{ update_id: 1, message: { chat: { id: -100 }, text: '/scan', date: futureTime } }] })
+          json: () => Promise.resolve({ ok: true, result: [{ update_id: 1, message: { chat: { id: -100 }, from: MEMBER, text: '/scan', date: futureTime } }] })
         });
       });
       await expect(notifier.waitForReply('Enter OTP:', 50)).rejects.toThrow('2FA reply wait timed out');
@@ -608,10 +613,60 @@ describe('TelegramNotifier', () => {
         if (callCount === 2) return Promise.resolve({ ok: true, text: vi.fn() });
         return Promise.resolve({
           ok: true,
-          json: () => Promise.resolve({ ok: true, result: [{ update_id: 1, message: { chat: { id: -999 }, text: '123456', date: futureTime } }] })
+          json: () => Promise.resolve({ ok: true, result: [{ update_id: 1, message: { chat: { id: -999 }, from: MEMBER, text: '123456', date: futureTime } }] })
         });
       });
       await expect(notifier.waitForReply('Enter OTP:', 50)).rejects.toThrow('2FA reply wait timed out');
+    });
+
+    /**
+     * Serves the offset probe and the prompt, then answers every poll with one reply.
+     * @param message - The Telegram message delivered as the reply.
+     */
+    function deliverReply(message: Record<string, unknown>): void {
+      let callCount = 0;
+      fetchMock.mockImplementation(() => {
+        callCount++;
+        if (callCount === 1) return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true, result: [] }) });
+        if (callCount === 2) return Promise.resolve({ ok: true, text: vi.fn() });
+        return Promise.resolve({
+          ok: true, json: () => Promise.resolve({ ok: true, result: [{ update_id: 1, message }] }),
+        });
+      });
+    }
+
+    it('ignores an OTP reply from a group member who is not in allowedUserIds', async () => {
+      const notifier = createNotifier();
+      const futureTime = Math.floor(Date.now() / 1000) + 100;
+      deliverReply({
+        chat: { id: -100 }, from: { id: 4_242, is_bot: false }, text: '654321', date: futureTime,
+      });
+
+      await expect(notifier.waitForReply('Enter OTP:', 50)).rejects.toThrow('2FA reply wait timed out');
+    });
+
+    it('sends no hint when a group member who is not in allowedUserIds writes text', async () => {
+      const notifier = createNotifier();
+      const futureTime = Math.floor(Date.now() / 1000) + 100;
+      deliverReply({
+        chat: { id: -100 }, from: { id: 4_242, is_bot: false }, text: 'hello', date: futureTime,
+      });
+
+      await expect(notifier.waitForReply('Enter OTP:', 50)).rejects.toThrow('2FA reply wait timed out');
+      const bodies: string[] = fetchMock.mock.calls.map(
+        ([, init]: [string, { body?: string } | undefined]) => init?.body ?? '',
+      );
+      expect(bodies.some((body) => body.includes('numeric OTP'))).toBe(false);
+    });
+
+    it('accepts the owner\'s OTP reply in a private chat without allowedUserIds', async () => {
+      const notifier = createNotifier({ chatId: '555', allowedUserIds: undefined });
+      const futureTime = Math.floor(Date.now() / 1000) + 100;
+      deliverReply({
+        chat: { id: 555 }, from: { id: 555, is_bot: false }, text: '654321', date: futureTime,
+      });
+
+      await expect(notifier.waitForReply('Enter OTP:', 5000)).resolves.toBe('654321');
     });
 
     it('uses latest offset from getLatestOffset when prior updates exist', async () => {
@@ -627,7 +682,7 @@ describe('TelegramNotifier', () => {
         if (callCount === 2) return Promise.resolve({ ok: true, text: vi.fn() });
         return Promise.resolve({
           ok: true,
-          json: () => Promise.resolve({ ok: true, result: [{ update_id: 51, message: { chat: { id: -100 }, text: '999888', date: futureTime } }] })
+          json: () => Promise.resolve({ ok: true, result: [{ update_id: 51, message: { chat: { id: -100 }, from: MEMBER, text: '999888', date: futureTime } }] })
         });
       });
       const result = await notifier.waitForReply('Enter OTP:', 5000);
@@ -644,12 +699,12 @@ describe('TelegramNotifier', () => {
         if (callCount === 2) return Promise.resolve({ ok: true, text: vi.fn() }); // send prompt
         if (callCount === 3) return Promise.resolve({
           ok: true,
-          json: () => Promise.resolve({ ok: true, result: [{ update_id: 1, message: { chat: { id: -100 }, text: 'wait a moment', date: futureTime } }] })
+          json: () => Promise.resolve({ ok: true, result: [{ update_id: 1, message: { chat: { id: -100 }, from: MEMBER, text: 'wait a moment', date: futureTime } }] })
         });
         if (callCount === 4) return Promise.resolve({ ok: true, text: vi.fn() }); // send hint
         return Promise.resolve({
           ok: true,
-          json: () => Promise.resolve({ ok: true, result: [{ update_id: 2, message: { chat: { id: -100 }, text: '187226', date: futureTime } }] })
+          json: () => Promise.resolve({ ok: true, result: [{ update_id: 2, message: { chat: { id: -100 }, from: MEMBER, text: '187226', date: futureTime } }] })
         });
       });
       const result = await notifier.waitForReply('Enter OTP:', 5000);
@@ -668,7 +723,7 @@ describe('TelegramNotifier', () => {
         if (callCount === 2) return Promise.resolve({ ok: true, text: vi.fn() });
         return Promise.resolve({
           ok: true,
-          json: () => Promise.resolve({ ok: true, result: [{ update_id: 1, message: { chat: { id: -100 }, text: 'Code: 654321', date: futureTime } }] })
+          json: () => Promise.resolve({ ok: true, result: [{ update_id: 1, message: { chat: { id: -100 }, from: MEMBER, text: 'Code: 654321', date: futureTime } }] })
         });
       });
       const result = await notifier.waitForReply('Enter OTP:', 5000);
@@ -722,7 +777,7 @@ describe('TelegramNotifier', () => {
         // 3: poll → OTP reply at update_id=51
         if (callCount === 3) return Promise.resolve({
           ok: true,
-          json: () => Promise.resolve({ ok: true, result: [{ update_id: 51, message: { chat: { id: -100 }, text: '123456', date: futureTime } }] }),
+          json: () => Promise.resolve({ ok: true, result: [{ update_id: 51, message: { chat: { id: -100 }, from: MEMBER, text: '123456', date: futureTime } }] }),
         });
         // 4: confirmOffset call (offset=52)
         return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true, result: [] }) });
@@ -749,7 +804,7 @@ describe('TelegramNotifier', () => {
         // 3: poll → Bank A OTP at update_id=51
         if (callCount === 3) return Promise.resolve({
           ok: true,
-          json: () => Promise.resolve({ ok: true, result: [{ update_id: 51, message: { chat: { id: -100 }, text: '111111', date: futureTime } }] }),
+          json: () => Promise.resolve({ ok: true, result: [{ update_id: 51, message: { chat: { id: -100 }, from: MEMBER, text: '111111', date: futureTime } }] }),
         });
         // 4: confirmOffset(52)
         if (callCount === 4) return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true, result: [] }) });
@@ -761,7 +816,7 @@ describe('TelegramNotifier', () => {
         // 7: poll → Bank B OTP at update_id=52
         if (callCount === 7) return Promise.resolve({
           ok: true,
-          json: () => Promise.resolve({ ok: true, result: [{ update_id: 52, message: { chat: { id: -100 }, text: '222222', date: futureTime } }] }),
+          json: () => Promise.resolve({ ok: true, result: [{ update_id: 52, message: { chat: { id: -100 }, from: MEMBER, text: '222222', date: futureTime } }] }),
         });
         // 8: confirmOffset(53)
         return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true, result: [] }) });
@@ -790,12 +845,12 @@ describe('TelegramNotifier', () => {
         // 3: poll(offset=52) → Bank A's stale OTP NOT returned (it's before sentAt)
         if (callCount === 3) return Promise.resolve({
           ok: true,
-          json: () => Promise.resolve({ ok: true, result: [{ update_id: 52, message: { chat: { id: -100 }, text: '111111', date: pastTime } }] }),
+          json: () => Promise.resolve({ ok: true, result: [{ update_id: 52, message: { chat: { id: -100 }, from: MEMBER, text: '111111', date: pastTime } }] }),
         });
         // 4: poll(offset=53) → Bank B's real OTP
         if (callCount === 4) return Promise.resolve({
           ok: true,
-          json: () => Promise.resolve({ ok: true, result: [{ update_id: 53, message: { chat: { id: -100 }, text: '222222', date: futureTime } }] }),
+          json: () => Promise.resolve({ ok: true, result: [{ update_id: 53, message: { chat: { id: -100 }, from: MEMBER, text: '222222', date: futureTime } }] }),
         });
         // 5: confirmOffset(54)
         return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true, result: [] }) });
@@ -814,7 +869,7 @@ describe('TelegramNotifier', () => {
         if (callCount === 2) return Promise.resolve({ ok: true, text: vi.fn() });
         if (callCount === 3) return Promise.resolve({
           ok: true,
-          json: () => Promise.resolve({ ok: true, result: [{ update_id: 1, message: { chat: { id: -100 }, text: '654321', date: futureTime } }] }),
+          json: () => Promise.resolve({ ok: true, result: [{ update_id: 1, message: { chat: { id: -100 }, from: MEMBER, text: '654321', date: futureTime } }] }),
         });
         // 4: confirmOffset fails
         return Promise.reject(new Error('Network error'));
