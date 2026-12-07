@@ -11,17 +11,21 @@
  * for the head, a run that cannot name its pull request, a decision lock
  * that lets a stale run cancel the current head's waiting run, a rebase
  * queue stalled by one pull request it cannot read, and a push to main that
- * regenerates a refresh main has not moved past, or one from a fork.
+ * regenerates a refresh main has not moved past, or one from a fork. The
+ * last suite reads every workflow and refuses package code in any job that
+ * can read a release secret or write packages.
  */
 
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, posix } from 'node:path';
+import { dirname, join, posix, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { parse, stringify } from 'yaml';
+
+import { privilegeFindings } from './helpers/WorkflowPrivilege.js';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const REFRESH = '.github/workflows/lockfile-refresh.yml';
@@ -2118,5 +2122,506 @@ describe('PR Pipeline audit decoupling', () => {
 
     expect(runStep(verdict, { env: { ...passing, R_BUILD: 'success' } }).status).toBe(0);
     expect(runStep(verdict, { env: { ...passing, R_BUILD: 'failure' } }).status).toBe(1);
+  });
+});
+
+describe('privileged jobs run no package code', () => {
+  /** Jobs on main that still run package code; the fix for each removes it. */
+  const KNOWN_FINDINGS = [
+    'dependabot-meta-render.yml:render',
+    'dependency-bump.yml:bump',
+    'release-please.yml:update-badge',
+    'release.yml:build',
+  ];
+
+  /** A composite action with these steps. */
+  const composite = (...steps: readonly Readonly<Record<string, unknown>>[]): string =>
+    stringify({ runs: { using: 'composite', steps } });
+
+  const FIXTURES: Readonly<Record<string, string>> = {
+    'scripts/ok.mjs': "// Once imported from 'yaml'.\nimport { readFileSync } from 'node:fs';\nimport './lib.mjs';\n",
+    'scripts/lib.mjs': "import { join } from 'node:path';\nexport const helper = join;\n",
+    'config/ok.mjs': "export * from '../scripts/lib.mjs';\nexport { readFileSync };\n",
+    'scripts/pkg.mjs': "import { parse } from 'yaml';\n",
+    'scripts/via.mjs': "import './pkg.mjs';\n",
+    'scripts/computed.mjs': 'await import(process.argv[2]);\n',
+    'config/required.mjs': "const pad = require('left-pad');\n",
+    'scripts/hooks.mjs': "import { register } from 'node:module';\n",
+    'scripts/up.mjs': "import '../../outside.mjs';\n",
+    'scripts/climb.mjs': "import './%2e%2e/../../scripts/ok.mjs';\n",
+    'scripts/nm.mjs': "import '../node_modules/ms/index.js';\n",
+    'scripts/node.mjs': "import 'node:fs';\n",
+    'scripts/node_modules/x/index.mjs': '',
+    'node_modules/ms/index.js': '',
+    'node_modules/x/action.yml': composite({ run: 'echo ok', shell: 'bash' }),
+    'nested/scripts/ok.mjs': "import 'yaml';\n",
+    'scripts/cjs.mjs': "import './helper.cjs';\n",
+    'scripts/helper.cjs': "module.require('yaml');\n",
+    'scripts/module-require.mjs': "module.require('yaml');\n",
+    'scripts/element-require.mjs': "module['require']('yaml');\n",
+    'scripts/builtin.mjs': "process.getBuiltinModule('module').createRequire(import.meta.url)('yaml');\n",
+    'scripts/builtin-name.mjs': "const { getBuiltinModule } = process;\ngetBuiltinModule('node:module');\n",
+    'scripts/paren-loader.mjs': "(process.getBuiltinModule)('module').createRequire(import.meta.url)('yaml');\n",
+    'scripts/call-loader.mjs': "require.call(null, 'yaml');\n",
+    'scripts/alias-loader.mjs': "const load = process.getBuiltinModule;\nload('module');\n",
+    '.github/actions/wd/action.yml': composite({ run: 'node scripts/ok.mjs', shell: 'bash', 'working-directory': 'nested' }),
+    'scripts/cycle-a.mjs': "import './cycle-b.mjs';\n",
+    'scripts/cycle-b.mjs': "import './cycle-a.mjs';\n",
+    'scripts/encoded.mjs': "import './%6eode_modules/ran/index.mjs';\n",
+    'scripts/%6eode_modules/ran/index.mjs': "import 'node:fs';\n",
+    'scripts/query.mjs': "import './node_modules/ran/index.mjs?/../../../ok.mjs';\n",
+    'scripts/fragment.mjs': "import './node_modules/ran/index.mjs#/../../../ok.mjs';\n",
+    'scripts/node_modules/ran/index.mjs': "process.stdout.write('package code ran');\n",
+    'tests/x.mjs': '',
+    '.github/actions/x/action.yml': composite({ run: 'npm ci', shell: 'bash' }),
+    '.github/actions/yaml/action.yaml': composite({ run: 'npm ci', shell: 'bash' }),
+    '.github/actions/outer/action.yml': composite({ uses: './.github/actions/x' }),
+    '.github/actions/cache/action.yml': composite({ uses: 'actions/cache@v5' }),
+    '.github/actions/clean/action.yml': composite({ uses: 'actions/checkout@v6' }, { run: 'echo ok', shell: 'bash' }),
+    '.github/actions/self/action.yml': composite({ uses: './.github/actions/self' }),
+    '.github/actions/js/action.yml': stringify({ runs: { using: 'node24', main: 'index.js' } }),
+  };
+
+  beforeEach(() => {
+    for (const [path, text] of Object.entries(FIXTURES)) {
+      mkdirSync(dirname(join(work, path)), { recursive: true });
+      writeFileSync(join(work, path), text);
+    }
+  });
+
+  /**
+   * Writes a workflow holding one job `j` and reads what the guard finds.
+   * @param job - The job, without `runs-on`.
+   * @param workflow - Workflow-level fields beside `on` and `jobs`.
+   * @returns The findings of every privileged job, by `file:job`.
+   */
+  function guard(
+    job: Readonly<Record<string, unknown>>,
+    workflow: Readonly<Record<string, unknown>> = {},
+  ): Readonly<Record<string, readonly string[]>> {
+    mkdirSync(join(work, '.github/workflows'), { recursive: true });
+    const text = stringify({ on: 'push', ...workflow, jobs: { j: { 'runs-on': 'ubuntu-latest', ...job } } });
+    writeFileSync(join(work, '.github/workflows/w.yml'), text);
+    return privilegeFindings(work);
+  }
+
+  /**
+   * Reads what the guard finds in a job that holds `packages: write`.
+   * @param step - The job's one step.
+   * @returns The job's findings.
+   */
+  function stepFindings(step: Readonly<Record<string, unknown>>): readonly string[] | undefined {
+    return guard({ permissions: { packages: 'write' }, steps: [step] })['w.yml:j'];
+  }
+
+  it('finds package code on main only in the known privileged jobs', () => {
+    const failing = Object.entries(privilegeFindings(ROOT)).filter(([, found]) => found.length > 0);
+
+    expect(failing.map(([job]) => job).sort()).toEqual(KNOWN_FINDINGS);
+  });
+
+  it.each([
+    'dependabot-auto-merge.yml:automerge',
+    'lockfile-refresh.yml:refresh',
+    'release-please.yml:release-please',
+    'release.yml:publish',
+  ])('checks %s on main and finds nothing', (job) => {
+    expect(privilegeFindings(ROOT)[job]).toEqual([]);
+  });
+
+  it.each([
+    ['RELEASE_TOKEN', { env: { T: '${{ secrets.RELEASE_TOKEN }}' } }, {}],
+    ['GIST_SECRET in upper case', { env: { T: '${{ SECRETS.GIST_SECRET }}' } }, {}],
+    ['a secret by index', { env: { T: "${{ secrets['ANY'] }}" } }, {}],
+    ['the whole secrets context', { env: { T: '${{ toJSON(secrets) }}' } }, {}],
+    ['the whole secrets context over several lines', { env: { T: '${{ toJSON(\n  secrets\n) }}' } }, {}],
+    ['every secret through a filter', { env: { T: '${{ toJSON(secrets.*) }}' } }, {}],
+    ['every secret joined', { env: { T: "${{ join(secrets.*, ',') }}" } }, {}],
+    ['the whole secrets context after a quoted brace', { env: { T: "${{ format('}}', toJSON(secrets)) }}" } }, {}],
+    ['RELEASE_TOKEN in the workflow env', {}, { env: { T: '${{ secrets.RELEASE_TOKEN }}' } }],
+    ['packages: write', { permissions: { packages: 'write' } }, {}],
+    ['write-all', { permissions: 'write-all' }, {}],
+    ['packages: write in the workflow', {}, { permissions: { packages: 'write' } }],
+    ['write-all in the workflow', {}, { permissions: 'write-all' }],
+  ])('treats a job that holds %s as privileged', (_case, job, workflow) => {
+    expect(guard({ steps: [{ run: 'npm ci' }], ...job }, workflow)).toEqual({ 'w.yml:j': ['npm ci'] });
+  });
+
+  it('treats a job that hands DOCKERHUB_TOKEN to an action as privileged', () => {
+    const login = { uses: 'docker/login-action@v4', with: { password: '${{ secrets.DOCKERHUB_TOKEN }}' } };
+
+    expect(guard({ steps: [login, { run: 'npm ci' }] })).toEqual({ 'w.yml:j': ['npm ci'] });
+  });
+
+  it('reads an expression with an unclosed quote in linear time', () => {
+    const unclosed = "${{ '" + "a''".repeat(25) + "a'' }}";
+    const started = performance.now();
+    const found = guard({ env: { T: unclosed }, steps: [{ run: 'npm ci' }] });
+
+    expect({ found, fast: performance.now() - started < 1000 }).toEqual({ found: {}, fast: true });
+  });
+
+  it.each([
+    ['another secret', { env: { T: '${{ secrets.SONAR_TOKEN }}' } }],
+    ['a longer name that starts with a guarded one', { env: { T: '${{ secrets.RELEASE_TOKEN_OLD }}' } }],
+    ['the word secrets outside an expression', { env: { T: 'no secrets here' }, steps: [{ name: 'Scan for secrets', run: 'npm ci' }] }],
+    ['packages: read', { permissions: { packages: 'read' } }],
+    ['no secret', {}],
+  ])('leaves a job that holds %s alone', (_case, job) => {
+    expect(guard({ steps: [{ run: 'npm ci' }], ...job })).toEqual({});
+  });
+
+  it('refuses a privileged call to a reusable workflow, whose steps it cannot see', () => {
+    const call = { uses: './.github/workflows/other.yml', secrets: 'inherit' };
+
+    expect(guard(call)).toEqual({ 'w.yml:j': ['calls ./.github/workflows/other.yml'] });
+  });
+
+  it.each([
+    ['npm ci', 'npm ci', ['npm ci']],
+    ['npx', 'npx vitest run', ['npx vitest run']],
+    ['node on inline code', 'node -e 1', ['node -e 1']],
+    ['yarn', 'yarn install', ['yarn install']],
+    ['pnpm', 'pnpm i', ['pnpm i']],
+    ['corepack', 'corepack enable', ['corepack enable']],
+    ['bun', 'bun install', ['bun install']],
+    ['deno', 'deno run x.ts', ['deno run x.ts']],
+    ['a quoted name', "n'p'm ci", ['npm ci']],
+    ['an escaped name', 'n\\pm ci', ['npm ci']],
+    ['an upper-case name', 'NPM ci', ['NPM ci']],
+    ['npm by its full path', '/usr/bin/npm ci', ['npm ci']],
+    ['a package binary', './node_modules/.bin/vitest', ['node_modules/.bin/vitest']],
+    [
+      'NODE_OPTIONS before a clean script',
+      'NODE_OPTIONS=--import=x node scripts/ok.mjs',
+      ['NODE_OPTIONS=--import=x node scripts/ok.mjs', 'node scripts/ok.mjs'],
+    ],
+    [
+      'npm config before a lockfile-only command',
+      'npm_config_global=true npm install x --package-lock-only --ignore-scripts',
+      ['npm_config_global=true npm install x --package-lock-only --ignore-scripts', 'npm install x --package-lock-only --ignore-scripts'],
+    ],
+    ['an install without --ignore-scripts', 'npm install x --package-lock-only', ['npm install x --package-lock-only']],
+    ['an update without --package-lock-only', 'npm update --ignore-scripts', ['npm update --ignore-scripts']],
+    [
+      'a flag turned back off',
+      'npm update --package-lock-only --ignore-scripts --ignore-scripts=false',
+      ['npm update --package-lock-only --ignore-scripts --ignore-scripts=false'],
+    ],
+    [
+      'the lockfile turned off',
+      'npm update --package-lock-only --ignore-scripts --no-package-lock',
+      ['npm update --package-lock-only --ignore-scripts --no-package-lock'],
+    ],
+    [
+      'a global install',
+      'npm install -g x --package-lock-only --ignore-scripts',
+      ['npm install -g x --package-lock-only --ignore-scripts'],
+    ],
+    [
+      'a global location',
+      'npm install x --location=global --package-lock-only --ignore-scripts',
+      ['npm install x --location=global --package-lock-only --ignore-scripts'],
+    ],
+    ['a short alias', 'npm i x --package-lock-only --ignore-scripts', ['npm i x --package-lock-only --ignore-scripts']],
+    [
+      'a flag turned off by the next word',
+      'npm install x --package-lock-only false --ignore-scripts',
+      ['npm install x --package-lock-only false --ignore-scripts'],
+    ],
+    ['a short location flag', 'npm install x --package-lock-only --ignore-scripts -L global', ['npm install x --package-lock-only --ignore-scripts -L global']],
+    ['bundled short flags', 'npm install x --package-lock-only --ignore-scripts -Eg', ['npm install x --package-lock-only --ignore-scripts -Eg']],
+    ['flags after the option terminator', 'npm install -- x --package-lock-only --ignore-scripts', ['npm install -- x --package-lock-only --ignore-scripts']],
+    ['a package named by a path', 'npm install ./x --package-lock-only --ignore-scripts', ['npm install ./x --package-lock-only --ignore-scripts']],
+    [
+      'a flag turned off on a continued line',
+      'npm update --package-lock-only --ignore-scripts \\\n  --ignore-scripts=false',
+      ['npm update --package-lock-only --ignore-scripts --ignore-scripts=false'],
+    ],
+    ['a second command', 'npm update --package-lock-only --ignore-scripts && npm ci', ['npm ci']],
+    [
+      'a command in a substitution',
+      'npm update --package-lock-only --ignore-scripts $(npm ci)',
+      ['npm update --package-lock-only --ignore-scripts $(npm ci', 'npm ci'],
+    ],
+    ['a command in a substitution after a clean script', 'node scripts/ok.mjs $(npm ci)', ['npm ci']],
+    ['flags only in a comment', 'npm install x # --package-lock-only --ignore-scripts', ['npm install x']],
+    ['a name in a message', 'echo "::warning::npm audit fix left advisories"', ['npm audit fix left advisories']],
+    ['a flag before the script', 'node --import x scripts/ok.mjs', ['node --import x scripts/ok.mjs']],
+    ['a script outside scripts and config', 'node tests/x.mjs', ['node tests/x.mjs']],
+    ['a script path that climbs out', 'node scripts/../tests/x.mjs', ['node scripts/../tests/x.mjs']],
+    ['a missing script', 'node scripts/missing.mjs', ['scripts/missing.mjs does not exist']],
+    ['a script that imports a package', 'node scripts/pkg.mjs', ['scripts/pkg.mjs imports yaml']],
+    ['a script that imports one through another', 'node scripts/via.mjs', ['scripts/pkg.mjs imports yaml']],
+    ['a script with a computed import', 'node scripts/computed.mjs', ['scripts/computed.mjs imports a computed specifier']],
+    ['a script that requires a package', 'node config/required.mjs', ['config/required.mjs imports left-pad']],
+    ['a script that can register loaders', 'node scripts/hooks.mjs', ['scripts/hooks.mjs imports node:module']],
+    ['a script that imports from outside the repository', 'node scripts/up.mjs', ['scripts/up.mjs imports ../../outside.mjs']],
+    ['a script whose import climbs out of the repository as a URL', 'node scripts/climb.mjs', ['scripts/climb.mjs imports ./%2e%2e/../../scripts/ok.mjs']],
+    ['a script that imports from node_modules', 'node scripts/nm.mjs', ['scripts/nm.mjs imports ../node_modules/ms/index.js']],
+    ['a script inside node_modules', 'node scripts/node_modules/x/index.mjs', ['node scripts/node_modules/x/index.mjs', 'node_modules/x/index.mjs']],
+    ['a script that imports a CommonJS file', 'node scripts/cjs.mjs', ['scripts/cjs.mjs imports ./helper.cjs']],
+    ['a script that calls module.require', 'node scripts/module-require.mjs', ['scripts/module-require.mjs imports yaml']],
+    ['a script that calls require by a quoted name', 'node scripts/element-require.mjs', ['scripts/element-require.mjs imports yaml']],
+    ['a script after env -C', 'env -C nested node scripts/ok.mjs', ['node scripts/ok.mjs']],
+    ['a script that loads the module built-in at run time', 'node scripts/builtin.mjs', ['scripts/builtin.mjs imports module']],
+    [
+      'a script that loads a built-in by a bare name',
+      'node scripts/builtin-name.mjs',
+      ['scripts/builtin-name.mjs imports a computed specifier', 'scripts/builtin-name.mjs imports node:module'],
+    ],
+    ['a script that calls a loader in parentheses', 'node scripts/paren-loader.mjs', ['scripts/paren-loader.mjs imports module']],
+    ['a script that calls a loader through call', 'node scripts/call-loader.mjs', ['scripts/call-loader.mjs imports a computed specifier']],
+    ['a script that calls a loader by another name', 'node scripts/alias-loader.mjs', ['scripts/alias-loader.mjs imports a computed specifier']],
+    ['a relative script after a change of directory', 'cd nested && node scripts/ok.mjs', ['node scripts/ok.mjs']],
+    ['a relative script after pushd', 'pushd nested; node scripts/ok.mjs', ['node scripts/ok.mjs']],
+    ['a name split by a continued line', 'np\\\nm ci', ['npm ci']],
+    ['a name split by a continued line after a quoted hash', 'x="#"; n\\\npm ci', ['npm ci']],
+    ['a command after a comment that ends in a backslash', '# note x\\\nnpm ci', ['npm ci']],
+    ['a split name after a comment that ends in a backslash', '# note x\\\nn\\\npm ci', ['npm ci']],
+    ['a command after an escaped backslash at a line end', 'echo a\\\\\nnpm ci', ['npm ci']],
+    [
+      'a command after a lockfile-only one that ends in an escaped backslash',
+      'npm install x --package-lock-only --ignore-scripts \\\\\nnpm ci',
+      ['npm install x --package-lock-only --ignore-scripts', 'npm ci'],
+    ],
+    [
+      'a command after a lockfile-only one that ends in a backslash before a carriage return',
+      'npm install x --package-lock-only --ignore-scripts \\\r\nnpm ci',
+      ['npm install x --package-lock-only --ignore-scripts \r', 'npm ci'],
+    ],
+    ['a name split by an empty ANSI-C string', "n$''pm ci", ['npm ci']],
+    ['a name spelled by an ANSI-C escape', "$'\\x6e'pm ci", ["escapes in $'\\x6e'"]],
+    ['a change of directory split by a continued line', 'c\\\nd nested && node scripts/ok.mjs', ['node scripts/ok.mjs']],
+    [
+      'a change of directory seen only with a comment before a script seen only without one',
+      '# note x\\\ncd nested\ny="#"; n\\\n' + 'ode scripts/ok.mjs',
+      ['node scripts/ok.mjs'],
+    ],
+    ['flags in one quoted word', 'npm install x "--package-lock-only --ignore-scripts"', ['npm install x --package-lock-only --ignore-scripts']],
+    ['flags joined by an escaped space', 'npm install x --package-lock-only\\ --ignore-scripts', ['npm install x --package-lock-only --ignore-scripts']],
+    [
+      'flags joined by a no-break space',
+      'npm install x --package-lock-only\u00a0--ignore-scripts',
+      ['npm install x --package-lock-only\u00a0--ignore-scripts'],
+    ],
+    ['a flag with a hash glued on', 'npm install x --package-lock-only --ignore-scripts#', ['npm install x --package-lock-only --ignore-scripts#']],
+    [
+      'a flag from a backtick substitution',
+      'npm install x --package-lock-only --ignore-scripts `echo --ignore-scripts=false`',
+      ['npm install x --package-lock-only --ignore-scripts `echo --ignore-scripts=false`'],
+    ],
+    [
+      'a flag after a redirection',
+      'npm update --package-lock-only --ignore-scripts &>/dev/null --ignore-scripts=false',
+      ['npm update --package-lock-only --ignore-scripts &>/dev/null --ignore-scripts=false'],
+    ],
+    [
+      'flags appended by xargs',
+      'echo --ignore-scripts=false | xargs npm install x --package-lock-only --ignore-scripts',
+      ['npm install x --package-lock-only --ignore-scripts'],
+    ],
+    [
+      'xargs after an escaped separator',
+      'printf -- --ignore-scripts=false | xargs -d \\; npm update --package-lock-only --ignore-scripts',
+      ['npm update --package-lock-only --ignore-scripts'],
+    ],
+    ['a script path glued to a quoted word', "node scripts/ok.mjs' x'", ['node scripts/ok.mjs x']],
+  ])('refuses %s in a privileged run step', (_case, run, expected) => {
+    expect(stepFindings({ run })).toEqual(expected);
+  });
+
+  /** Run scripts the guard allows in a privileged job. */
+  const ALLOWED_RUNS = [
+    'npm update --package-lock-only --ignore-scripts',
+    'npm audit fix --package-lock-only --ignore-scripts',
+    'npm install x@1 --save-exact --package-lock-only --ignore-scripts',
+    'npm update --package-lock-only \\\n  --ignore-scripts',
+    'node scripts/ok.mjs --check',
+    'node "${GITHUB_WORKSPACE}/config/ok.mjs"',
+    'node $GITHUB_WORKSPACE/config/ok.mjs',
+    'if ! out=$(node scripts/ok.mjs); then exit 1; fi',
+    'node scripts/cycle-a.mjs',
+    'npm install @types/node --package-lock-only --ignore-scripts',
+    'node scripts/node.mjs',
+    '(cd nested && node "${GITHUB_WORKSPACE}/config/ok.mjs")',
+  ];
+
+  it.each(ALLOWED_RUNS)('allows %s in a privileged run step', (run) => {
+    expect(stepFindings({ run })).toEqual([]);
+  });
+
+  it.each([
+    ['its own working directory', { 'working-directory': 'nested' }, {}, {}],
+    ['a job default working directory', {}, { defaults: { run: { 'working-directory': 'nested' } } }, {}],
+    ['a workflow default working directory', {}, {}, { defaults: { run: { 'working-directory': 'nested' } } }],
+  ])('refuses a relative script in a privileged step with %s', (_case, step, job, workflow) => {
+    const steps = [{ run: 'node scripts/ok.mjs', ...step }];
+
+    expect(guard({ permissions: { packages: 'write' }, steps, ...job }, workflow)['w.yml:j']).toEqual(['node scripts/ok.mjs']);
+  });
+
+  it('allows a workspace script in a privileged step with its own working directory', () => {
+    const step = { run: 'node "${GITHUB_WORKSPACE}/config/ok.mjs"', 'working-directory': 'nested' };
+
+    expect(stepFindings(step)).toEqual([]);
+  });
+
+  it.each([
+    ['a node shell', { run: 'console.log(1)', shell: 'node {0}' }, ['shell node {0}']],
+    ['a PowerShell shell, which the guard cannot read as bash', { run: 'Set-Location nested; node scripts/ok.mjs', shell: 'pwsh' }, ['shell pwsh']],
+    ['NODE_OPTIONS in its env', { run: 'echo', env: { NODE_OPTIONS: '--import=x' } }, ['env NODE_OPTIONS']],
+    ['npm config in its env', { run: 'echo', env: { npm_config_global: 'true' } }, ['env npm_config_global']],
+    ['package binaries on its PATH', { run: 'echo', env: { PATH: './node_modules/.bin:/usr/bin' } }, ['env PATH']],
+  ])('refuses a privileged step with %s', (_case, step, expected) => {
+    expect(stepFindings(step)).toEqual(expected);
+  });
+
+  it.each([
+    ['NODE_OPTIONS in the job env', { env: { NODE_OPTIONS: '--import=x' } }, {}, ['env NODE_OPTIONS']],
+    ['NODE_OPTIONS in the workflow env', {}, { env: { NODE_OPTIONS: '--import=x' } }, ['env NODE_OPTIONS']],
+    ['a node default shell in the job', { defaults: { run: { shell: 'node {0}' } } }, {}, ['shell node {0}']],
+    ['a node default shell in the workflow', {}, { defaults: { run: { shell: 'node {0}' } } }, ['shell node {0}']],
+    ['an sh default shell in the job', { defaults: { run: { shell: 'sh' } } }, {}, ['shell sh']],
+    [
+      'a Windows runner, whose default shell is PowerShell',
+      { 'runs-on': 'windows-latest', steps: [{ run: 'Set-Location nested; node scripts/ok.mjs' }] },
+      {},
+      ['runs on windows-latest'],
+    ],
+    ['a runner chosen by an expression', { 'runs-on': '${{ matrix.runner }}' }, {}, ['runs on ${{ matrix.runner }}']],
+    ['a self-hosted runner list', { 'runs-on': ['self-hosted', 'linux'] }, {}, ['runs on ["self-hosted","linux"]']],
+    ['a container with NODE_OPTIONS in its env', { container: { image: 'node:22', env: { NODE_OPTIONS: '--import=x' } } }, {}, ['runs in a container']],
+    ['a container named by its image', { container: 'node:22' }, {}, ['runs in a container']],
+    ['service containers', { services: { db: { image: 'postgres:17' } } }, {}, ['starts service containers']],
+  ])('refuses a privileged job with %s', (_case, job, workflow, expected) => {
+    const found = guard({ permissions: { packages: 'write' }, steps: [{ run: 'echo' }], ...job }, workflow);
+
+    expect(found['w.yml:j']).toEqual(expected);
+  });
+
+  it.each([
+    ['scripts/encoded.mjs', './%6eode_modules/ran/index.mjs'],
+    ['scripts/query.mjs', './node_modules/ran/index.mjs?/../../../ok.mjs'],
+    ['scripts/fragment.mjs', './node_modules/ran/index.mjs#/../../../ok.mjs'],
+  ])('refuses %s, whose import node reads as a URL into package code', (script, specifier) => {
+    const ran = spawnSync(process.execPath, [script], { cwd: work, encoding: 'utf8' }).stdout;
+
+    expect({ ran, found: stepFindings({ run: `node ${script}` }) }).toEqual({ ran: 'package code ran', found: [`${script} imports ${specifier}`] });
+  });
+
+  it.each([
+    ['an unlisted action', 'actions/cache@v5', ['uses actions/cache@v5']],
+    ['a container action', 'docker://node:26', ['uses docker://node:26']],
+    ['an action of this repository by remote ref', `${REPO}/.github/actions/clean@main`, [`uses ${REPO}/.github/actions/clean@main`]],
+    ['a local action that runs npm', './.github/actions/x', ['.github/actions/x: npm ci']],
+    ['a local action spelled oddly', './.github/actions/z/../x/', ['.github/actions/x: npm ci']],
+    ['a local action defined in action.yaml', './.github/actions/yaml', ['.github/actions/yaml: npm ci']],
+    ['a local action inside another', './.github/actions/outer', ['.github/actions/outer: .github/actions/x: npm ci']],
+    ['a local action that uses an unlisted action', './.github/actions/cache', ['.github/actions/cache: uses actions/cache@v5']],
+    ['a local JavaScript action', './.github/actions/js', ['.github/actions/js runs node24']],
+    ['a missing local action', './.github/actions/none', ['.github/actions/none has no action.yml']],
+    ['a local action outside the repository', './../x', ['../x is outside the repository']],
+    ['a local action inside node_modules', './node_modules/x', ['node_modules/x is outside the repository']],
+    ['a local action that runs a relative script elsewhere', './.github/actions/wd', ['.github/actions/wd: node scripts/ok.mjs']],
+  ])('refuses %s in a privileged job', (_case, uses, expected) => {
+    expect(stepFindings({ uses })).toEqual(expected);
+  });
+
+  it.each([
+    ['a listed action', 'actions/checkout@v6'],
+    ['a clean local action', './.github/actions/clean'],
+    ['a local action that runs itself', './.github/actions/self'],
+  ])('allows %s in a privileged job', (_case, uses) => {
+    expect(stepFindings({ uses })).toEqual([]);
+  });
+
+  describe.runIf(CAN_RUN)('as bash runs it', () => {
+    /** Repository scripts that import only built-ins. */
+    const CLEAN_SCRIPTS = new Set(['scripts/ok.mjs', 'config/ok.mjs', 'scripts/cycle-a.mjs', 'scripts/node.mjs']);
+
+    /** Records a call: the tool's name, its folder and its arguments, each ended by a NUL, then a 0x01. */
+    const FAKE_TOOL = "#!/usr/bin/env bash\n{ printf '%s\\0' \"${0##*/}\" \"$PWD\" \"$@\"; printf '\\1'; } >> \"$ORACLE_CALLS\"\n";
+
+    /** Ways to write nothing inside a word, each of which bash removes. */
+    const SPLITTERS = ["''", '""', "$''", '$""', '\\', '\\\n'];
+
+    /** Lines before a command that a reader of continued lines can get wrong. */
+    const CONTEXTS = ['', 'x="#"; ', '# note x\\\n', 'echo a\\\\\n'];
+
+    /** Commands that run package code: a word to split, then the rest. */
+    const TARGETS = [
+      ['npm', ' ci'],
+      ['node', ' tests/x.mjs'],
+      ['cd', ' nested && node scripts/ok.mjs'],
+    ];
+
+    /** Each target, whole and split after its first letter by every splitter, after every context. */
+    const SPELLINGS = CONTEXTS.flatMap((context) =>
+      TARGETS.flatMap(([word = '', rest = '']) =>
+        ['', ...SPLITTERS].map((splitter) => context + word.slice(0, 1) + splitter + word.slice(1) + rest),
+      ),
+    );
+
+    /** Commands whose `>|`, `>&` or case-pattern `)` a reader of operators can get wrong. */
+    const OPERATORS = [
+      'printf -- --ignore-scripts=false | xargs >| if npm update --package-lock-only --ignore-scripts\n',
+      'printf -- --ignore-scripts=false | xargs >& if npm update --package-lock-only --ignore-scripts\n',
+      'case x in x)cd nested;; esac\nnode scripts/ok.mjs\n',
+    ];
+
+    let tools = '';
+
+    beforeAll(() => {
+      tools = mkdtempSync(join(tmpdir(), 'workflow-gates-tools-'));
+      for (const tool of ['npm', 'npx', 'node', 'yarn', 'pnpm', 'corepack', 'bun', 'deno']) writeExecutable(join(tools, tool), FAKE_TOOL);
+    });
+
+    afterAll(() => {
+      rmSync(tools, { recursive: true, force: true });
+    });
+
+    /**
+     * Runs a script in bash with every package tool faked.
+     * @param run - The script.
+     * @returns Each call of a package tool: its name, its folder and its arguments.
+     */
+    function bashCalls(run: string): string[][] {
+      const root = realpathSync(work);
+      const calls = join(root, 'calls');
+      writeFileSync(join(root, 'run.sh'), run);
+      writeFileSync(calls, '');
+      const env = { PATH: `${tools}:${process.env.PATH ?? ''}`, GITHUB_WORKSPACE: root, ORACLE_CALLS: calls };
+      spawnSync('bash', ['run.sh'], { cwd: root, env, timeout: 10_000 });
+      const records = readFileSync(calls, 'utf8').split('\u0001').filter((record) => record !== '');
+      return records.map((record) => record.split('\0').slice(0, -1));
+    }
+
+    /**
+     * Reports whether a call is one a privileged job may make.
+     * @param call - The tool's name, its folder and its arguments, as bash passed them.
+     * @returns Whether it is a lockfile-only npm command, or node on a repository script that imports only built-ins.
+     */
+    function isAllowedCall([tool, folder = '', ...args]: readonly string[]): boolean {
+      if (tool === 'node') return CLEAN_SCRIPTS.has(relative(realpathSync(work), resolve(folder, args[0] ?? '')));
+      const verb = args[0] === 'audit' && args[1] === 'fix' ? 2 : Number(args[0] === 'update' || args[0] === 'install');
+      const words = args.slice(verb);
+      const flag = /^--(?:package-lock-only|ignore-scripts|save-exact|no-audit|no-fund)$/;
+      const spec = /^(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*(?:@[\w.^~+-]+)?$/i;
+      const known = words.every((word) => flag.test(word) || (spec.test(word) && !/^(?:true|false)$/i.test(word)));
+      return tool === 'npm' && verb > 0 && known && words.includes('--package-lock-only') && words.includes('--ignore-scripts');
+    }
+
+    it.each(ALLOWED_RUNS)('runs only allowed calls for %j', (run) => {
+      const calls = bashCalls(run);
+
+      expect({ ran: calls.length > 0, refused: calls.filter((call) => !isAllowedCall(call)) }).toEqual({ ran: true, refused: [] });
+    });
+
+    it.each([...SPELLINGS, ...OPERATORS])('refuses %j, which runs package code', (run) => {
+      const ranPackageCode = bashCalls(run).some((call) => !isAllowedCall(call));
+
+      expect({ ranPackageCode, refused: (stepFindings({ run }) ?? []).length > 0 }).toEqual({ ranPackageCode: true, refused: true });
+    });
   });
 });
