@@ -35,7 +35,8 @@ flowchart TD
     MAIN --> RP["release-please.yml<br/>on push: main"]
     MAIN --> DOCS1["docs.yml<br/>on push: main"]
     RP --> RPJOB["job: release-please<br/>create / update Release PR<br/>bump version + CHANGELOG"]
-    RP --> BADGE["job: update-badge<br/>unit + e2e counts → gist badges"]
+    RP --> COUNT["job: count-tests<br/>run unit + e2e suites"]
+    COUNT -->|counts| BADGE["job: update-badge<br/>check counts → gist badges"]
 
     %% ---------- 4 · cut the release ----------
     RPJOB --> RELPR["Release PR<br/>chore(main): release X.Y.Z"]
@@ -90,7 +91,7 @@ output.
 | 1 | Feed | Dependabot + `lockfile-refresh.yml` | npm daily 06:00 · actions + docker Mon 06:00 · lockfile refresh Thu 05:00 UTC, and again once main moves past it | grouped npm / docker / actions PRs (incl. critical `@actual-app/api` + scraper); safe patch/minor PRs auto-merge via `dependabot-auto-merge.yml` | dep PRs |
 | 2 | Gate | `pr.yml` | PR + push to `main` | 8 required checks + `CI Pass` aggregator | green merge |
 | 3 | Release PR | `release-please.yml` → `release-please` | push to `main` | create/update Release PR (version + CHANGELOG) | Release PR |
-| 3 | Badges | `release-please.yml` → `update-badge` | push to `main` | run unit + E2E, push counts to gist | 2 shields badges |
+| 3 | Badges | `release-please.yml` → `count-tests` → `update-badge` | push to `main` | run unit + E2E with no gist secret, then check the counts are numbers and push them to the gist | 2 shields badges |
 | 3 | Docs | `docs.yml` | push to `main` | TypeDoc + `mkdocs build --strict` | Pages deploy |
 | 4 | Tag | `release-please.yml` | merge Release PR | create tag `vX.Y.Z` + GitHub Release | tag + release |
 | 5 | Images | `release.yml` → `prepare`, `build`, `publish` | push tag `v*` | native build + smoke test per arch → tag GHCR index → Docker Hub promote → SBOM → notes | images + SBOM |
@@ -198,14 +199,14 @@ flowchart LR
     PRW["pr.yml"] --> BLD
     PRW --> TRIVY
     PRW --> SETUP
-    RPB["release-please.yml<br/>update-badge"] --> SETUP
+    RPB["release-please.yml<br/>count-tests"] --> SETUP
     RPB --> CAM
     DOCSW["docs.yml"] --> SETUP
 ```
 
 `_e2e-suite.yml` is the only **reusable workflow** (called by `pr.yml` and
 `e2e-schedule.yml`); it builds the `:e2e` image, seeds a budget, runs the
-scraper smoke + import runs, then the full E2E suite. `update-badge` needs
+scraper smoke + import runs, then the full E2E suite. `count-tests` needs
 `docker/camoufox-cache` because `portal-ui.e2e.test.ts` launches the product's
 Camoufox browser and never skips.
 
@@ -220,7 +221,7 @@ Camoufox browser and never skips.
 | `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` | `release.yml` (Docker Hub mirror + description) |
 | `GIST_SECRET` | `release-please.yml` → `update-badge` |
 | `SONAR_TOKEN` / `SONAR_ORG` / `SONAR_PROJECT_KEY` | `pr.yml` → sonar |
-| `E2E_TELEGRAM_BOT_TOKEN` / `E2E_TELEGRAM_CHAT_ID` | `_e2e-suite.yml`, `release-please.yml` → `update-badge` |
+| `E2E_TELEGRAM_BOT_TOKEN` / `E2E_TELEGRAM_CHAT_ID` | `_e2e-suite.yml`, `release-please.yml` → `count-tests` |
 
 No `secrets: inherit` anywhere — every reusable-workflow call maps secrets
 explicitly.

@@ -48,16 +48,26 @@ name: Dependabot Meta Render
 #
 # Rotating a pin re-approves install-script execution for a version no human
 # has reviewed. The control is therefore relocated rather than dropped: the
-# job posts a comment on the pull request naming every package it re-approved
-# and asking for that review before merge. The same drift on a human-authored
-# branch still fails hard, at commit time, via the `lint:allow-scripts` gate.
+# push job posts a comment on the pull request naming every package it
+# re-approved and asking for that review before merge. The same drift on a
+# human-authored branch still fails hard, at commit time, via the
+# `lint:allow-scripts` gate.
 #
-# The job runs privileged, so no executable file from the pull request head is
-# ever run. The checkout, the install and both scripts come from the default
-# branch; `package.json` and `package-lock.json` are overlaid from the head
-# only after `npm ci` has finished, purely as data for those scripts to read;
-# and the head tree is restored only after the last step that executes
-# anything.
+# Three jobs keep the release token away from package code, and no executable
+# file from the pull request head is ever run:
+#
+# - `resolve` settles the pull request, its head commit and its branch through
+#   the API with the read-only GITHUB_TOKEN. It checks nothing out and runs no
+#   package tool, so nothing the later jobs run can change what it settled.
+# - `render` holds no secret. It installs the renderer's dependencies from the
+#   default branch lockfile with lifecycle scripts off, overlays the head
+#   manifest and READMEs purely as data, re-renders, and hands the result on
+#   as a patch against the head.
+# - `push` holds RELEASE_TOKEN and runs no package code. It applies that patch
+#   to a fresh checkout of the head only if it changes nothing but the READMEs'
+#   generated blocks, rotates the `allowScripts` pins itself with the default
+#   branch's standard-library-only checker, then commits and pushes. Nothing
+#   from `render` reaches it but the patch.
 
 on:
   workflow_run:
@@ -90,30 +100,27 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  render:
-    name: Render meta and rotate script pins
+  resolve:
+    name: Resolve the Dependabot pull request
     # `workflow_run` fires for every PR Pipeline run, including pushes to main.
     # Narrow to pull request runs here; the authoritative author check needs the
-    # API and lives in the "Resolve" step below.
+    # API and lives in the step below.
     if: >-
       github.event_name == 'workflow_dispatch' ||
       github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
+    outputs:
+      skip: ${{ steps.resolve.outputs.skip }}
+      number: ${{ steps.resolve.outputs.number }}
+      head_sha: ${{ steps.resolve.outputs.head_sha }}
+      head_ref: ${{ steps.resolve.outputs.head_ref }}
     steps:
-      # Checks out the default branch: `workflow_run` never resolves to the pull
-      # request head. RELEASE_TOKEN is persisted here so the final push is
-      # authenticated without handling the token in a remote URL. fetch-depth 0
-      # makes the head commit available locally and keeps the push non-shallow.
-      - name: Check out the default branch
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          token: ${{ secrets.RELEASE_TOKEN }}
-
+      # Reading the pull request needs nothing beyond the read-only
+      # GITHUB_TOKEN; the release token is kept for the steps that write.
       - name: Resolve the pull request and verify it is an npm Dependabot bump
         id: resolve
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           DISPATCH_PR: ${{ inputs.pr }}
           RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
@@ -168,63 +175,143 @@ jobs:
             echo "head_ref=${head_ref}"
           } >> "${GITHUB_OUTPUT}"
 
+  # Runs package code, so it holds no secret and its only product is a patch
+  # the push job verifies before using.
+  render:
+    name: Re-render the README meta blocks
+    needs: resolve
+    if: needs.resolve.outputs.skip == 'false'
+    runs-on: ubuntu-latest
+    steps:
+      # Checks out the default branch: `workflow_run` never resolves to the pull
+      # request head. fetch-depth 0 makes the head commit available locally.
+      - name: Check out the default branch
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
       - name: Set up Node.js
-        if: steps.resolve.outputs.skip == 'false'
         uses: actions/setup-node@v7
         with:
           node-version: 26.x
           cache: npm
 
       # `--ignore-scripts`: the renderer only needs the `yaml` package, and the
-      # lifecycle scripts of a freshly bumped dependency must never execute in a
-      # privileged job. The lockfile is the default branch's, not the head's.
+      # lifecycle scripts of a dependency have no reason to run here. The
+      # lockfile is the default branch's, not the head's.
       - name: Install renderer dependencies from the default branch lockfile
-        if: steps.resolve.outputs.skip == 'false'
         run: npm ci --ignore-scripts
 
       # Only data files are taken from the head: the manifest the renderer reads
       # and the documents it rewrites. Every executable file stays at the
-      # default branch commit checked out above. `package-lock.json` is safe to
-      # overlay because it arrives after `npm ci` — nothing installs from it.
+      # default branch commit checked out above. Checking a file out of the head
+      # also stages it, so the patch below is written against the head's copy.
       - name: Overlay the head manifest and documents
-        if: steps.resolve.outputs.skip == 'false'
         env:
-          HEAD_SHA: ${{ steps.resolve.outputs.head_sha }}
+          HEAD_SHA: ${{ needs.resolve.outputs.head_sha }}
         run: |
           set -euo pipefail
-          for file in package.json package-lock.json README.md README.docker-hub.md; do
+          for file in package.json README.md README.docker-hub.md; do
             if git cat-file -e "${HEAD_SHA}:${file}" 2>/dev/null; then
               git checkout "${HEAD_SHA}" -- "${file}"
             fi
           done
 
       # Invoked through `node` rather than `npm run` so the overlaid
-      # `package.json` cannot inject a script into this privileged job.
+      # `package.json` cannot inject a script.
       - name: Re-render the marker fragments
-        if: steps.resolve.outputs.skip == 'false'
         run: node scripts/render-readme-meta.mjs
+
+      # Every option git config could change about the output is fixed on the
+      # command line, so the patch is the plain unified diff the verifier in
+      # the push job expects. It is empty when the head is already in sync.
+      - name: Write the re-render as a patch against the head
+        run: |
+          set -euo pipefail
+          git diff --no-color --no-ext-diff --no-textconv --no-renames --src-prefix=a/ --dst-prefix=b/ \
+            -- README.md README.docker-hub.md > "${RUNNER_TEMP}/render.patch"
+          git --no-pager diff --stat -- README.md README.docker-hub.md
+
+      - name: Hand the patch to the push job
+        uses: actions/upload-artifact@v7
+        with:
+          name: meta-render-patch
+          path: ${{ runner.temp }}/render.patch
+          if-no-files-found: error
+          retention-days: 1
+
+  # Holds RELEASE_TOKEN, so it runs no package code and takes nothing from
+  # render but the patch. The head commit and branch it builds on come from
+  # resolve, never from render.
+  push:
+    name: Commit the render and rotate script pins
+    needs: [resolve, render]
+    runs-on: ubuntu-latest
+    steps:
+      # The scripts come from the default branch commit render used. The patch
+      # is applied to a second checkout, of the head resolve settled, which is
+      # the commit the push builds on.
+      - name: Check out the default branch
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check out the pull request head
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ needs.resolve.outputs.head_sha }}
+          path: target
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26.x
+
+      - name: Fetch the re-render patch
+        uses: actions/download-artifact@v8
+        with:
+          name: meta-render-patch
+          path: ${{ runner.temp }}/render
+
+      # The patch was written by a job that ran package code, so nothing about
+      # it is taken on trust. The verifier refuses any patch that is not a plain
+      # edit of the two READMEs, applies it, and refuses the result unless the
+      # READMEs changed only inside their generated blocks. It runs before the
+      # pins are rotated, because it insists on a clean checkout.
+      - name: Apply the re-render only if it changes nothing but generated blocks
+        working-directory: target
+        run: |
+          set -euo pipefail
+          patch="${RUNNER_TEMP}/render/render.patch"
+          if [ -s "${patch}" ]; then
+            node "${GITHUB_WORKSPACE}/scripts/verify-bump-patch.mjs" --mode meta-render --patch "${patch}"
+            git --no-pager diff --stat
+          fi
 
       # A bump of a package that runs an install script leaves its exact
       # `allowScripts` pin stale, and npm then silently skips that script — the
-      # failure only surfaces much later as a missing native binding. This is
-      # pure JSON manipulation over the two overlaid data files; no npm command
-      # and no head executable is involved. This is the last step that executes
-      # anything.
+      # failure only surfaces much later as a missing native binding. The
+      # default branch's checker rewrites the pins from the head's manifest and
+      # lockfile, which it reads purely as data; it imports nothing but the
+      # standard library.
       - name: Rotate the allowScripts pins to match the bumped lockfile
         id: rotate
-        if: steps.resolve.outputs.skip == 'false'
         run: |
           set -euo pipefail
-          node scripts/check-allow-scripts.mjs --fix \
+          cp target/package.json target/package-lock.json .
+          node "${GITHUB_WORKSPACE}/scripts/check-allow-scripts.mjs" --fix \
             | tee "${RUNNER_TEMP}/rotation.txt"
           # Two outcomes, reported separately because they point in opposite
           # directions: dropping an orphaned entry narrows what may execute and
           # needs no review, whereas re-pinning a bumped package re-approves
           # code nobody has read. Only the latter may claim an approval was
           # granted, so only it triggers the review request below.
-          if git diff --quiet -- package.json; then
+          if cmp -s package.json target/package.json; then
             echo 'changed=false' >> "${GITHUB_OUTPUT}"
           else
+            cp package.json target/package.json
             echo 'changed=true' >> "${GITHUB_OUTPUT}"
           fi
           if grep -q '^stale pin: ' "${RUNNER_TEMP}/rotation.txt"; then
@@ -233,12 +320,11 @@ jobs:
             echo 'repinned=false' >> "${GITHUB_OUTPUT}"
           fi
 
-      - name: Commit the rendered documents to the Dependabot branch
-        if: steps.resolve.outputs.skip == 'false'
+      - name: Commit the render and pins onto the head
+        id: commit
+        working-directory: target
         env:
-          HEAD_SHA: ${{ steps.resolve.outputs.head_sha }}
-          HEAD_REF: ${{ steps.resolve.outputs.head_ref }}
-          PR_NUMBER: ${{ steps.resolve.outputs.number }}
+          PR_NUMBER: ${{ needs.resolve.outputs.number }}
           CHANGED: ${{ steps.rotate.outputs.changed }}
           REPINNED: ${{ steps.rotate.outputs.repinned }}
         run: |
@@ -247,23 +333,9 @@ jobs:
             -- README.md README.docker-hub.md package.json)
           if [ -z "${drifted}" ]; then
             echo "Pull request #${PR_NUMBER} is already in sync."
+            echo 'committed=false' >> "${GITHUB_OUTPUT}"
             exit 0
           fi
-
-          staging="${RUNNER_TEMP}/rendered"
-          rm -rf "${staging}"
-          mkdir -p "${staging}"
-          while IFS= read -r file; do
-            cp "${file}" "${staging}/"
-          done <<< "${drifted}"
-
-          # Restore the head tree so the new commit has the Dependabot commit as
-          # its parent. Nothing is executed from here on.
-          git checkout --force -B meta-render "${HEAD_SHA}"
-          while IFS= read -r file; do
-            cp "${staging}/$(basename "${file}")" "${file}"
-            git add -- "${file}"
-          done <<< "${drifted}"
 
           if [ "${REPINNED}" = 'true' ]; then
             subject='chore: re-render meta and rotate script pins'
@@ -276,11 +348,32 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email \
             '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- README.md README.docker-hub.md package.json
           git commit -m "${subject} [dependabot skip]"
-          # A plain push, never forced: if Dependabot moved the branch while
-          # this ran, the push is rejected and the next run renders the newer
-          # head instead of overwriting it.
-          git push origin "meta-render:refs/heads/${HEAD_REF}"
+          echo 'committed=true' >> "${GITHUB_OUTPUT}"
+
+      # The token reaches git through GIT_CONFIG_* environment variables for
+      # this one command, never a URL or a `-c` argument, so it is in no
+      # process's argument list and nothing is left in .git/config afterwards.
+      # The encoded header is a new string Actions does not know to mask, so
+      # it is registered as a secret before use. A plain push, never forced: if
+      # Dependabot moved the branch while this ran, the push is rejected and
+      # the next run renders the newer head instead of overwriting it.
+      - name: Push to the Dependabot branch
+        if: steps.commit.outputs.committed == 'true'
+        working-directory: target
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          HEAD_REF: ${{ needs.resolve.outputs.head_ref }}
+          PR_NUMBER: ${{ needs.resolve.outputs.number }}
+        run: |
+          set -euo pipefail
+          auth="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
+          echo "::add-mask::${auth}"
+          GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0='http.https://github.com/.extraheader' \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth}" \
+            git push origin "HEAD:refs/heads/${HEAD_REF}"
           echo "Rendered and pushed to #${PR_NUMBER} (${HEAD_REF})."
 
       # Rotating a pin re-approves install-script execution for a version no human
@@ -295,10 +388,10 @@ jobs:
       # rebase that re-renders the same change does not post a duplicate, while a
       # genuinely different rotation always gets its own comment.
       - name: Request review of the newly approved install scripts
-        if: steps.resolve.outputs.skip == 'false' && steps.rotate.outputs.repinned == 'true'
+        if: steps.rotate.outputs.repinned == 'true'
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-          PR_NUMBER: ${{ steps.resolve.outputs.number }}
+          PR_NUMBER: ${{ needs.resolve.outputs.number }}
         run: |
           set -euo pipefail
           digest=$(sha256sum "${RUNNER_TEMP}/rotation.txt" | cut -c1-16)
@@ -329,7 +422,7 @@ jobs:
             echo '```'
             echo
             echo 'Exact-version pinning is a supply-chain control: a new version'
-            echo 'cannot run code during `npm ci` until someone approves it. The'
+            echo 'cannot run code during an install until someone approves it. The'
             echo 'rotation above kept this pull request green, so **the approval'
             echo 'has not happened yet — it is yours to give.** Before merging,'
             echo 'review the release diff for the packages listed above.'

@@ -29,10 +29,18 @@
  *
  * Standard library only: this runs in the job holding the token, where
  * nothing from the registry may load.
+ *
+ * `.github/workflows/dependabot-meta-render.yml` uses the same shape checks
+ * for its own patch, which re-renders every generated README block and may
+ * touch nothing else: it holds no bump to compare against, so only the
+ * READMEs cross, and only their generated blocks may differ.
  */
 
 /** The files a dependency bump may change, and the only ones a patch may name. */
 export const BUMP_PATHS = Object.freeze(['package.json', 'package-lock.json', 'README.md', 'README.docker-hub.md']);
+
+/** The files a meta re-render may change: the READMEs its generated blocks live in. */
+export const RENDER_PATHS = Object.freeze(['README.md', 'README.docker-hub.md']);
 
 /**
  * The version shape the workflow resolves a request to: exact, with an optional
@@ -72,6 +80,9 @@ const REFUSED_HEADERS = [
 
 /** A generated README block, captured so its contents can be set aside. */
 const MARKER_BLOCK = /(<!--\s*meta:([a-z][a-z0-9-]*):start\s*-->)[\s\S]*?(<!--\s*meta:\2:end\s*-->)/g;
+
+/** Any generated-block marker, matched as scripts/render-readme-meta.mjs matches them. */
+const MARKER = /<!--\s*meta:[a-z][a-z0-9-]*:(?:start|end)\s*-->/g;
 
 /** The generated README blocks a bump re-renders: only these are drawn from package.json. */
 const BUMP_BLOCKS = new Set(['tech-stack']);
@@ -156,7 +167,7 @@ function readFile(lines, start, allowed) {
   const header = DIFF_HEADER.exec(lines[start]);
   if (header === null || header[1] !== header[2]) return { next: start, error: `has unexpected text at line ${start + 1}` };
   const path = header[1];
-  if (!allowed.includes(path)) return { next: start, error: `changes ${path}, which a dependency bump may not touch` };
+  if (!allowed.includes(path)) return { next: start, error: `changes ${path}, which this patch may not touch` };
   let at = start + 1;
   for (; at < lines.length && !lines[at].startsWith('--- '); at += 1) {
     const refusal = headerRefusal(lines[at]);
@@ -279,6 +290,21 @@ export function unexpectedChanges(entries, allowed) {
 }
 
 /**
+ * Tells whether two versions of a README differ only inside the generated blocks a caller expects to be re-rendered.
+ * Every marker counts as outside wherever it stands and must survive verbatim and in order: emptying a block would
+ * otherwise also discard markers added inside it, which the renderer rejects as nested or unmatched.
+ * @param {string} beforeText the README before the change
+ * @param {string} afterText the README after it
+ * @param {(name: string) => boolean} rerendered whether a block, by name, may change
+ * @returns {boolean} true when nothing changed but the contents of those blocks
+ */
+function onlyBlocksChanged(beforeText, afterText, rerendered) {
+  const markers = (text) => JSON.stringify(text.match(MARKER) ?? []);
+  const outside = (text) => text.replace(MARKER_BLOCK, (block, start, name, end) => (rerendered(name) ? `${start}${end}` : block));
+  return markers(beforeText) === markers(afterText) && outside(beforeText) === outside(afterText);
+}
+
+/**
  * Checks a README changed only inside the generated blocks a bump re-renders.
  * @param {string} path the README's path, for the message
  * @param {string} beforeText the README before the bump
@@ -286,6 +312,18 @@ export function unexpectedChanges(entries, allowed) {
  * @returns {string[]} why it changed elsewhere, if it did
  */
 export function readmeErrors(path, beforeText, afterText) {
-  const outside = (text) => text.replace(MARKER_BLOCK, (block, start, name, end) => (BUMP_BLOCKS.has(name) ? `${start}${end}` : block));
-  return outside(beforeText) === outside(afterText) ? [] : [`${path} changed outside the meta:tech-stack block a bump re-renders`];
+  const kept = onlyBlocksChanged(beforeText, afterText, (name) => BUMP_BLOCKS.has(name));
+  return kept ? [] : [`${path} changed outside the meta:tech-stack block a bump re-renders`];
+}
+
+/**
+ * Checks a README changed only inside its generated blocks, every one of which a meta re-render redraws.
+ * Markers count as outside, so a block cannot be widened, renamed or removed, nor gain a marker inside it.
+ * @param {string} path the README's path, for the message
+ * @param {string} beforeText the README before the re-render
+ * @param {string} afterText the README after it
+ * @returns {string[]} why it changed elsewhere, if it did
+ */
+export function renderedReadmeErrors(path, beforeText, afterText) {
+  return onlyBlocksChanged(beforeText, afterText, () => true) ? [] : [`${path} changed outside its generated meta: blocks`];
 }

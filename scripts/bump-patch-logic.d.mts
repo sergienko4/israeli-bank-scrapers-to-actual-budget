@@ -11,6 +11,7 @@ export interface IBumpTarget {
 }
 
 export const BUMP_PATHS: readonly string[];
+export const RENDER_PATHS: readonly string[];
 export const RESOLVED_PATHS: readonly string[];
 export const RESOLVED_VERSION: RegExp;
 export const PACKAGE_NAME: RegExp;
@@ -24,3 +25,4 @@ export function resolvedFileErrors(
 export function lockfileErrors(lockText: string, target: IBumpTarget): string[];
 export function unexpectedChanges(entries: readonly string[], allowed: readonly string[]): string[];
 export function readmeErrors(path: string, beforeText: string, afterText: string): string[];
+export function renderedReadmeErrors(path: string, beforeText: string, afterText: string): string[];
