@@ -30,8 +30,24 @@ const NO_ALLOWLIST_WARNING = 'Telegram chatId is a group or channel and '
   + 'people who may use it (@userinfobot shows yours).';
 
 /**
+ * Tells whether an allowlist entry could match a sender: a positive user id
+ * within the safe-integer range, as a number or as text, which are the
+ * entries the config validator accepts.
+ * @param entry - One configured entry, unvalidated.
+ * @returns True when the entry is a usable user id.
+ */
+function isUserIdEntry(entry: unknown): boolean {
+  if (typeof entry !== 'number' && typeof entry !== 'string') return false;
+  const text = String(entry);
+  const value = Number(text);
+  return PRIVATE_CHAT_ID.test(text) && Number.isSafeInteger(value);
+}
+
+/**
  * Tells whether the allowlist names a user. The scheduler reads its config
- * without validating it, so anything but a list matches nobody.
+ * without validating it, so only the entries the validator accepts count:
+ * anything but a list matches nobody, and so does any other entry, such as a
+ * nested list whose text is an id.
  * @param allowed - The configured `allowedUserIds`.
  * @param userId - The sender's Telegram user id.
  * @returns True when the list holds the id, as a number or as text.
@@ -39,7 +55,7 @@ const NO_ALLOWLIST_WARNING = 'Telegram chatId is a group or channel and '
 function isListed(allowed: unknown, userId: number): boolean {
   if (!Array.isArray(allowed)) return false;
   const entries: readonly unknown[] = allowed;
-  return entries.some((entry) => String(entry) === String(userId));
+  return entries.some((entry) => isUserIdEntry(entry) && String(entry) === String(userId));
 }
 
 /**
@@ -90,20 +106,6 @@ function chatDrivesTheBot(config: IImporterConfig): boolean {
 function isGroupChat(chatId: unknown): boolean {
   if (typeof chatId !== 'string' || chatId.trim() === '') return false;
   return !PRIVATE_CHAT_ID.test(chatId);
-}
-
-/**
- * Tells whether an allowlist entry could match a sender: a positive user id
- * within the safe-integer range, as a number or as text, which are the
- * entries the config validator accepts.
- * @param entry - One configured entry, unvalidated.
- * @returns True when the entry is a usable user id.
- */
-function isUserIdEntry(entry: unknown): boolean {
-  if (typeof entry !== 'number' && typeof entry !== 'string') return false;
-  const text = String(entry);
-  const value = Number(text);
-  return PRIVATE_CHAT_ID.test(text) && Number.isSafeInteger(value);
 }
 
 /**

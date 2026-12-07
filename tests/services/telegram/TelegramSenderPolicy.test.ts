@@ -12,6 +12,13 @@ const STRANGER = { id: 4_242, is_bot: false };
 const PRIVATE_CHAT = '111111';
 const GROUP_CHAT = '-1001234567890';
 
+/** Single allowlist entries, valid and malformed, that every allowlist rule must judge alike. */
+const SINGLE_ENTRIES: readonly unknown[] = [
+  123, '123', '1234567890123456', '9007199254740991', '9007199254740992',
+  '9999999999999999', '12345678901234567', 1e20, 0, '0', -5, '-5', 1.5, '1.5',
+  '0123', ' 123', '@alice', '', [222_222], ['222222'], {}, null, true,
+];
+
 describe('isAuthorizedSender', () => {
   const cases: [string, ISenderContext, AllowedUserIds | undefined, boolean][] = [
     ['the owner in their private chat', { chatId: PRIVATE_CHAT, from: OWNER }, undefined, true],
@@ -31,6 +38,17 @@ describe('isAuthorizedSender', () => {
   it.each(cases)('decides %s', (_name, sender, allowed, expected) => {
     expect(isAuthorizedSender(sender, allowed)).toBe(expected);
   });
+
+  it.each(SINGLE_ENTRIES.map((entry) => ({ entry })))(
+    'admits the user entry $entry names exactly when the validator accepts the entry',
+    ({ entry }) => {
+      const from = { id: Number(String(entry)), is_bot: false };
+      const allowed = [entry] as unknown as AllowedUserIds;
+      const accepted = allowedUserIdsProblem([entry]) === false;
+
+      expect(isAuthorizedSender({ chatId: GROUP_CHAT, from }, allowed)).toBe(accepted);
+    },
+  );
 });
 
 /**
@@ -85,16 +103,16 @@ describe('groupChatWarning', () => {
     expect(groupChatWarning(config)).toContain('allowedUserIds');
   });
 
-  it.each<string | number>([
-    123, '123', '1234567890123456', '9007199254740991', '9007199254740992',
-    '9999999999999999', '12345678901234567', 1e20, 0, '0', -5, '-5', 1.5, '1.5',
-    '0123', ' 123', '@alice', '',
-  ])('counts entry %j as a user exactly when the validator accepts it', (entry) => {
-    const config = configWith({ listenForCommands: true, allowedUserIds: [entry] });
-    const accepted = allowedUserIdsProblem([entry]) === false;
+  it.each(SINGLE_ENTRIES.map((entry) => ({ entry })))(
+    'counts entry $entry as a user exactly when the validator accepts it',
+    ({ entry }) => {
+      const allowedUserIds = [entry] as unknown as AllowedUserIds;
+      const config = configWith({ listenForCommands: true, allowedUserIds });
+      const accepted = allowedUserIdsProblem([entry]) === false;
 
-    expect(groupChatWarning(config) === false).toBe(accepted);
-  });
+      expect(groupChatWarning(config) === false).toBe(accepted);
+    },
+  );
 
   it.each([['blank', ''], ['missing', undefined]])(
     'stays quiet when the chat id is %s',
