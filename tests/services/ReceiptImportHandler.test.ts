@@ -5,6 +5,9 @@ import type TelegramNotifier from '../../src/Services/Notifications/TelegramNoti
 import { ReceiptImportHandler } from '../../src/Services/ReceiptImportHandler.js';
 import type { IReceiptActualApi } from '../../src/Services/ReceiptImportHandler.js';
 import ReceiptOcrService from '../../src/Services/ReceiptOcrService.js';
+import TelegramPollHttp from '../../src/Services/TelegramPollHttp.js';
+import TelegramUpdateDispatcher from '../../src/Services/TelegramUpdateDispatcher.js';
+import type { ITelegramUpdate } from '../../src/Types/Index.js';
 import { succeed, fail } from '../../src/Types/ProcedureHelpers.js';
 import { assertProcedureSuccess } from '../helpers/factories.js';
 
@@ -151,16 +154,61 @@ describe('ReceiptImportHandler', () => {
       );
     });
 
-    it('reports download failure', async () => {
+    it('keeps waiting for the photo when its download fails, logging why', async () => {
       mockTgNotifier.downloadPhoto.mockResolvedValue(
         fail('HTTP 404')
       );
       await handler.start();
       const result = await handler.handlePhoto('bad-file');
       expect(result.success).toBe(false);
-      expect(mockNotifier.sendMessage).toHaveBeenCalledWith(
+      expect(handler.isAwaitingPhoto).toBe(true);
+      expect(mockNotifier.sendMessage).not.toHaveBeenCalledWith(
         expect.stringContaining('HTTP 404')
       );
+      expect(mockLogger.warn).toHaveBeenCalledWith(
+        'Receipt photo download failed',
+        { event: 'receipt-photo-download-failed', reason: 'HTTP 404' },
+      );
+    });
+
+    it('downloads the photo again when the poller retries it in the batch that started the import', async () => {
+      mockTgNotifier.downloadPhoto
+        .mockResolvedValueOnce(fail('Photo download failed: 502'))
+        .mockResolvedValue(succeed(Buffer.from('fake-receipt-image')));
+      vi.spyOn(mockOcr, 'recognize').mockResolvedValue(
+        succeed({ text: `Super-Pharm\n${TODAY}\n₪125.50` })
+      );
+      const http = new TelegramPollHttp('test-token');
+      const skipNotice = vi.spyOn(http, 'sendMessage').mockResolvedValue(succeed({ status: 'sent' }));
+      const dispatcher = new TelegramUpdateDispatcher(http, {
+        chatId: '999', startedAt: 0, attempts: new Map(),
+        onText: () => handler.start(),
+        onPhoto: fileId => handler.handlePhoto(fileId),
+      });
+      const owner = { chat: { id: 999 }, from: { id: 999, is_bot: false } };
+      const command: ITelegramUpdate = {
+        update_id: 42, message: { ...owner, date: 42, text: '/import_receipt' },
+      };
+      const photo: ITelegramUpdate = {
+        update_id: 43,
+        message: {
+          ...owner, date: 43,
+          photo: [{ file_id: 'receipt', file_unique_id: 'r1', width: 800, height: 1200 }],
+        },
+      };
+
+      const first = await dispatcher.apply({ ok: true, result: [command, photo] });
+      const retried = await dispatcher.apply({ ok: true, result: [photo] });
+
+      expect(first).toEqual(succeed({
+        nextOffset: 43, retry: expect.objectContaining({ afterMs: 5000 }),
+      }));
+      expect(retried).toEqual(succeed({ nextOffset: 44 }));
+      expect(mockTgNotifier.downloadPhoto).toHaveBeenCalledTimes(2);
+      expect(mockNotifier.sendMessage).toHaveBeenCalledWith(
+        expect.stringContaining('Receipt detected')
+      );
+      expect(skipNotice).not.toHaveBeenCalled();
     });
 
     it('reports OCR failure', async () => {

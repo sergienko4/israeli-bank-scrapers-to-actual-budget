@@ -13,7 +13,7 @@
  */
 
 import { getLogger } from '../../Logger/Index.js';
-import type { IReceiptData, Procedure } from '../../Types/Index.js';
+import type { IProcedureFailure, IReceiptData, Procedure } from '../../Types/Index.js';
 import { fail, isFail, succeed } from '../../Types/Index.js';
 import { errorMessage } from '../../Utils/Index.js';
 import type { INotifier } from '../Notifications/INotifier.js';
@@ -86,6 +86,8 @@ export class ReceiptImportFlow {
 
   /**
    * Downloads, OCRs, parses the photo, then continues into match/menu display.
+   * A photo that could not be downloaded leaves the flow waiting for it, with
+   * no reply, so the poller's next try of the same message downloads it again.
    * @param fileId - Telegram file_id to download.
    * @returns Procedure indicating processing result.
    */
@@ -98,6 +100,8 @@ export class ReceiptImportFlow {
     if (this._ctx.state.flowId !== flowId) return fail('flow cancelled');
     if (isFail(result)) {
       if (result.message === 'flow cancelled') return fail('flow cancelled');
+      const isDownloadFailure = result.status === ReceiptPhotoOcrPipeline.DOWNLOAD_FAILED;
+      if (isDownloadFailure) return ReceiptImportFlow.awaitPhotoRetry(result);
       return await this.failWithMessage(result.message);
     }
     this._ctx.state.receipt = result.data.receipt;
@@ -211,5 +215,18 @@ export class ReceiptImportFlow {
    */
   private async failWithMessage(msg: string): Promise<Procedure<{ status: string }>> {
     this._ctx.reset(); await this.reply(`❌ ${escapeHtml(msg)}`); return fail(msg);
+  }
+
+  /**
+   * Logs why a photo could not be downloaded and passes the failure on,
+   * keeping the state, so the poller tries the same message again.
+   * @param failure - The download failure from the photo pipeline.
+   * @returns The same failure.
+   */
+  private static awaitPhotoRetry(failure: IProcedureFailure): IProcedureFailure {
+    getLogger().warn('Receipt photo download failed', {
+      event: 'receipt-photo-download-failed', reason: failure.message,
+    });
+    return failure;
   }
 }
