@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import type { IPollerIdentity } from '../../../src/Services/TelegramPoller.js';
 import type { ITelegramConfig } from '../../../src/Types/Index.js';
+import { succeed } from '../../../src/Types/ProcedureHelpers.js';
+import { fakeTelegramConfig } from '../../helpers/factories.js';
 
 const { mockLogger } = vi.hoisted(() => ({
   mockLogger: { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -12,17 +15,19 @@ vi.mock('../../../src/Logger/Index.js', () => ({
   deriveLogFormat: vi.fn(() => 'words'),
 }));
 
-const { pollerCtor, mockStart, mockSetPhotoHandler } = vi.hoisted(() => ({
+const { pollerCtor, mockStart, mockSetPhotoHandler, mockLoadFullConfig } = vi.hoisted(() => ({
   pollerCtor: vi.fn(),
   mockStart: vi.fn(async () => undefined),
   mockSetPhotoHandler: vi.fn(),
+  mockLoadFullConfig: vi.fn(),
 }));
+vi.mock('../../../src/Scheduler/ConfigBootstrap.js', () => ({ loadFullConfig: mockLoadFullConfig }));
 vi.mock('../../../src/Services/TelegramPoller.js', () => {
   class MockTelegramPoller {
     start = mockStart;
     setPhotoHandler = mockSetPhotoHandler;
-    constructor(token: string, chatId: string, handler: unknown) {
-      pollerCtor({ token, chatId, handler });
+    constructor(identity: unknown, handler: unknown) {
+      pollerCtor({ identity, handler });
     }
   }
   return { default: MockTelegramPoller };
@@ -66,6 +71,21 @@ describe('PollerWiring edge cases', () => {
     const tg = { botToken: 't', chatId: 'c' } as ITelegramConfig;
     wireAndStartPoller(tg, fakeHandler, mediator);
     expect(setPoller).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the poller a reader of the live allowedUserIds, not the startup copy', () => {
+    const mediator = { setPoller: vi.fn() } as never;
+    const tg = fakeTelegramConfig({ chatId: '-100', allowedUserIds: [111_111] });
+    const liveConfig = (allowedUserIds: number[]) => succeed({
+      banks: {}, notifications: { enabled: true, telegram: { ...tg, allowedUserIds } },
+    });
+    mockLoadFullConfig.mockReturnValue(liveConfig([222_222]));
+    wireAndStartPoller(tg, fakeHandler, mediator);
+    const identity = (pollerCtor.mock.calls[0][0] as { identity: IPollerIdentity }).identity;
+    expect(identity).toMatchObject({ botToken: tg.botToken, chatId: '-100' });
+    expect(identity.readAllowedUserIds?.()).toEqual([222_222]);
+    mockLoadFullConfig.mockReturnValue(liveConfig([333_333]));
+    expect(identity.readAllowedUserIds?.()).toEqual([333_333]);
   });
 
   it('logs an error when poller.start() rejects', async () => {

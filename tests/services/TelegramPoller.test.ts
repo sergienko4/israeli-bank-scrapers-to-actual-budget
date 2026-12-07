@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Mock } from 'vitest';
-import TelegramPoller from '../../src/Services/TelegramPoller.js';
+import TelegramPoller, { type IPollerIdentity } from '../../src/Services/TelegramPoller.js';
+import type { AllowedUserIdsReader } from '../../src/Services/TelegramUpdateDispatcher.js';
 import type { Procedure } from '../../src/Types/Index.js';
 import { fail, succeed } from '../../src/Types/Index.js';
+import { fakeTelegramConfig } from '../helpers/factories.js';
 
 const mockLogger = { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() };
 
@@ -10,9 +12,34 @@ vi.mock('../../src/Logger/Index.js', () => ({
   getLogger: () => mockLogger,
 }));
 
+/** The bot in a private chat: there the chat id is the owner's user id. */
+const PRIVATE_CHAT = fakeTelegramConfig({ chatId: '999' });
+
+/** The private chat's owner, the one sender the bot serves there. */
+const OWNER = { id: 999, is_bot: false };
+
 const emptyResponse = () => Promise.resolve({
   ok: true,
   json: () => Promise.resolve({ ok: true, result: [] })
+});
+
+/**
+ * Builds a poll response carrying the given updates.
+ * @param result - The updates Telegram returns.
+ * @returns A resolved fetch response.
+ */
+const updatesResponse = (result: unknown[]) => Promise.resolve({
+  ok: true,
+  json: () => Promise.resolve({ ok: true, result }),
+});
+
+/**
+ * The bot in a group chat, where only the users the reader lists may drive it.
+ * @param readAllowedUserIds - Reads the allowlist for each batch.
+ * @returns The poller identity.
+ */
+const groupChat = (readAllowedUserIds: AllowedUserIdsReader): IPollerIdentity => ({
+  botToken: PRIVATE_CHAT.botToken, chatId: '-1001234567890', readAllowedUserIds,
 });
 
 describe('TelegramPoller', () => {
@@ -28,7 +55,7 @@ describe('TelegramPoller', () => {
 
   it('dispatches messages from correct chatId', async () => {
     const onMessage = vi.fn().mockResolvedValue(undefined);
-    const poller = new TelegramPoller('123:ABC', '999', onMessage);
+    const poller = new TelegramPoller(PRIVATE_CHAT, onMessage);
 
     let callCount = 0;
     fetchMock.mockImplementation(() => {
@@ -39,7 +66,7 @@ describe('TelegramPoller', () => {
           ok: true,
           json: () => Promise.resolve({
             ok: true,
-            result: [{ update_id: 1, message: { chat: { id: 999 }, text: '/scan' } }]
+            result: [{ update_id: 1, message: { chat: { id: 999 }, from: OWNER, text: '/scan' } }]
           })
         });
       }
@@ -53,7 +80,7 @@ describe('TelegramPoller', () => {
 
   it('ignores messages from wrong chatId', async () => {
     const onMessage = vi.fn();
-    const poller = new TelegramPoller('123:ABC', '999', onMessage);
+    const poller = new TelegramPoller(PRIVATE_CHAT, onMessage);
 
     let callCount = 0;
     fetchMock.mockImplementation(() => {
@@ -64,7 +91,9 @@ describe('TelegramPoller', () => {
           ok: true,
           json: () => Promise.resolve({
             ok: true,
-            result: [{ update_id: 1, message: { chat: { id: 888 }, text: '/scan' } }]
+            result: [{ update_id: 1, message: {
+              chat: { id: 888 }, from: OWNER, text: '/scan', date: Math.floor(Date.now() / 1000)
+            } }]
           })
         });
       }
@@ -76,8 +105,64 @@ describe('TelegramPoller', () => {
     expect(onMessage).not.toHaveBeenCalled();
   });
 
+  it('in a group chat, serves an allow-listed member and ignores a stranger', async () => {
+    const onMessage = vi.fn().mockResolvedValue(undefined);
+    const poller = new TelegramPoller(groupChat(() => [111_111]), onMessage);
+    const group = { id: -1_001_234_567_890 };
+
+    let callCount = 0;
+    fetchMock.mockImplementation(() => {
+      callCount++;
+      if (callCount <= 1) return emptyResponse();
+      if (callCount === 2) {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({
+            ok: true,
+            result: [
+              { update_id: 1, message: { chat: group, from: { id: 4_242, is_bot: false }, text: '/scan' } },
+              { update_id: 2, message: { chat: group, from: { id: 111_111, is_bot: false }, text: '/status' } },
+            ],
+          }),
+        });
+      }
+      poller.stop();
+      return emptyResponse();
+    });
+
+    await poller.start();
+    expect(onMessage).toHaveBeenCalledTimes(1);
+    expect(onMessage).toHaveBeenCalledWith('/status');
+  });
+
+  it('stops serving a member removed from the allowlist at the next batch, without a restart', async () => {
+    const onMessage = vi.fn().mockResolvedValue(undefined);
+    let allowed = [111_111];
+    const poller = new TelegramPoller(groupChat(() => allowed), onMessage);
+    const group = { id: -1_001_234_567_890 };
+    const member = { id: 111_111, is_bot: false };
+
+    let callCount = 0;
+    fetchMock.mockImplementation(() => {
+      callCount++;
+      if (callCount <= 1) return emptyResponse();
+      if (callCount === 2) {
+        return updatesResponse([{ update_id: 1, message: { chat: group, from: member, text: '/status' } }]);
+      }
+      if (callCount === 3) {
+        allowed = [];
+        return updatesResponse([{ update_id: 2, message: { chat: group, from: member, text: '/scan' } }]);
+      }
+      poller.stop();
+      return emptyResponse();
+    });
+
+    await poller.start();
+    expect(onMessage.mock.calls).toEqual([['/status']]);
+  });
+
   it('clears old messages on start', async () => {
-    const poller = new TelegramPoller('123:ABC', '999', vi.fn());
+    const poller = new TelegramPoller(PRIVATE_CHAT, vi.fn());
 
     let callCount = 0;
     fetchMock.mockImplementation(() => {
@@ -104,7 +189,7 @@ describe('TelegramPoller', () => {
   });
 
   it('runs one poll cycle at a time until stop() ends the loop', async () => {
-    const poller = new TelegramPoller('123:ABC', '999', vi.fn());
+    const poller = new TelegramPoller(PRIVATE_CHAT, vi.fn());
     const finishPolls: (() => void)[] = [];
     fetchMock.mockImplementationOnce(emptyResponse).mockImplementation(
       () => new Promise((resolve) => { finishPolls.push(() => { resolve(emptyResponse()); }); })
@@ -123,7 +208,7 @@ describe('TelegramPoller', () => {
   });
 
   it('ends a superseded run after its in-flight cycle without polling again', async () => {
-    const poller = new TelegramPoller('123:ABC', '999', vi.fn());
+    const poller = new TelegramPoller(PRIVATE_CHAT, vi.fn());
     const finishPolls: (() => void)[] = [];
     /** @returns A poll response that settles when the test finishes it. */
     const heldPoll = (): Promise<unknown> =>
@@ -149,7 +234,7 @@ describe('TelegramPoller', () => {
   it('waits the retry backoff after a failed cycle before polling again', async () => {
     vi.useFakeTimers();
     try {
-      const poller = new TelegramPoller('123:ABC', '999', vi.fn());
+      const poller = new TelegramPoller(PRIVATE_CHAT, vi.fn());
       let callCount = 0;
       fetchMock.mockImplementation(() => {
         callCount++;
@@ -172,7 +257,7 @@ describe('TelegramPoller', () => {
   it('skips the retry backoff when stop() arrives during the failing cycle', async () => {
     vi.useFakeTimers();
     try {
-      const poller = new TelegramPoller('123:ABC', '999', vi.fn());
+      const poller = new TelegramPoller(PRIVATE_CHAT, vi.fn());
       let callCount = 0;
       fetchMock.mockImplementation(() => {
         callCount++;
@@ -192,7 +277,7 @@ describe('TelegramPoller', () => {
   });
 
   it('stops when stop() is called', async () => {
-    const poller = new TelegramPoller('123:ABC', '999', vi.fn());
+    const poller = new TelegramPoller(PRIVATE_CHAT, vi.fn());
 
     fetchMock.mockImplementation(() => {
       poller.stop();
@@ -203,7 +288,7 @@ describe('TelegramPoller', () => {
   });
 
   it('does not call setMyCommands on start (scheduler registers commands)', async () => {
-    const poller = new TelegramPoller('123:ABC', '999', vi.fn());
+    const poller = new TelegramPoller(PRIVATE_CHAT, vi.fn());
 
     fetchMock.mockImplementation(() => {
       poller.stop();
@@ -222,7 +307,7 @@ describe('TelegramPoller', () => {
   it('logs error and retries when poll throws', async () => {
     vi.useFakeTimers();
     try {
-      const poller = new TelegramPoller('123:ABC', '999', vi.fn());
+      const poller = new TelegramPoller(PRIVATE_CHAT, vi.fn());
       let callCount = 0;
       fetchMock.mockImplementation(async () => {
         callCount++;
@@ -246,7 +331,7 @@ describe('TelegramPoller', () => {
     vi.useFakeTimers();
     try {
       const onMessage = vi.fn();
-      const poller = new TelegramPoller('123:ABC', '999', onMessage);
+      const poller = new TelegramPoller(PRIVATE_CHAT, onMessage);
       let callCount = 0;
       fetchMock.mockImplementation(() => {
         callCount++;
@@ -268,7 +353,7 @@ describe('TelegramPoller', () => {
   });
 
   it.each([401, 403, 409])('stops poller on fatal HTTP %i', async (status) => {
-    const poller = new TelegramPoller('123:ABC', '999', vi.fn());
+    const poller = new TelegramPoller(PRIVATE_CHAT, vi.fn());
     let callCount = 0;
     fetchMock.mockImplementation(() => {
       callCount++;
@@ -284,7 +369,7 @@ describe('TelegramPoller', () => {
   it('resets error count after a successful poll', async () => {
     vi.useFakeTimers();
     try {
-      const poller = new TelegramPoller('123:ABC', '999', vi.fn());
+      const poller = new TelegramPoller(PRIVATE_CHAT, vi.fn());
       let callCount = 0;
       fetchMock.mockImplementation(() => {
         callCount++;
@@ -313,7 +398,7 @@ describe('TelegramPoller', () => {
   it('resets consecutiveErrors on restart (stop → start lifecycle)', async () => {
     vi.useFakeTimers();
     try {
-      const poller = new TelegramPoller('123:ABC', '999', vi.fn());
+      const poller = new TelegramPoller(PRIVATE_CHAT, vi.fn());
       let callCount = 0;
       fetchMock.mockImplementation(() => {
         callCount++;
@@ -346,7 +431,7 @@ describe('TelegramPoller', () => {
   });
 
   it('handles clearOldMessages fetch exception gracefully', async () => {
-    const poller = new TelegramPoller('123:ABC', '999', vi.fn());
+    const poller = new TelegramPoller(PRIVATE_CHAT, vi.fn());
     let callCount = 0;
     fetchMock.mockImplementation(() => {
       callCount++;
@@ -358,7 +443,7 @@ describe('TelegramPoller', () => {
   });
 
   it('handles clearOldMessages non-ok response gracefully', async () => {
-    const poller = new TelegramPoller('123:ABC', '999', vi.fn());
+    const poller = new TelegramPoller(PRIVATE_CHAT, vi.fn());
     let callCount = 0;
     fetchMock.mockImplementation(() => {
       callCount++;
@@ -373,7 +458,7 @@ describe('TelegramPoller', () => {
 
   it('ignores message with undefined text field', async () => {
     const onMessage = vi.fn();
-    const poller = new TelegramPoller('123:ABC', '999', onMessage);
+    const poller = new TelegramPoller(PRIVATE_CHAT, onMessage);
     let callCount = 0;
     fetchMock.mockImplementation(() => {
       callCount++;
@@ -384,7 +469,7 @@ describe('TelegramPoller', () => {
           json: () => Promise.resolve({
             ok: true,
             result: [{ update_id: 1, message: {
-              chat: { id: 999 }, date: Math.floor(Date.now() / 1000)
+              chat: { id: 999 }, from: OWNER, date: Math.floor(Date.now() / 1000)
             } }]
           })
         });
@@ -398,7 +483,7 @@ describe('TelegramPoller', () => {
 
   it('ignores message with date before poller started', async () => {
     const onMessage = vi.fn();
-    const poller = new TelegramPoller('123:ABC', '999', onMessage);
+    const poller = new TelegramPoller(PRIVATE_CHAT, onMessage);
     let callCount = 0;
     fetchMock.mockImplementation(() => {
       callCount++;
@@ -408,7 +493,7 @@ describe('TelegramPoller', () => {
           ok: true,
           json: () => Promise.resolve({
             ok: true,
-            result: [{ update_id: 1, message: { chat: { id: 999 }, text: '/scan', date: 0 } }]
+            result: [{ update_id: 1, message: { chat: { id: 999 }, from: OWNER, text: '/scan', date: 0 } }]
           })
         });
       }
@@ -420,7 +505,7 @@ describe('TelegramPoller', () => {
   });
 
   it('stop() aborts in-flight poll immediately', async () => {
-    const poller = new TelegramPoller('123:ABC', '999', vi.fn());
+    const poller = new TelegramPoller(PRIVATE_CHAT, vi.fn());
     let abortSignal: AbortSignal | undefined;
 
     let callCount = 0;
@@ -445,7 +530,7 @@ describe('TelegramPoller', () => {
 
   it('dispatches callback_query data and answers the callback', async () => {
     const onMessage = vi.fn().mockResolvedValue(undefined);
-    const poller = new TelegramPoller('123:ABC', '999', onMessage);
+    const poller = new TelegramPoller(PRIVATE_CHAT, onMessage);
 
     let callCount = 0;
     fetchMock.mockImplementation(() => {
@@ -460,6 +545,7 @@ describe('TelegramPoller', () => {
               update_id: 5,
               callback_query: {
                 id: 'cb-123',
+                from: OWNER,
                 data: 'scan:discount',
                 message: { chat: { id: 999 } },
               },
@@ -484,7 +570,7 @@ describe('TelegramPoller', () => {
   it('dispatches photo messages to onPhoto handler', async () => {
     const onMessage = vi.fn().mockResolvedValue(undefined);
     const onPhoto = vi.fn().mockResolvedValue(undefined);
-    const poller = new TelegramPoller('123:ABC', '999', onMessage);
+    const poller = new TelegramPoller(PRIVATE_CHAT, onMessage);
     poller.setPhotoHandler(onPhoto);
 
     let callCount = 0;
@@ -499,7 +585,7 @@ describe('TelegramPoller', () => {
             result: [{
               update_id: 200,
               message: {
-                chat: { id: 999 },
+                chat: { id: 999 }, from: OWNER,
                 date: Math.floor(Date.now() / 1000) + 10,
                 photo: [
                   { file_id: 'small', file_unique_id: 's1', width: 90, height: 90 },
@@ -522,7 +608,7 @@ describe('TelegramPoller', () => {
 
   it('ignores photo messages when no onPhoto handler set', async () => {
     const onMessage = vi.fn().mockResolvedValue(undefined);
-    const poller = new TelegramPoller('123:ABC', '999', onMessage);
+    const poller = new TelegramPoller(PRIVATE_CHAT, onMessage);
 
     let callCount = 0;
     fetchMock.mockImplementation(() => {
@@ -536,7 +622,7 @@ describe('TelegramPoller', () => {
             result: [{
               update_id: 201,
               message: {
-                chat: { id: 999 },
+                chat: { id: 999 }, from: OWNER,
                 date: Math.floor(Date.now() / 1000) + 10,
                 photo: [{ file_id: 'f1', file_unique_id: 'u1', width: 100, height: 100 }],
               },
@@ -554,7 +640,7 @@ describe('TelegramPoller', () => {
 
   describe('stopAndFlush', () => {
     it('confirms processed updates with a final getUpdates call', async () => {
-      const poller = new TelegramPoller('123:ABC', '999', vi.fn().mockResolvedValue(undefined));
+      const poller = new TelegramPoller(PRIVATE_CHAT, vi.fn().mockResolvedValue(undefined));
 
       let callCount = 0;
       fetchMock.mockImplementation(() => {
@@ -572,7 +658,7 @@ describe('TelegramPoller', () => {
             ok: true,
             json: () => Promise.resolve({
               ok: true,
-              result: [{ update_id: 51, message: { chat: { id: 999 }, text: '/help', date: Date.now() } }],
+              result: [{ update_id: 51, message: { chat: { id: 999 }, from: OWNER, text: '/help', date: Date.now() } }],
             }),
           });
         }
@@ -592,14 +678,14 @@ describe('TelegramPoller', () => {
     });
 
     it('skips flush when offset is 0 (no updates processed)', async () => {
-      const poller = new TelegramPoller('123:ABC', '999', vi.fn());
+      const poller = new TelegramPoller(PRIVATE_CHAT, vi.fn());
       await poller.stopAndFlush();
       // Only stop() is called, no fetch for flush
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
     it('does not throw when flush fetch fails', async () => {
-      const poller = new TelegramPoller('123:ABC', '999', vi.fn().mockResolvedValue(undefined));
+      const poller = new TelegramPoller(PRIVATE_CHAT, vi.fn().mockResolvedValue(undefined));
 
       let callCount = 0;
       fetchMock.mockImplementation(() => {
@@ -621,7 +707,7 @@ describe('TelegramPoller', () => {
     });
 
     it('is idempotent — calling twice does not throw', async () => {
-      const poller = new TelegramPoller('123:ABC', '999', vi.fn().mockResolvedValue(undefined));
+      const poller = new TelegramPoller(PRIVATE_CHAT, vi.fn().mockResolvedValue(undefined));
 
       let callCount = 0;
       fetchMock.mockImplementation(() => {
@@ -647,7 +733,7 @@ describe('TelegramPoller', () => {
   it('stop() interrupts backoff sleep immediately', async () => {
     vi.useFakeTimers();
     try {
-      const poller = new TelegramPoller('123:ABC', '999', vi.fn());
+      const poller = new TelegramPoller(PRIVATE_CHAT, vi.fn());
       let callCount = 0;
       fetchMock.mockImplementation(() => {
         callCount++;
@@ -667,7 +753,7 @@ describe('TelegramPoller', () => {
   it('new start() supersedes in-progress run (concurrent overlap)', async () => {
     vi.useFakeTimers();
     try {
-      const poller = new TelegramPoller('123:ABC', '999', vi.fn());
+      const poller = new TelegramPoller(PRIVATE_CHAT, vi.fn());
       let callCount = 0;
 
       // First run: clearOld OK → poll returns 500 → enters backoff sleep
@@ -730,7 +816,7 @@ describe('TelegramPoller', () => {
     /** @returns A /scan command from the configured chat, sent after the run started. */
     const scanUpdate = (updateId: number): unknown => ({
       update_id: updateId,
-      message: { chat: { id: 999 }, text: '/scan', date: nowSeconds() + 10 },
+      message: { chat: { id: 999 }, from: OWNER, text: '/scan', date: nowSeconds() + 10 },
     });
 
     /**
@@ -780,7 +866,7 @@ describe('TelegramPoller', () => {
 
     it('keeps the current run polling when a superseded run gets a fatal HTTP error', async () => {
       const telegram = fakeTelegram();
-      const poller = new TelegramPoller('123:ABC', '999', vi.fn());
+      const poller = new TelegramPoller(PRIVATE_CHAT, vi.fn());
       const firstRun = poller.start();
       await flushAsyncWork();
       const secondRun = poller.start();
@@ -800,7 +886,7 @@ describe('TelegramPoller', () => {
     it('lets stop() interrupt the current run backoff after a superseded run handler fails', async () => {
       const telegram = fakeTelegram();
       const handler = heldHandler();
-      const poller = new TelegramPoller('123:ABC', '999', handler.onMessage);
+      const poller = new TelegramPoller(PRIVATE_CHAT, handler.onMessage);
       const firstRun = poller.start();
       await flushAsyncWork();
       telegram.polls[0].settle(updatesResponse([scanUpdate(42)]));
@@ -824,7 +910,7 @@ describe('TelegramPoller', () => {
 
     it('lets stop() abort the current run poll after a superseded run poll settles', async () => {
       const telegram = fakeTelegram();
-      const poller = new TelegramPoller('123:ABC', '999', vi.fn());
+      const poller = new TelegramPoller(PRIVATE_CHAT, vi.fn());
       const firstRun = poller.start();
       await flushAsyncWork();
       const secondRun = poller.start();
@@ -842,7 +928,7 @@ describe('TelegramPoller', () => {
     it('keeps the current run offset when a superseded run finishes its dispatch later', async () => {
       const telegram = fakeTelegram();
       const handler = heldHandler();
-      const poller = new TelegramPoller('123:ABC', '999', handler.onMessage);
+      const poller = new TelegramPoller(PRIVATE_CHAT, handler.onMessage);
       telegram.setLastUpdateId(40);
       const firstRun = poller.start();
       await flushAsyncWork();
@@ -870,7 +956,7 @@ describe('TelegramPoller', () => {
       fetchMock.mockImplementationOnce(
         () => new Promise((resolve) => { probeAnswers.push(resolve); })
       );
-      const poller = new TelegramPoller('123:ABC', '999', vi.fn());
+      const poller = new TelegramPoller(PRIVATE_CHAT, vi.fn());
       const firstRun = poller.start();
       await flushAsyncWork();
       telegram.setLastUpdateId(100);
@@ -891,7 +977,7 @@ describe('TelegramPoller', () => {
     it('keeps the current run error count when a superseded run dispatch succeeds', async () => {
       const telegram = fakeTelegram();
       const handler = heldHandler();
-      const poller = new TelegramPoller('123:ABC', '999', handler.onMessage);
+      const poller = new TelegramPoller(PRIVATE_CHAT, handler.onMessage);
       const firstRun = poller.start();
       await flushAsyncWork();
       telegram.polls[0].settle(updatesResponse([scanUpdate(42)]));
@@ -919,7 +1005,7 @@ describe('TelegramPoller', () => {
     it('dispatches a message a superseded run fetched before the current run started', async () => {
       const telegram = fakeTelegram();
       const onMessage = vi.fn().mockResolvedValue(undefined);
-      const poller = new TelegramPoller('123:ABC', '999', onMessage);
+      const poller = new TelegramPoller(PRIVATE_CHAT, onMessage);
       const firstRun = poller.start();
       await flushAsyncWork();
       const sentAt = nowSeconds() + 30;
@@ -928,7 +1014,7 @@ describe('TelegramPoller', () => {
       await flushAsyncWork();
 
       telegram.polls[0].settle(updatesResponse([{
-        update_id: 42, message: { chat: { id: 999 }, text: '/balance', date: sentAt },
+        update_id: 42, message: { chat: { id: 999 }, from: OWNER, text: '/balance', date: sentAt },
       }]));
       await firstRun;
 
@@ -941,7 +1027,7 @@ describe('TelegramPoller', () => {
     it('ends a superseded run without a retry backoff when its handler fails', async () => {
       const telegram = fakeTelegram();
       const handler = heldHandler();
-      const poller = new TelegramPoller('123:ABC', '999', handler.onMessage);
+      const poller = new TelegramPoller(PRIVATE_CHAT, handler.onMessage);
       let firstRunEnded = false;
       const firstRun = poller.start().then((result) => { firstRunEnded = true; return result; });
       await flushAsyncWork();
@@ -964,7 +1050,7 @@ describe('TelegramPoller', () => {
     it('logs a superseded run handler failure at debug instead of a retry warning', async () => {
       const telegram = fakeTelegram();
       const handler = heldHandler();
-      const poller = new TelegramPoller('123:ABC', '999', handler.onMessage);
+      const poller = new TelegramPoller(PRIVATE_CHAT, handler.onMessage);
       const firstRun = poller.start();
       await flushAsyncWork();
       telegram.polls[0].settle(updatesResponse([scanUpdate(42)]));
@@ -988,7 +1074,7 @@ describe('TelegramPoller', () => {
 
     it('logs a superseded run late HTTP error at debug instead of a fatal stop', async () => {
       const telegram = fakeTelegram();
-      const poller = new TelegramPoller('123:ABC', '999', vi.fn());
+      const poller = new TelegramPoller(PRIVATE_CHAT, vi.fn());
       const firstRun = poller.start();
       await flushAsyncWork();
       const secondRun = poller.start();
@@ -1012,7 +1098,7 @@ describe('TelegramPoller', () => {
       fetchMock.mockImplementationOnce(
         () => new Promise((resolve) => { probeAnswers.push(resolve); })
       );
-      const poller = new TelegramPoller('123:ABC', '999', vi.fn());
+      const poller = new TelegramPoller(PRIVATE_CHAT, vi.fn());
       const run = poller.start();
       await flushAsyncWork();
 

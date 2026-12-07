@@ -29,7 +29,7 @@ vi.mock('../../../src/Config/ConfigValidator.js', () => {
   return { ConfigValidator: MockConfigValidator };
 });
 
-import { getConfiguredBankNames, runConfigValidation }
+import { getAllowedUserIds, getConfiguredBankNames, runConfigValidation }
   from '../../../src/Scheduler/Telegram/ConfigHelpers.js';
 
 describe('ConfigHelpers edge cases', () => {
@@ -50,6 +50,30 @@ describe('ConfigHelpers edge cases', () => {
   it('getConfiguredBankNames returns empty array when banks object is empty', () => {
     mockLoadFullConfig.mockReturnValue(succeed({ banks: {} }));
     expect(getConfiguredBankNames()).toEqual([]);
+  });
+
+  it('getAllowedUserIds returns the allowlist in the live config', () => {
+    mockLoadFullConfig.mockReturnValue(succeed({
+      banks: {},
+      notifications: {
+        enabled: true,
+        telegram: { botToken: 't', chatId: '-100', allowedUserIds: [111_111, '222222'] },
+      },
+    }));
+    expect(getAllowedUserIds()).toEqual([111_111, '222222']);
+  });
+
+  it('getAllowedUserIds returns an empty list when none is configured', () => {
+    mockLoadFullConfig.mockReturnValue(succeed({ banks: {} }));
+    expect(getAllowedUserIds()).toEqual([]);
+  });
+
+  it('getAllowedUserIds fails closed, logging no URL, when config cannot load', () => {
+    mockLoadFullConfig.mockReturnValue(fail('cannot fetch https://vault.example/config'));
+    expect(getAllowedUserIds()).toEqual([]);
+    const warning = String(mockLogger.warn.mock.calls[0]?.[0]);
+    expect(warning).toContain('[REDACTED:url]');
+    expect(warning).not.toContain('vault.example');
   });
 
   it('runConfigValidation returns FAIL prefix when raw config cannot load', async () => {
