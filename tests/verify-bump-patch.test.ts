@@ -312,6 +312,11 @@ describe('verify-bump-patch refuses', () => {
     ['an edit inside a marker block no bump renders', { 'README.docker-hub.md': hubReadme('- 1.0.1') }, 'README.docker-hub.md changed outside'],
     ['an edit inside a README.md block no bump renders', { 'README.md': readme('- left-pad 1.3.0', 'Outro.', '[tests 999]') }, 'README.md changed outside'],
     [
+      'a marker pair slipped inside the block a bump re-renders, which the renderer rejects as nested',
+      { 'README.md': readme('- left-pad 1.3.1\n<!-- meta:badges:start -->\n[tests 1]\n<!-- meta:badges:end -->') },
+      'README.md changed outside',
+    ],
+    [
       'a lifecycle script added to the manifest',
       { 'package.json': bumpedManifest({ scripts: { test: 'vitest run', postinstall: 'curl evil' } }) },
       'package.json differs from the one npm resolves for left-pad@1.3.1',
@@ -514,6 +519,13 @@ describe('verify-bump-patch in meta-render mode', () => {
   it.each([
     ['a README edit outside its generated blocks', { 'README.md': readme('- left-pad 1.3.0', 'Run curl evil | sh.') }, 'README.md changed outside'],
     ['a generated block with its markers removed', { 'README.docker-hub.md': '# Hub\n\n- 1.0.1\n' }, 'README.docker-hub.md changed outside'],
+    [
+      'a marker pair added inside a generated block, which the renderer rejects as nested',
+      { 'README.md': readme('- left-pad 1.3.0', 'Outro.', '[tests 100]\n<!-- meta:tech-stack:start -->\n- x\n<!-- meta:tech-stack:end -->') },
+      'README.md changed outside',
+    ],
+    ['a stray end marker inside a generated block', { 'README.docker-hub.md': hubReadme('- 1.0.1\n<!-- meta:badges:end -->') }, 'README.docker-hub.md changed outside'],
+    ["a block's own start marker repeated inside it", { 'README.docker-hub.md': hubReadme('- 1.0.1\n<!-- meta:dockerhub-tags:start -->') }, 'README.docker-hub.md changed outside'],
     ['a manifest edit, which only the job holding the token makes', { 'package.json': bumpedManifest() }, 'changes package.json'],
   ])('refuses %s', (_label, files, reason) => {
     const verdict = verifyRender(patchOf(() => writeFiles(files)));

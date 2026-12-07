@@ -81,6 +81,9 @@ const REFUSED_HEADERS = [
 /** A generated README block, captured so its contents can be set aside. */
 const MARKER_BLOCK = /(<!--\s*meta:([a-z][a-z0-9-]*):start\s*-->)[\s\S]*?(<!--\s*meta:\2:end\s*-->)/g;
 
+/** Any generated-block marker, matched as scripts/render-readme-meta.mjs matches them. */
+const MARKER = /<!--\s*meta:[a-z][a-z0-9-]*:(?:start|end)\s*-->/g;
+
 /** The generated README blocks a bump re-renders: only these are drawn from package.json. */
 const BUMP_BLOCKS = new Set(['tech-stack']);
 
@@ -287,13 +290,18 @@ export function unexpectedChanges(entries, allowed) {
 }
 
 /**
- * Empties the generated README blocks a caller expects to be re-rendered, keeping their markers.
- * @param {string} text the README
+ * Tells whether two versions of a README differ only inside the generated blocks a caller expects to be re-rendered.
+ * Every marker counts as outside wherever it stands and must survive verbatim and in order: emptying a block would
+ * otherwise also discard markers added inside it, which the renderer rejects as nested or unmatched.
+ * @param {string} beforeText the README before the change
+ * @param {string} afterText the README after it
  * @param {(name: string) => boolean} rerendered whether a block, by name, may change
- * @returns {string} the README with those blocks emptied
+ * @returns {boolean} true when nothing changed but the contents of those blocks
  */
-function outsideBlocks(text, rerendered) {
-  return text.replace(MARKER_BLOCK, (block, start, name, end) => (rerendered(name) ? `${start}${end}` : block));
+function onlyBlocksChanged(beforeText, afterText, rerendered) {
+  const markers = (text) => JSON.stringify(text.match(MARKER) ?? []);
+  const outside = (text) => text.replace(MARKER_BLOCK, (block, start, name, end) => (rerendered(name) ? `${start}${end}` : block));
+  return markers(beforeText) === markers(afterText) && outside(beforeText) === outside(afterText);
 }
 
 /**
@@ -304,19 +312,18 @@ function outsideBlocks(text, rerendered) {
  * @returns {string[]} why it changed elsewhere, if it did
  */
 export function readmeErrors(path, beforeText, afterText) {
-  const outside = (text) => outsideBlocks(text, (name) => BUMP_BLOCKS.has(name));
-  return outside(beforeText) === outside(afterText) ? [] : [`${path} changed outside the meta:tech-stack block a bump re-renders`];
+  const kept = onlyBlocksChanged(beforeText, afterText, (name) => BUMP_BLOCKS.has(name));
+  return kept ? [] : [`${path} changed outside the meta:tech-stack block a bump re-renders`];
 }
 
 /**
  * Checks a README changed only inside its generated blocks, every one of which a meta re-render redraws.
- * Markers count as outside, so a block cannot be widened, renamed or removed.
+ * Markers count as outside, so a block cannot be widened, renamed or removed, nor gain a marker inside it.
  * @param {string} path the README's path, for the message
  * @param {string} beforeText the README before the re-render
  * @param {string} afterText the README after it
  * @returns {string[]} why it changed elsewhere, if it did
  */
 export function renderedReadmeErrors(path, beforeText, afterText) {
-  const outside = (text) => outsideBlocks(text, () => true);
-  return outside(beforeText) === outside(afterText) ? [] : [`${path} changed outside its generated meta: blocks`];
+  return onlyBlocksChanged(beforeText, afterText, () => true) ? [] : [`${path} changed outside its generated meta: blocks`];
 }
