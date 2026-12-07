@@ -5,6 +5,7 @@ import {
   type AllowedUserIds, groupChatWarning, isAuthorizedSender, type ISenderContext,
 } from '../../../src/Services/Telegram/TelegramSenderPolicy.js';
 import type { IImporterConfig, ITelegramConfig } from '../../../src/Types/Index.js';
+import { fakeBankConfig, fakeImporterConfig, fakeTelegramConfig } from '../../helpers/factories.js';
 
 const OWNER = { id: 111_111, is_bot: false };
 const MEMBER = { id: 222_222, is_bot: false };
@@ -63,13 +64,13 @@ function configWith(
   telegram: Partial<ITelegramConfig>,
   extras: { enabled?: boolean; twoFactorAuth?: boolean } = {},
 ): IImporterConfig {
-  return {
-    banks: { discount: { twoFactorAuth: extras.twoFactorAuth } },
+  return fakeImporterConfig({
+    banks: { discount: fakeBankConfig({ twoFactorAuth: extras.twoFactorAuth }) },
     notifications: {
       enabled: extras.enabled ?? true,
-      telegram: { botToken: '123:ABC', chatId: GROUP_CHAT, ...telegram },
+      telegram: fakeTelegramConfig({ chatId: GROUP_CHAT, ...telegram }),
     },
-  } as unknown as IImporterConfig;
+  });
 }
 
 describe('groupChatWarning', () => {

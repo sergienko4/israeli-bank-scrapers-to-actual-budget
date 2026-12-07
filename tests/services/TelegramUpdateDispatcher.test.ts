@@ -80,7 +80,8 @@ describe('TelegramUpdateDispatcher.apply', () => {
     const onText = vi.fn().mockResolvedValue(succeed({ status: 'handled' }));
     const dispatcher = makeDispatcher(onText);
     const fromOtherChat: ITelegramUpdate = {
-      update_id: 77, message: { chat: { id: 888 }, text: '/scan', date: STARTED_AT + 77 },
+      update_id: 77,
+      message: { chat: { id: 888 }, from: OWNER, text: '/scan', date: STARTED_AT + 77 },
     };
 
     const result = await dispatcher.apply({ ok: true, result: [textUpdate(76, '/scan'), fromOtherChat] });
@@ -173,6 +174,23 @@ describe('TelegramUpdateDispatcher sender authorization', () => {
 
     expect(ack).not.toHaveBeenCalled();
     expect(onText).not.toHaveBeenCalled();
+  });
+
+  it('ignores an allow-listed member\'s button press from another chat', async () => {
+    const { dispatcher, ack, onText } = makeGroupDispatcher();
+    const pressInOtherChat: ITelegramUpdate = {
+      update_id: 7,
+      callback_query: {
+        id: 'cb-7', from: MEMBER, data: 'scan:discount',
+        message: { chat: { id: 888 }, date: STARTED_AT + 7 },
+      },
+    };
+
+    const result = await dispatcher.apply({ ok: true, result: [pressInOtherChat] });
+
+    expect(ack).not.toHaveBeenCalled();
+    expect(onText).not.toHaveBeenCalled();
+    expect(result).toEqual(succeed({ nextOffset: 8 }));
   });
 
   it('acknowledges and serves an allow-listed member\'s button press', async () => {

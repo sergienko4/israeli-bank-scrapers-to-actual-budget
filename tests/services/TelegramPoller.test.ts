@@ -3,6 +3,7 @@ import type { Mock } from 'vitest';
 import TelegramPoller from '../../src/Services/TelegramPoller.js';
 import type { Procedure } from '../../src/Types/Index.js';
 import { fail, succeed } from '../../src/Types/Index.js';
+import { fakeTelegramConfig } from '../helpers/factories.js';
 
 const mockLogger = { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() };
 
@@ -11,7 +12,7 @@ vi.mock('../../src/Logger/Index.js', () => ({
 }));
 
 /** The bot in a private chat: there the chat id is the owner's user id. */
-const PRIVATE_CHAT = { botToken: '123:ABC', chatId: '999' };
+const PRIVATE_CHAT = fakeTelegramConfig({ chatId: '999' });
 
 /** The private chat's owner, the one sender the bot serves there. */
 const OWNER = { id: 999, is_bot: false };
@@ -70,7 +71,9 @@ describe('TelegramPoller', () => {
           ok: true,
           json: () => Promise.resolve({
             ok: true,
-            result: [{ update_id: 1, message: { chat: { id: 888 }, text: '/scan' } }]
+            result: [{ update_id: 1, message: {
+              chat: { id: 888 }, from: OWNER, text: '/scan', date: Math.floor(Date.now() / 1000)
+            } }]
           })
         });
       }
@@ -85,7 +88,7 @@ describe('TelegramPoller', () => {
   it('in a group chat, serves an allow-listed member and ignores a stranger', async () => {
     const onMessage = vi.fn().mockResolvedValue(undefined);
     const poller = new TelegramPoller(
-      { botToken: '123:ABC', chatId: '-1001234567890', allowedUserIds: [111_111] }, onMessage,
+      fakeTelegramConfig({ chatId: '-1001234567890', allowedUserIds: [111_111] }), onMessage,
     );
     const group = { id: -1_001_234_567_890 };
 

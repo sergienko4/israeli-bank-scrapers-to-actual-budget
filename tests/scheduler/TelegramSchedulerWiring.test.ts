@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { IImporterConfig } from '../../src/Types/Index.js';
 import type TelegramNotifier from '../../src/Services/Notifications/TelegramNotifier.js';
 import { fail, isFail, succeed } from '../../src/Types/ProcedureHelpers.js';
+import { fakeBankConfig, fakeImporterConfig, fakeTelegramConfig } from '../helpers/factories.js';
 
 const { mockLogger } = vi.hoisted(() => ({
   mockLogger: { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -245,13 +246,13 @@ describe('TelegramSchedulerWiring.startTelegramCommands', () => {
   }
 
   it('warns once when a group chat takes commands and allowedUserIds is empty', async () => {
-    const cfg = {
+    const cfg = fakeImporterConfig({
       banks: {},
       notifications: {
         enabled: true,
-        telegram: { botToken: 'tok', chatId: '-1001234567890', listenForCommands: true },
+        telegram: fakeTelegramConfig({ chatId: '-1001234567890', listenForCommands: true }),
       },
-    } as unknown as IImporterConfig;
+    });
     mockLoadRaw.mockReturnValue(succeed(cfg));
     mockRegisterCommands.mockResolvedValue(succeed({ status: 'registered' }));
 
@@ -262,13 +263,13 @@ describe('TelegramSchedulerWiring.startTelegramCommands', () => {
   });
 
   it('warns when only 2FA prompts use a group chat that has no allowedUserIds', async () => {
-    const cfg = {
-      banks: { discount: { twoFactorAuth: true } },
+    const cfg = fakeImporterConfig({
+      banks: { discount: fakeBankConfig({ twoFactorAuth: true }) },
       notifications: {
         enabled: false,
-        telegram: { botToken: 'tok', chatId: '-1001234567890' },
+        telegram: fakeTelegramConfig({ chatId: '-1001234567890' }),
       },
-    } as unknown as IImporterConfig;
+    });
     mockLoadRaw.mockReturnValue(succeed(cfg));
 
     const result = await startTelegramCommands();

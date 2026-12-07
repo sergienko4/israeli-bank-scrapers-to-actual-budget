@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import type { ITelegramConfig } from '../../../src/Types/Index.js';
+import { fakeTelegramConfig } from '../../helpers/factories.js';
 
 const { mockLogger } = vi.hoisted(() => ({
   mockLogger: { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -70,7 +71,7 @@ describe('PollerWiring edge cases', () => {
 
   it('gives the poller the configured allowedUserIds', () => {
     const mediator = { setPoller: vi.fn() } as never;
-    const tg = { botToken: 't', chatId: '-100', allowedUserIds: [111_111] } as ITelegramConfig;
+    const tg = fakeTelegramConfig({ chatId: '-100', allowedUserIds: [111_111] });
     wireAndStartPoller(tg, fakeHandler, mediator);
     expect(pollerCtor).toHaveBeenCalledWith(expect.objectContaining({
       identity: expect.objectContaining({ allowedUserIds: [111_111] }),
