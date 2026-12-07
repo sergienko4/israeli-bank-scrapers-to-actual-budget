@@ -335,6 +335,17 @@ by hand. A full `npm install` is avoided on purpose: it re-derives
 `hasInstallScript` from the unpacked tarball and flags `better-sqlite3` 13, whose
 `binding.gyp` ships beside prebuilt binaries, as needing a native build.
 
+The token that opens the pull request never shares a job with package code.
+A first job, holding no credentials, resolves the request and writes the
+manifest and lockfile from registry metadata alone, running nothing that comes
+from a package, and records their digests. A second job, also without
+credentials, installs that lockfile, re-renders the READMEs and runs the gates,
+then hands its result over as a patch. The third job installs nothing: it holds
+the first job's files to their recorded digests, applies the patch through
+`scripts/verify-bump-patch.mjs` — which refuses anything but those exact
+manifest and lockfile bytes and README changes inside their generated blocks —
+and only then pushes with `RELEASE_TOKEN`.
+
 The result is an ordinary pull request with the full CI suite attached. The
 workflow only bumps a package that is already in `dependencies` or
 `devDependencies`, and it re-saves the new version using the same operator it
