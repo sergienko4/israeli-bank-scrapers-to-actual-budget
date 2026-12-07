@@ -10,8 +10,16 @@ export interface ITelegramPhotoSize {
   file_size?: number;
 }
 
+/** The Telegram user who sent a message or pressed an inline button. */
+export interface ITelegramUser {
+  id: number;
+  is_bot?: boolean;
+}
+
 export interface ITelegramMessageData {
   chat: { id: number };
+  /** Sender; Telegram omits it for channel posts. */
+  from?: ITelegramUser;
   text?: string;
   photo?: ITelegramPhotoSize[];
   caption?: string;
@@ -27,6 +35,8 @@ export interface IReceiptData {
 
 export interface ITelegramCallbackQuery {
   id: string;
+  /** The user who pressed the button, not the author of the message it is on. */
+  from?: ITelegramUser;
   data?: string;
   message?: { chat: { id: number }; date: number };
 }

@@ -266,6 +266,18 @@ export function pruneEmptyOptionalSections(config: IImporterConfig): IImporterCo
 const NOTIFICATION_CHANNEL_KEYS: ReadonlySet<string> = new Set(['telegram', 'webhook']);
 
 /**
+ * Tells whether a notification channel group holds nothing the user entered:
+ * no keys, or only the empty lists and groups the portal materializes when it
+ * renders the section (e.g. `telegram.allowedUserIds: []`).
+ * @param value - The channel group.
+ * @returns True when the group is a navigation artifact.
+ */
+function isUntouchedChannel(value: unknown): boolean {
+  if (value === null || typeof value !== 'object') return false;
+  return Object.values(value).every(isEmptySection);
+}
+
+/**
  * Drops empty notification channel groups (telegram, webhook) that the portal
  * materialized on navigation but the user left blank, so one configured channel
  * is never blocked by an untouched empty sibling ("Webhook url is required…")
@@ -278,7 +290,7 @@ export function pruneEmptyNotificationChannels(config: IImporterConfig): IImport
   const notifications = config.notifications;
   if (notifications == null || typeof notifications !== 'object') return config;
   const kept = Object.entries(notifications).filter(
-    ([key, value]) => !(NOTIFICATION_CHANNEL_KEYS.has(key) && isEmptySection(value)),
+    ([key, value]) => !(NOTIFICATION_CHANNEL_KEYS.has(key) && isUntouchedChannel(value)),
   );
   return { ...config, notifications: Object.fromEntries(kept) } as unknown as IImporterConfig;
 }

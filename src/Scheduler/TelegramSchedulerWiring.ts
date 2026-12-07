@@ -20,7 +20,7 @@ import { errorMessage } from '../Utils/Index.js';
 import { loadFullConfig } from './ConfigBootstrap.js';
 import {
   buildHandlerWithConfig, createMediator,
-  registerNotifierCommands, wireAndStartPoller,
+  registerNotifierCommands, warnIfNoGroupAllowlist, wireAndStartPoller,
 } from './Telegram/Index.js';
 
 export {
@@ -61,6 +61,7 @@ export async function startTelegramCommands(): Promise<Procedure<ImportMediator>
   const configResult = loadFullConfig();
   if (isFail(configResult)) return fail('Config not loaded');
   const config = configResult.data;
+  warnIfNoGroupAllowlist(config);
   const tg = config.notifications?.enabled ? config.notifications.telegram : void 0;
   if (!tg?.listenForCommands) return fail('Telegram commands not enabled');
   try {

@@ -87,6 +87,7 @@ export type {
   ITelegramMessageData,
   ITelegramPhotoSize,
   ITelegramUpdate,
+  ITelegramUser,
 } from './Telegram.js';
 
 // Import queue / mediator types (see ./Import.ts)

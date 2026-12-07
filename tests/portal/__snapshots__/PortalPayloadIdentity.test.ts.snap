@@ -422,6 +422,12 @@ exports[`portal payload identity > serves the manifest unchanged, to full nestin
               "kind": "boolean",
               "label": "Receipt import",
             },
+            {
+              "help": "Numeric Telegram user ids that may send commands and 2FA replies. Required when the chat is a group.",
+              "key": "allowedUserIds",
+              "kind": "list",
+              "label": "Allowed user ids",
+            },
           ],
           "key": "telegram",
           "kind": "group",

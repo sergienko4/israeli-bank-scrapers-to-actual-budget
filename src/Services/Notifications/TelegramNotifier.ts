@@ -46,7 +46,7 @@ export default class TelegramNotifier implements INotifier {
    * @param maxTransactions - Override for the max transactions shown per account.
    */
   constructor(config: ITelegramConfig, maxTransactions?: number) {
-    this._client = new TelegramApiClient(config.botToken, config.chatId);
+    this._client = new TelegramApiClient(config.botToken, config.chatId, config.allowedUserIds);
     this._format = config.messageFormat || 'summary';
     this._showTransactions = config.showTransactions || 'new';
     const clampedMin = Math.max(maxTransactions ?? DEFAULT_MAX_TRANSACTIONS, 1);

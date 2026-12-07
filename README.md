@@ -186,7 +186,7 @@ Full reference: [Configuration docs](https://sergienko4.github.io/israeli-bank-s
 <summary><b>Telegram bot setup (3 steps)</b></summary>
 
 1. Chat with [@BotFather](https://t.me/BotFather) → `/newbot` → copy the token.
-2. Add the bot to a group or chat with [@userinfobot](https://t.me/userinfobot) for your chat ID.
+2. Add the bot to a group or chat with [@userinfobot](https://t.me/userinfobot) for your chat ID. In a group, list the user IDs of everyone who may control the bot in `allowedUserIds`.
 3. Add the credentials to `config.json`:
 
 ```json
@@ -195,6 +195,7 @@ Full reference: [Configuration docs](https://sergienko4.github.io/israeli-bank-s
   "telegram": {
     "botToken": "123456789:ABCDefGHijKlMnOpQrStUvWxYz",
     "chatId": "-1001234567890",
+    "allowedUserIds": [],
     "messageFormat": "compact",
     "showTransactions": "new",
     "listenForCommands": true,

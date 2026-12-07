@@ -13,6 +13,7 @@
 import type { INotificationConfig, Procedure } from '../../Types/Index.js';
 import { fail, isFail, succeed } from '../../Types/Index.js';
 import type { IBlockValidator } from './IBlockValidator.js';
+import { validateAllowedUserIds } from './TelegramAllowlist.js';
 
 /**
  * Validates that an enum-style string field is one of the allowed values.
@@ -59,7 +60,21 @@ function firstFailure(...results: Procedure<{ valid: true }>[]): Procedure<{ val
 }
 
 /**
- * Validates the Telegram channel config (botToken, chatId, format enums).
+ * Validates the Telegram block's optional settings: formats and the allowlist.
+ * @param telegram - The Telegram block to validate.
+ * @returns The first failure, else success.
+ */
+function validateTelegramOptions(
+  telegram: NonNullable<INotificationConfig['telegram']>
+): Procedure<{ valid: true }> {
+  const format = validateEnumField(telegram.messageFormat || false, MESSAGE_FORMATS, 'messageFormat');
+  const show = validateEnumField(telegram.showTransactions || false, SHOW_TX_VALUES, 'showTransactions');
+  const allowlist = validateAllowedUserIds(telegram.allowedUserIds);
+  return firstFailure(format, show, allowlist);
+}
+
+/**
+ * Validates the Telegram channel config (botToken, chatId, formats, allowlist).
  * @param telegram - The Telegram block to validate.
  * @returns Procedure success on valid config, else failure message.
  */
@@ -69,9 +84,7 @@ function validateTelegramConfig(
   const tokenResult = validateBotToken(telegram.botToken);
   if (isFail(tokenResult)) return tokenResult;
   if (!telegram.chatId) return fail('Telegram chatId is required');
-  const format = validateEnumField(telegram.messageFormat || false, MESSAGE_FORMATS, 'messageFormat');
-  const show = validateEnumField(telegram.showTransactions || false, SHOW_TX_VALUES, 'showTransactions');
-  return firstFailure(format, show);
+  return validateTelegramOptions(telegram);
 }
 
 const WEBHOOK_FORMATS = ['slack', 'discord', 'plain'];

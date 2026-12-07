@@ -21,8 +21,8 @@ vi.mock('../../../src/Services/TelegramPoller.js', () => {
   class MockTelegramPoller {
     start = mockStart;
     setPhotoHandler = mockSetPhotoHandler;
-    constructor(token: string, chatId: string, handler: unknown) {
-      pollerCtor({ token, chatId, handler });
+    constructor(identity: unknown, handler: unknown) {
+      pollerCtor({ identity, handler });
     }
   }
   return { default: MockTelegramPoller };
@@ -66,6 +66,15 @@ describe('PollerWiring edge cases', () => {
     const tg = { botToken: 't', chatId: 'c' } as ITelegramConfig;
     wireAndStartPoller(tg, fakeHandler, mediator);
     expect(setPoller).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the poller the configured allowedUserIds', () => {
+    const mediator = { setPoller: vi.fn() } as never;
+    const tg = { botToken: 't', chatId: '-100', allowedUserIds: [111_111] } as ITelegramConfig;
+    wireAndStartPoller(tg, fakeHandler, mediator);
+    expect(pollerCtor).toHaveBeenCalledWith(expect.objectContaining({
+      identity: expect.objectContaining({ allowedUserIds: [111_111] }),
+    }));
   });
 
   it('logs an error when poller.start() rejects', async () => {

@@ -41,6 +41,11 @@ export const NOTIFICATIONS_SECTION: IManifestSection = {
           key: 'enableReceiptImport', label: 'Receipt import', kind: 'boolean',
           help: 'Enable /import_receipt OCR. Requires listenForCommands.',
         },
+        {
+          key: 'allowedUserIds', label: 'Allowed user ids', kind: 'list',
+          help: 'Numeric Telegram user ids that may send commands and 2FA replies. '
+            + 'Required when the chat is a group.',
+        },
       ],
     },
     {

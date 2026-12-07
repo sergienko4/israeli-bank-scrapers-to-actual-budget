@@ -66,6 +66,7 @@ The bot **cannot read messages from other bots** — only from you (the user). S
 - The SMS must arrive while the notification is still active
 - MacroDroid must have Notification Access permission
 - Telegram must NOT be open in the foreground (notifications don't appear when the chat is open)
+- If `chatId` is a group, your numeric user ID must be in `allowedUserIds`: the bot ignores 2FA replies from anyone else. See [Who can control the bot](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/notifications/telegram.md#who-can-control-the-bot)
 
 ---
 
@@ -370,7 +371,7 @@ This is the most important step — it makes the automation fully automatic.
 
 > Replace `<BOT_TOKEN>` and `<CHAT_ID>` with your actual values.
 
-> **Note:** On iPhone, the message is sent via Bot API (as the bot, not as you). This only works if the importer is configured to read bot messages in a **group chat**. See the "iPhone Limitation" section below.
+> **Note:** On iPhone, the message is sent via Bot API (as the bot, not as you), and the importer ignores messages sent by bots. See the "iPhone Limitation" section below.
 
 ### Step 7: Save
 
@@ -417,7 +418,7 @@ On iPhone, the message is sent via **Bot API** (as the bot), not as you. Telegra
 3. Disable bot privacy mode via @BotFather (`/setprivacy` → Disable)
 4. Use the **group chat ID** in the HTTP request
 
-> **Note:** Even with this workaround, bots cannot see messages from other bots in groups. The iPhone Bot API approach may not work for OTP forwarding. The **Android Notification Reply method is the only confirmed working solution** for fully automatic OTP forwarding.
+> **Note:** This workaround does not deliver the code. Bots cannot see messages from other bots, even in groups, and the importer ignores any message a bot sends. The **Android Notification Reply method is the only working solution** for fully automatic OTP forwarding. If you keep a group chat, list your user ID in `allowedUserIds` so the bot accepts the codes you type yourself.
 
 ### iPhone Troubleshooting
 
@@ -436,7 +437,7 @@ On iPhone, the message is sent via **Bot API** (as the bot), not as you. Telegra
 
 | Feature | Android (MacroDroid) | iPhone (iOS Shortcuts) |
 |---------|---------------------|----------------------|
-| Fully automatic OTP | **Yes** (Notification Reply) | Limited (Bot API only) |
+| Fully automatic OTP | **Yes** (Notification Reply) | No (the bot ignores codes a bot sends) |
 | Sends as user | **Yes** | No (sends as bot) |
 | No third-party app needed | No (Play Store) | Yes (built-in) |
 | Background running | Yes (with battery settings) | Yes |

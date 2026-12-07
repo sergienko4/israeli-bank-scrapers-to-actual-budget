@@ -28,10 +28,7 @@ export default function wireAndStartPoller(
   handler: TelegramCommandHandler,
   mediator: ImportMediator
 ): IProcedureSuccess<{ status: string }> {
-  const poller = new TelegramPoller(
-    telegram.botToken, telegram.chatId,
-    (text) => handler.handle(text)
-  );
+  const poller = new TelegramPoller(telegram, (text) => handler.handle(text));
   if (telegram.enableReceiptImport === true) {
     poller.setPhotoHandler(
       (fileId, caption) => handler.handlePhoto(fileId, caption)
