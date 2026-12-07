@@ -35,6 +35,11 @@
  * may not call a reusable workflow, run in a container or start service
  * containers.
  *
+ * Run scripts are read as bash reads them on Ubuntu, so a privileged job
+ * must run on a runner whose label starts with `ubuntu-`, and any `shell:`
+ * other than `bash` is refused: Windows runs PowerShell by default, and
+ * Windows and macOS match file names in any case.
+ *
  * It reads text, not bash, so it allows only what reads the same to both.
  * An allowed form must start a command (a line, or after an unescaped `;`,
  * `&`, `|` or `(` outside a redirection such as `>|` or `>&`, behind only
@@ -156,6 +161,7 @@ interface IStep {
 /** Fields of a workflow job the guard reads. */
 interface IJob {
   readonly uses?: unknown;
+  readonly 'runs-on'?: unknown;
   readonly container?: unknown;
   readonly services?: unknown;
   readonly secrets?: unknown;
@@ -275,11 +281,33 @@ function jobFindings(root: string, workflow: IWorkflow, job: IJob): string[] {
   const moved = [workflow.defaults, job.defaults].some((defaults) => defaults?.run?.['working-directory'] !== undefined);
   const scope = { root, seen: new Set<string>(), moved };
   return [
+    ...runnerFindings(job['runs-on']),
     ...containerFindings(job),
     ...envFindings(workflow.env, job.env),
     ...shellFindings(workflow.defaults?.run?.shell, job.defaults?.run?.shell),
     ...(job.steps ?? []).flatMap((step) => stepFindings(scope, step)),
   ];
+}
+
+/**
+ * Names a runner other than Ubuntu, where run scripts no longer read as the
+ * guard reads them: Windows runs PowerShell by default, and Windows and
+ * macOS match file names in any case.
+ * @param runsOn - The job's `runs-on:` value.
+ * @returns A finding unless the runner is a plain `ubuntu-` label.
+ */
+function runnerFindings(runsOn: unknown): string[] {
+  if (typeof runsOn === 'string' && runsOn.startsWith('ubuntu-')) return [];
+  return [`runs on ${described(runsOn ?? null)}`];
+}
+
+/**
+ * Spells a workflow value for a finding.
+ * @param value - A `shell:` or `runs-on:` value, other than `undefined`.
+ * @returns The value if it is a string, else its JSON.
+ */
+function described(value: unknown): string {
+  return typeof value === 'string' ? value : JSON.stringify(value);
 }
 
 /**
@@ -308,13 +336,14 @@ function envFindings(...envs: unknown[]): string[] {
 }
 
 /**
- * Names each shell that is a package tool, such as `node {0}`.
- * @param shells - `shell:` values.
- * @returns One finding per such shell.
+ * Names each shell other than bash, the one shell the guard reads, such as
+ * `node {0}`, `sh` or `pwsh`.
+ * @param shells - `shell:` values, `undefined` where unset.
+ * @returns One finding per shell other than `bash`.
  */
 function shellFindings(...shells: unknown[]): string[] {
-  const named = shells.filter((shell): shell is string => typeof shell === 'string' && TOOL.test(shell));
-  return named.map((shell) => `shell ${shell}`);
+  const others = shells.filter((shell) => shell !== undefined && shell !== 'bash');
+  return others.map((shell) => `shell ${described(shell)}`);
 }
 
 /**

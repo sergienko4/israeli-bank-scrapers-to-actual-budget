@@ -2469,6 +2469,7 @@ describe('privileged jobs run no package code', () => {
 
   it.each([
     ['a node shell', { run: 'console.log(1)', shell: 'node {0}' }, ['shell node {0}']],
+    ['a PowerShell shell, which the guard cannot read as bash', { run: 'Set-Location nested; node scripts/ok.mjs', shell: 'pwsh' }, ['shell pwsh']],
     ['NODE_OPTIONS in its env', { run: 'echo', env: { NODE_OPTIONS: '--import=x' } }, ['env NODE_OPTIONS']],
     ['npm config in its env', { run: 'echo', env: { npm_config_global: 'true' } }, ['env npm_config_global']],
     ['package binaries on its PATH', { run: 'echo', env: { PATH: './node_modules/.bin:/usr/bin' } }, ['env PATH']],
@@ -2481,6 +2482,15 @@ describe('privileged jobs run no package code', () => {
     ['NODE_OPTIONS in the workflow env', {}, { env: { NODE_OPTIONS: '--import=x' } }, ['env NODE_OPTIONS']],
     ['a node default shell in the job', { defaults: { run: { shell: 'node {0}' } } }, {}, ['shell node {0}']],
     ['a node default shell in the workflow', {}, { defaults: { run: { shell: 'node {0}' } } }, ['shell node {0}']],
+    ['an sh default shell in the job', { defaults: { run: { shell: 'sh' } } }, {}, ['shell sh']],
+    [
+      'a Windows runner, whose default shell is PowerShell',
+      { 'runs-on': 'windows-latest', steps: [{ run: 'Set-Location nested; node scripts/ok.mjs' }] },
+      {},
+      ['runs on windows-latest'],
+    ],
+    ['a runner chosen by an expression', { 'runs-on': '${{ matrix.runner }}' }, {}, ['runs on ${{ matrix.runner }}']],
+    ['a self-hosted runner list', { 'runs-on': ['self-hosted', 'linux'] }, {}, ['runs on ["self-hosted","linux"]']],
     ['a container with NODE_OPTIONS in its env', { container: { image: 'node:22', env: { NODE_OPTIONS: '--import=x' } } }, {}, ['runs in a container']],
     ['a container named by its image', { container: 'node:22' }, {}, ['runs in a container']],
     ['service containers', { services: { db: { image: 'postgres:17' } } }, {}, ['starts service containers']],
