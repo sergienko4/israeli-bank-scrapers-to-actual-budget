@@ -161,6 +161,55 @@ describe('validateNotifications', () => {
     const result = validateNotifications({ enabled: false, telegram: { botToken: '', chatId: '' } });
     expect(result.success).toBe(true);
   });
+
+  it('still rejects a malformed Telegram allowedUserIds when notifications are disabled', () => {
+    const result = validateNotifications({
+      enabled: false,
+      telegram: { botToken: '', chatId: '', allowedUserIds: ['@alice_cohen'] },
+    });
+    expect(isFail(result) && result.message).toContain('allowedUserIds entry 1 is not a numeric user id');
+  });
+
+  it('rejects Telegram allowedUserIds that is not a list', () => {
+    const result = validateNotifications({
+      enabled: true,
+      telegram: {
+        botToken: '123456789:ABCdef', chatId: '-100123', allowedUserIds: '111111' as never,
+      },
+    });
+    expect(isFail(result) && result.message).toContain('allowedUserIds must be a list');
+  });
+
+  it('rejects a Telegram allowedUserIds entry that is not a user id, without echoing it', () => {
+    const result = validateNotifications({
+      enabled: true,
+      telegram: {
+        botToken: '123456789:ABCdef', chatId: '-100123', allowedUserIds: [111_111, '@alice_cohen'],
+      },
+    });
+    expect(isFail(result) && result.message).toContain('allowedUserIds entry 2 is not a numeric user id');
+    expect(isFail(result) && result.message).not.toContain('alice_cohen');
+  });
+
+  it('rejects a Telegram user id listed twice, as a number and as text', () => {
+    const result = validateNotifications({
+      enabled: true,
+      telegram: {
+        botToken: '123456789:ABCdef', chatId: '-100123', allowedUserIds: [111_111, '111111'],
+      },
+    });
+    expect(isFail(result) && result.message).toContain('allowedUserIds entry 2 repeats an earlier entry');
+  });
+
+  it('accepts Telegram user ids given as numbers or as digit strings', () => {
+    const result = validateNotifications({
+      enabled: true,
+      telegram: {
+        botToken: '123456789:ABCdef', chatId: '-100123', allowedUserIds: [111_111, '222222'],
+      },
+    });
+    expect(result.success).toBe(true);
+  });
 });
 
 // ─── validateSpendingWatch ────────────────────────────────────────────────────

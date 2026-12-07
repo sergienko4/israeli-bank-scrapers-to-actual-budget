@@ -17,12 +17,14 @@ import type { IBlockValidator } from './IBlockValidator.js';
 const NOTIFICATIONS_BLOCK_VALIDATOR: IBlockValidator<IImporterConfig> = {
   name: 'notifications',
   /**
-   * Decides whether the notifications block should be validated.
+   * Decides whether the notifications block should be validated. A disabled
+   * block is validated too: a bank's 2FA prompt still uses its Telegram
+   * settings, and `validateNotifications` skips the channel checks then.
    * @param config - The parent IImporterConfig.
-   * @returns True if `config.notifications.enabled` is truthy.
+   * @returns True if `config.notifications` is set.
    */
   applies(config: IImporterConfig): boolean {
-    return Boolean(config.notifications?.enabled);
+    return Boolean(config.notifications);
   },
   /**
    * Validates the notifications block when present.

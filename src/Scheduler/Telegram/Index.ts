@@ -2,11 +2,12 @@
  * Barrel for the Telegram scheduler sub-modules.
  *
  * Provides a single import surface for the Telegram-scheduler helpers
- * (CommandRegistry, ConfigHelpers, HandlerFactory, MediatorFactory,
- * PollerWiring, ReceiptHandlerFactory) so consumers can pick the
+ * (AllowlistWarning, CommandRegistry, ConfigHelpers, HandlerFactory,
+ * MediatorFactory, PollerWiring, ReceiptHandlerFactory) so consumers can pick the
  * sub-module they need without each one having its own deep import path.
  */
 
+export { default as warnIfNoGroupAllowlist } from './AllowlistWarning.js';
 export { buildExtraCommands, logCommandCount, registerNotifierCommands } from './CommandRegistry.js';
 export { getConfiguredBankNames, runConfigValidation } from './ConfigHelpers.js';
 export {

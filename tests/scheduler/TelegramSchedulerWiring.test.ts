@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { IImporterConfig } from '../../src/Types/Index.js';
 import type TelegramNotifier from '../../src/Services/Notifications/TelegramNotifier.js';
 import { fail, isFail, succeed } from '../../src/Types/ProcedureHelpers.js';
+import { fakeBankConfig, fakeImporterConfig, fakeTelegramConfig } from '../helpers/factories.js';
 
 const { mockLogger } = vi.hoisted(() => ({
   mockLogger: { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -62,7 +63,7 @@ vi.mock('../../src/Services/TelegramPoller.js', () => {
   class MockTelegramPoller {
     start = mockPollerStart;
     setPhotoHandler = vi.fn();
-    constructor(_token: string, _chatId: string, _handler: unknown) { /* noop */ }
+    constructor(_identity: unknown, _handler: unknown) { /* noop */ }
   }
   return { default: MockTelegramPoller };
 });
@@ -232,5 +233,48 @@ describe('TelegramSchedulerWiring.startTelegramCommands', () => {
     expect(mockLogger.error).toHaveBeenCalledWith(
       expect.stringContaining('Failed to start Telegram commands')
     );
+  });
+
+  /**
+   * Returns the startup warnings that mention the Telegram allowlist.
+   * @returns The matching warn() messages.
+   */
+  function allowlistWarnings(): unknown[] {
+    return mockLogger.warn.mock.calls
+      .map(([message]) => message)
+      .filter((message) => String(message).includes('allowedUserIds'));
+  }
+
+  it('warns once when a group chat takes commands and allowedUserIds is empty', async () => {
+    const cfg = fakeImporterConfig({
+      banks: {},
+      notifications: {
+        enabled: true,
+        telegram: fakeTelegramConfig({ chatId: '-1001234567890', listenForCommands: true }),
+      },
+    });
+    mockLoadRaw.mockReturnValue(succeed(cfg));
+    mockRegisterCommands.mockResolvedValue(succeed({ status: 'registered' }));
+
+    await startTelegramCommands();
+
+    expect(allowlistWarnings()).toHaveLength(1);
+    expect(String(allowlistWarnings()[0])).not.toContain('-1001234567890');
+  });
+
+  it('warns when only 2FA prompts use a group chat that has no allowedUserIds', async () => {
+    const cfg = fakeImporterConfig({
+      banks: { discount: fakeBankConfig({ twoFactorAuth: true }) },
+      notifications: {
+        enabled: false,
+        telegram: fakeTelegramConfig({ chatId: '-1001234567890' }),
+      },
+    });
+    mockLoadRaw.mockReturnValue(succeed(cfg));
+
+    const result = await startTelegramCommands();
+
+    expect(result.success).toBe(false);
+    expect(allowlistWarnings()).toHaveLength(1);
   });
 });

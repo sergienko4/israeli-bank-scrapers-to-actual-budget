@@ -102,6 +102,33 @@ describe.runIf(hasDockerImage())('Config Validation E2E', () => {
         expect(result.output).not.toContain('Starting Israeli Bank Importer');
       },
     );
+
+    it(
+      'rejects a Telegram allowedUserIds entry that is not a user id, without exposing it',
+      /**
+       * Verifies Docker config validation rejects a malformed Telegram allowlist.
+       * @returns Nothing.
+       */
+      () => {
+        const config = createBaseConfig({
+          notifications: {
+            enabled: true,
+            telegram: {
+              botToken: '123456789:ABCdefGHI', chatId: '-1001234567890',
+              allowedUserIds: ['@family_member_handle'],
+            },
+          },
+        });
+        const configPath = writeTempConfig('bad-telegram-allowlist', config);
+        temp.track(configPath);
+
+        const result = runImporterDocker({ configPath });
+
+        expect(result.exitCode).toBeGreaterThan(0);
+        expect(result.output).toContain('allowedUserIds entry 1 is not a numeric user id');
+        expect(result.output).not.toContain('family_member_handle');
+      },
+    );
   });
 
   // Spec-driven cross-bank E2E. Each iteration runs two real Docker
