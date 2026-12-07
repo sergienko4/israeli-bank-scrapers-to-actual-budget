@@ -14,6 +14,7 @@ ISpendingWatchRule, Procedure} from '../Types/Index.js';
 import { fail, isFail, succeed } from '../Types/Index.js';
 import { hasNotificationChannel, NO_NOTIFICATION_CHANNEL_MESSAGE } from './Validators/NotificationChannel.js';
 import NOTIFICATION_CHANNEL_VALIDATORS from './Validators/NotificationChannelValidators.js';
+import { validateAllowedUserIds } from './Validators/TelegramAllowlist.js';
 import { isValidUUID } from './Validators/ValidationResult.js';
 
 export { default as validateBank } from './BankConfigValidators.js';
@@ -59,23 +60,23 @@ export function validateServerUrl(url: string): Procedure<{ valid: true }> {
 }
 
 /**
- * Validates notification settings (Telegram and webhook) when notifications are enabled.
+ * Validates notification settings: the channels (Telegram and webhook) when
+ * notifications are enabled, and Telegram's `allowedUserIds` either way.
  *
- * Returns success immediately when the block is disabled — a "notifications off"
- * config needs no channel — mirroring `checkNotificationsOffline` so the two
- * validators agree on the `enabled` gate.
+ * A disabled block needs no channel, so its channel checks are skipped,
+ * mirroring `checkNotificationsOffline` so the two validators agree on the
+ * `enabled` gate. Telegram's `allowedUserIds` is still checked: a bank's 2FA
+ * prompt goes through the Telegram block either way, so a malformed list
+ * would silently drop the user's code.
  *
  * Iterates {@link NOTIFICATION_CHANNEL_VALIDATORS} instead of an if-chain so
  * adding a new channel (e.g., Slack) does not modify this dispatcher.
- *
- * Disabled notifications are a no-op: the channel requirement only applies when
- * `enabled` is true, so users can persist a "notifications off" block.
  *
  * @param config - The INotificationConfig block to validate.
  * @returns Procedure with valid: true on success, or first channel failure.
  */
 export function validateNotifications(config: INotificationConfig): Procedure<{ valid: true }> {
-  if (!config.enabled) return succeed({ valid: true as const });
+  if (!config.enabled) return validateAllowedUserIds(config.telegram?.allowedUserIds);
   if (!hasNotificationChannel(config)) {
     return fail(NO_NOTIFICATION_CHANNEL_MESSAGE);
   }

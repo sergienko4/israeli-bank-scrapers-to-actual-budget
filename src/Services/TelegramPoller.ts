@@ -11,7 +11,9 @@
  * dispatches the updates it fetched, but it never moves the shared poll offset
  * and never retries: it ends and logs the outcome at debug.
  *
- * Public class API is byte-identical to the pre-PR-7 version.
+ * The dispatcher it builds serves only the configured chat, and there only
+ * the senders the Telegram sender policy allows. Each batch reads the
+ * allowlist afresh, so removing a user takes effect without a restart.
  */
 
 import { getLogger } from '../Logger/Index.js';
@@ -22,7 +24,7 @@ import TelegramPollHttp, { type PollOutcome } from './TelegramPollHttp.js';
 import type { IRecoveryDecision } from './TelegramPollRecovery.js';
 import TelegramPollRun from './TelegramPollRun.js';
 import TelegramUpdateDispatcher, {
-  type PhotoHandler, type TextHandler,
+  type AllowedUserIdsReader, type PhotoHandler, type TextHandler,
 } from './TelegramUpdateDispatcher.js';
 
 /** Backoff meaning the next poll cycle starts at once. */
@@ -65,9 +67,19 @@ function endSupersededCycle(detail: string): number {
   return NO_BACKOFF_MS;
 }
 
+/** The bot to poll as, the chat it serves and who may drive it there. */
+export interface IPollerIdentity {
+  readonly botToken: string;
+  readonly chatId: string;
+  /** Reads `allowedUserIds` for each batch that checks a sender. */
+  readonly readAllowedUserIds?: AllowedUserIdsReader;
+}
+
 /** Long-polls the Telegram Bot API for updates and dispatches them to a handler. */
 export default class TelegramPoller {
   private readonly _http: TelegramPollHttp;
+  private readonly _chatId: string;
+  private readonly _readAllowedUserIds?: AllowedUserIdsReader;
   private _offset = 0;
   private _run: TelegramPollRun | null = null;
   private _onPhoto?: PhotoHandler;
@@ -75,16 +87,16 @@ export default class TelegramPoller {
   /**
    * Creates a TelegramPoller for the given bot and chat.
    *
-   * @param botToken - The Telegram Bot API token.
-   * @param chatId - The chat ID to filter from.
+   * @param identity - Bot token, the chat to serve and who may drive the bot there.
    * @param onMessage - Async callback for text messages and callback data.
    */
   constructor(
-    botToken: string,
-    private readonly chatId: string,
+    identity: IPollerIdentity,
     private readonly onMessage: TextHandler
   ) {
-    this._http = new TelegramPollHttp(botToken);
+    this._http = new TelegramPollHttp(identity.botToken);
+    this._chatId = identity.chatId;
+    this._readAllowedUserIds = identity.readAllowedUserIds;
   }
 
   /**
@@ -228,7 +240,8 @@ export default class TelegramPoller {
    */
   private buildDispatcher(run: TelegramPollRun): TelegramUpdateDispatcher {
     return new TelegramUpdateDispatcher(this._http, {
-      chatId: this.chatId,
+      chatId: this._chatId,
+      readAllowedUserIds: this._readAllowedUserIds,
       startedAt: run.startedAt,
       onText: this.onMessage,
       onPhoto: this._onPhoto,
