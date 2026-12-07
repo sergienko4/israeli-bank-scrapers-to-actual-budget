@@ -164,7 +164,7 @@
     "showTransactions": "new | all | none",
     "listenForCommands": "true = bot listens for /scan, /status, /logs, /help",
     "enableReceiptImport": "false (default). true = enable /import_receipt for receipt photo OCR import. Requires listenForCommands: true",
-    "allowedUserIds": "Numeric Telegram user ids (from @userinfobot) that may send commands, press buttons and answer 2FA prompts. Required when chatId is a group; in a personal chat its own user is always allowed",
+    "allowedUserIds": "Numeric Telegram user ids (from @userinfobot) whose commands, button presses, receipt photos and 2FA replies the bot accepts. Needed when chatId is a group, unless the group only receives notifications; in a personal chat its own user is always allowed",
     "webhook.url": "HTTP(S) URL for Slack, Discord, or custom webhook",
     "webhook.format": "slack | discord | plain (default: plain)",
     "maxTransactions": "1-25. Max transactions per account in notifications. Default: 5",

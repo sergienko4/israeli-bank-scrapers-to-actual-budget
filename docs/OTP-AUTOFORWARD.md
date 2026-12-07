@@ -415,7 +415,7 @@ SMS Received containing "קוד" (trigger)
 
 On iPhone, the message is sent via **Bot API** (as the bot), not as you. Bots cannot see messages from other bots, in private chats or groups, and the importer ignores any message a bot sends. A group chat with bot privacy mode disabled does not change this.
 
-> **Note:** The **Android Notification Reply method is the only working solution** for fully automatic OTP forwarding. If your `chatId` is a group, list your user ID in `allowedUserIds` so the bot accepts the codes you type yourself.
+> **Note:** In this guide, only the **Android Notification Reply method** forwards OTPs automatically. If your `chatId` is a group, list your user ID in `allowedUserIds` so the bot accepts the codes you type yourself.
 
 ### iPhone Troubleshooting
 
