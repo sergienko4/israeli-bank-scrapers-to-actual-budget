@@ -322,9 +322,10 @@ See [Oracle Cloud deployment guide](https://github.com/sergienko4/israeli-bank-s
 **Fix:**
 
 1. Confirm `listenForCommands: true` is set.
-2. Check `docker compose logs -f` for `polling error`.
-3. Re-generate the bot token via [@BotFather](https://t.me/BotFather) (`/token`).
-4. Rate limits — Telegram throttles bots that exceed 30 messages/sec. The importer batches notifications by default; only `/logs N` with a very large `N` will hit this.
+2. In a group chat, confirm your numeric user ID is in `allowedUserIds`. The bot ignores everyone else without replying, and logs a warning at startup when the list names no numeric user ID. See [Who can control the bot](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/notifications/telegram.md#who-can-control-the-bot).
+3. Check `docker compose logs -f` for `polling error`.
+4. Re-generate the bot token via [@BotFather](https://t.me/BotFather) (`/token`).
+5. Rate limits — Telegram throttles bots that exceed 30 messages/sec. The importer batches notifications by default; only `/logs N` with a very large `N` will hit this.
 
 ## Receipt OCR returns wrong amount
 

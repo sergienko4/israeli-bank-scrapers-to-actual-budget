@@ -321,6 +321,41 @@ describe('ConfigMutations', () => {
       expect('notifications' in pruned).toBe(false);
     });
 
+    it('drops a telegram group holding only the empty allowedUserIds list the UI materializes', () => {
+      const base = fakeImporterConfig();
+      const webhook = { url: 'https://example.com/hook' };
+      const materialized = {
+        ...base,
+        notifications: { enabled: true, telegram: { allowedUserIds: [] }, webhook },
+      } as unknown as IImporterConfig;
+      const pruned = pruneEmptyNotificationChannels(materialized);
+      expect('telegram' in (pruned.notifications ?? {})).toBe(false);
+      expect(pruned.notifications?.webhook).toEqual(webhook);
+    });
+
+    it('keeps a telegram group once the user has listed a user id', () => {
+      const base = fakeImporterConfig();
+      const telegram = { allowedUserIds: ['111111'] };
+      const listed = { ...base, notifications: { enabled: true, telegram } } as unknown as IImporterConfig;
+      expect(pruneEmptyNotificationChannels(listed).notifications?.telegram).toEqual(telegram);
+    });
+
+    it.each([
+      ['a malformed allowedUserIds', { allowedUserIds: {} }],
+      ['an empty list under a key the portal renders as text', { botToken: [] }],
+    ])('keeps a telegram group holding %s, so the validator sees it', (_name, telegram) => {
+      const base = fakeImporterConfig();
+      const config = { ...base, notifications: { enabled: false, telegram } } as unknown as IImporterConfig;
+      expect(pruneEmptyNotificationChannels(config).notifications?.telegram).toEqual(telegram);
+    });
+
+    it('keeps a webhook group holding allowedUserIds, a field only telegram renders', () => {
+      const base = fakeImporterConfig();
+      const webhook = { allowedUserIds: [] };
+      const config = { ...base, notifications: { enabled: false, webhook } } as unknown as IImporterConfig;
+      expect(pruneEmptyNotificationChannels(config).notifications?.webhook).toEqual(webhook);
+    });
+
     it('leaves a config without notifications untouched', () => {
       const base = fakeImporterConfig();
       expect(pruneEmptyNotificationChannels(base)).toEqual(base);

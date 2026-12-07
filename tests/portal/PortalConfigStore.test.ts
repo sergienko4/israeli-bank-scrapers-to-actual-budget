@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { allowedUserIdsProblem } from '../../src/Config/Validators/TelegramAllowlist.js';
 import PortalConfigStore from '../../src/Portal/PortalConfigStore.js';
 import type { IImporterConfig, Procedure } from '../../src/Types/Index.js';
 import { isFail, isSuccess } from '../../src/Types/Index.js';
@@ -73,6 +74,34 @@ describe('PortalConfigStore', () => {
     expect('webhook' in (store.raw().notifications ?? {})).toBe(false);
     expect(store.raw().notifications?.telegram?.botToken).toBeTruthy();
   });
+
+  it('saves the webhook when the Telegram group holds only the empty list the portal renders', async () => {
+    const { store } = makeStore();
+    const next = {
+      ...store.masked(),
+      notifications: { enabled: true, telegram: { allowedUserIds: [] }, webhook: { url: 'https://example.com/hook' } },
+    } as unknown as IImporterConfig;
+    const result = await save(store, next);
+    expect(isSuccess(result)).toBe(true);
+    expect('telegram' in (store.raw().notifications ?? {})).toBe(false);
+    expect(store.raw().notifications?.webhook?.url).toBe('https://example.com/hook');
+  });
+
+  it.each(([[], {}, '', null, 0, [[]], [{}], ['111111'], [111_111], ['@alice_cohen']] as unknown[])
+    .map((ids) => ({ ids })))(
+    'judges a lone Telegram allowedUserIds of $ids by the shared rule on Validate and Save',
+    async ({ ids }) => {
+      const { store } = makeStore();
+      const notifications = { enabled: false, telegram: { allowedUserIds: ids } };
+      const next = { ...store.masked(), notifications } as unknown as IImporterConfig;
+      const valid = allowedUserIdsProblem(ids) === false;
+      const flagged = store.validate(next)
+        .some((result) => result.check === 'telegram.allowedUserIds' && result.status === 'fail');
+
+      expect(flagged).toBe(!valid);
+      expect(isSuccess(await store.prepare(next))).toBe(valid);
+    },
+  );
 
   it('rejects enabled notifications with no channel instead of silently passing', async () => {
     const { store } = makeStore();

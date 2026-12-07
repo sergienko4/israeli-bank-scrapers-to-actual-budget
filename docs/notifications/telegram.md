@@ -11,8 +11,8 @@ Get import summaries and error alerts via Telegram after each run. Optionally co
 
 ## Step 2 — Get your chat ID (1 minute)
 
-- **Personal chat:** message [**@userinfobot**](https://t.me/userinfobot) — it replies with your chat ID.
-- **Group:** add the bot to the group, then open `https://api.telegram.org/bot<TOKEN>/getUpdates` in a browser and look for `"chat":{"id":-100...}`.
+- **Personal chat:** message [**@userinfobot**](https://t.me/userinfobot) — it replies with your ID, which is also your chat ID.
+- **Group:** add the bot to the group, then open `https://api.telegram.org/bot<TOKEN>/getUpdates` in a browser and look for `"chat":{"id":-100...}`. Also collect the user ID of everyone who should control the bot — see [Who can control the bot](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/notifications/telegram.md#who-can-control-the-bot).
 
 ## Step 3 — Add to `config.json`
 
@@ -23,6 +23,7 @@ Get import summaries and error alerts via Telegram after each run. Optionally co
   "telegram": {
     "botToken": "YOUR_BOT_TOKEN",
     "chatId": "YOUR_CHAT_ID",
+    "allowedUserIds": [],
     "messageFormat": "compact",
     "showTransactions": "new",
     "listenForCommands": true,
@@ -38,6 +39,7 @@ Get import summaries and error alerts via Telegram after each run. Optionally co
 | `showTransactions` | `new`, `all`, `none` | `new` | Transaction detail level |
 | `listenForCommands` | `true`, `false` | `false` | Enable bot commands (long-polling) |
 | `enableReceiptImport` | `true`, `false` | `false` | Enable `/import_receipt` for OCR receipt import |
+| `allowedUserIds` | numeric Telegram user IDs | none | Who may control the bot in a group chat. See [Who can control the bot](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/notifications/telegram.md#who-can-control-the-bot) |
 
 ## Bot commands
 
@@ -58,6 +60,26 @@ When `listenForCommands` is `true`:
 | `/help` | List all commands |
 
 The bot listens **alongside** the cron scheduler. If an import is already running, an incoming `/scan` waits instead of starting a duplicate. Error messages include actionable advice (e.g. "Bank requires password change — update password on bank website"). Banks that fail 3+ times in a row get escalated warnings.
+
+## Who can control the bot
+
+The bot acts only on messages from people allowed to use it: commands, inline-button presses, receipt photos and replies to a 2FA prompt. It ignores everyone else without replying.
+
+- **Personal chat:** you, the chat's own user, are always allowed. Nothing to configure.
+- **Group:** only the users listed in `allowedUserIds`. List yourself too.
+
+```json
+"telegram": {
+  "chatId": "-1001234567890",
+  "allowedUserIds": [123456789, 987654321]
+}
+```
+
+Each person gets their numeric ID from [@userinfobot](https://t.me/userinfobot). A username such as `@name` is not an ID, and config validation rejects it.
+
+Edits to `allowedUserIds`, in the portal or in `config.json`, apply without a restart. Commands use the new list from the next message. A 2FA prompt uses the list that was current when its import started.
+
+Messages sent anonymously on behalf of the group, by a channel, or by any bot are always ignored, so send commands and 2FA codes as yourself. When `chatId` is a group and `allowedUserIds` lists no numeric user ID while commands are on or a bank uses `twoFactorAuth`, the importer logs a warning at startup.
 
 ## Receipt Import (OCR)
 

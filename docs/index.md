@@ -88,7 +88,7 @@ No manual CSV downloads. Everything automated.
 - **Spending watch** — alert on budget thresholds with payee filters
 - **Encrypted config** — AES-256-GCM + PBKDF2 for credentials at rest
 - **Config portal + mobile app** — edit config in a browser or the native [mobile app](https://github.com/sergienko4/israeli-bank-importer-app), which can also approve bank OTP codes
-- **OTP auto-forward** — Android (MacroDroid) and iPhone (Shortcuts) guides
+- **OTP auto-forward** — Android (MacroDroid) guide; iPhone (Shortcuts) is not automatic
 - **Scheduled** — cron-based, runs on Docker Compose / Synology / Oracle Cloud / Kubernetes
 
 ---
