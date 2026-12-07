@@ -687,7 +687,8 @@ function sectionSubtitle(sec) {
     return `${n} bank${n === 1 ? '' : 's'} configured`;
   }
   if (sec.kind === 'list') {
-    const n = (config[sec.key] || []).length;
+    const items = config[sec.key];
+    const n = Array.isArray(items) ? items.length : 0;
     return `${n} item${n === 1 ? '' : 's'}`;
   }
   return sec.help || '';
@@ -1014,20 +1015,40 @@ function setScalar(obj, field, raw, badInput) {
 
 /**
  * Renders a list field: object items when `fields` is present, else strings.
+ * Only an absent value starts as an empty list; any other value that is not a
+ * list is kept for Save to send unchanged, behind a notice offering to
+ * replace it.
  * @param {object} field list field
  * @param {object} obj parent object
  * @param {string} path dotted path
  * @returns {HTMLDivElement} the list editor
  */
 function listFieldNode(field, obj, path) {
-  const arr = obj[field.key] || (obj[field.key] = []);
+  if (obj[field.key] === undefined) obj[field.key] = [];
+  const arr = obj[field.key];
   const wrap = el('div', 'list');
   wrap.dataset.path = path;
   wrap.appendChild(el('div', 'list-head', field.label));
   if (field.help) wrap.appendChild(el('small', 'help', field.help));
+  if (!Array.isArray(arr)) {
+    wrap.appendChild(notListNotice(field.label, path, () => { obj[field.key] = []; }));
+    return wrap;
+  }
   arr.forEach((_, idx) =>
     wrap.appendChild(listItemNode(field, arr, idx, `${path}.${idx}`)),
   );
+  wrap.appendChild(listAddButton(field, arr, path));
+  return wrap;
+}
+
+/**
+ * Builds the button that appends an item to a list field.
+ * @param {object} field list field
+ * @param {Array} arr backing array
+ * @param {string} path dotted path
+ * @returns {HTMLButtonElement} the add button
+ */
+function listAddButton(field, arr, path) {
   const add = button(`+ Add ${field.label}`, 'btn');
   add.dataset.add = path;
   add.onclick = () => {
@@ -1036,8 +1057,30 @@ function listFieldNode(field, obj, path) {
     const p = esc(`${path}.${idx}`);
     renderFocus(`[data-path="${p}"], [data-path^="${p}."]`);
   };
-  wrap.appendChild(add);
-  return wrap;
+  return add;
+}
+
+/**
+ * Explains that a stored list holds a value that is not a list. The value is
+ * kept until the user confirms replacing it with an empty list, so Save sends
+ * it unchanged and the server's validation judges it.
+ * @param {string} label the list's label
+ * @param {string} path dotted path of the list, or the list section's key
+ * @param {function(): void} replace swaps the stored value for an empty list
+ * @returns {HTMLDivElement} the notice
+ */
+function notListNotice(label, path, replace) {
+  const box = el('div', 'list-invalid');
+  box.appendChild(el('small', 'help', 'The saved value is not a list. Save sends it unchanged.'));
+  const reset = button(`Replace ${label} with an empty list`, 'btn danger');
+  reset.dataset.replace = path;
+  reset.onclick = () => {
+    if (!confirm(`Replace the saved ${label} value with an empty list?`)) return;
+    replace();
+    renderFocus(`[data-add="${esc(path)}"]`);
+  };
+  box.appendChild(reset);
+  return box;
 }
 
 /**
@@ -1089,13 +1132,20 @@ function scalarItemInput(field, arr, idx, path) {
 // ---------- list sections (e.g. spendingWatch) ----------
 
 /**
- * Renders a `list` section as a list of item cards.
+ * Renders a `list` section as a list of item cards. Only an absent value
+ * starts as an empty list; any other value that is not a list is kept behind
+ * a notice offering to replace it.
  * @param {object} sec section descriptor
  * @param {HTMLElement} view container
  * @returns {void}
  */
 function renderSectionList(sec, view) {
-  const arr = config[sec.key] || (config[sec.key] = []);
+  if (config[sec.key] === undefined) config[sec.key] = [];
+  const arr = config[sec.key];
+  if (!Array.isArray(arr)) {
+    view.appendChild(notListNotice(sec.label, sec.key, () => { config[sec.key] = []; }));
+    return;
+  }
   arr.forEach((_, idx) => view.appendChild(listCard(sec, arr, idx)));
   const add = button(`+ Add ${sec.label}`, 'btn primary');
   add.dataset.add = sec.key;
@@ -1461,12 +1511,13 @@ function fieldByKey(fields, key) {
 /**
  * Default value for a freshly-added field of a given kind.
  * @param {object} field field
- * @returns {boolean|number|string} default value
+ * @returns {boolean|number|string|Array} default value
  */
 function defaultFor(field) {
   if (!field) return '';
   if (field.kind === 'boolean') return false;
   if (field.kind === 'number') return field.min == null ? 0 : field.min;
+  if (field.kind === 'list') return [];
   return '';
 }
 

@@ -965,6 +965,37 @@ describe('PortalApp list fields', () => {
     query('[data-add="extras.extraTags"]').click();
     expect(maybe('[aria-label="Extra tag 1"]')).not.toBeNull();
   });
+
+  it.each(['salary', 42, {}, null, 0, '', false])(
+    'keeps a stored list field of %j that is not a list, so Save sends it unchanged',
+    async (stored) => {
+      (state.config.general as Record<string, unknown>).tags = stored;
+      await boot();
+      expect(maybe('[data-replace="general.tags"]')).not.toBeNull();
+      expect(maybe('[data-add="general.tags"]')).toBeNull();
+      await saveConfig();
+      expect(dig(putBody(), 'general', 'tags')).toEqual(stored);
+    },
+  );
+
+  it('replaces a stored list field that is not a list once the user confirms', async () => {
+    (state.config.general as Record<string, unknown>).tags = 'salary';
+    await boot();
+    query('[data-replace="general.tags"]').click();
+    expect(document.activeElement).toBe(query('[data-add="general.tags"]'));
+    await saveConfig();
+    expect(dig(putBody(), 'general', 'tags')).toEqual([]);
+  });
+
+  it('keeps a stored list field that is not a list when the user declines to replace it', async () => {
+    (state.config.general as Record<string, unknown>).tags = 'salary';
+    window.confirm = vi.fn(() => false) as unknown as typeof window.confirm;
+    await boot();
+    query('[data-replace="general.tags"]').click();
+    expect(maybe('[data-add="general.tags"]')).toBeNull();
+    await saveConfig();
+    expect(dig(putBody(), 'general', 'tags')).toBe('salary');
+  });
 });
 
 describe('PortalApp list sections', () => {
@@ -1003,6 +1034,30 @@ describe('PortalApp list sections', () => {
     expect(maybe('[data-item="alerts.0"]')).toBeNull();
     query('[data-add="alerts"]').click();
     expect(maybe('[data-item="alerts.0"]')).not.toBeNull();
+  });
+
+  it.each([{ label: 'Dining' }, 'Dining', null])(
+    'keeps a stored list section of %j that is not a list, so Save sends it unchanged',
+    async (stored) => {
+      state.config.watch = stored;
+      await boot();
+      clickNav('watch');
+      expect(byId('subtitle').textContent).toBe('0 items');
+      expect(maybe('[data-replace="watch"]')).not.toBeNull();
+      expect(maybe('[data-add="watch"]')).toBeNull();
+      await saveConfig();
+      expect(dig(putBody(), 'watch')).toEqual(stored);
+    },
+  );
+
+  it('replaces a stored list section that is not a list once the user confirms', async () => {
+    state.config.watch = { label: 'Dining' };
+    await boot();
+    clickNav('watch');
+    query('[data-replace="watch"]').click();
+    expect(document.activeElement).toBe(query('[data-add="watch"]'));
+    await saveConfig();
+    expect(dig(putBody(), 'watch')).toEqual([]);
   });
 });
 
@@ -1416,6 +1471,18 @@ describe('PortalApp added-field defaults', () => {
     expect(inputId('banks.hapoalim.sessionTtl').value).toBe('5');
     await saveConfig();
     expect(dig(putBody(), 'banks', 'hapoalim', 'sessionTtl')).toBe(5);
+  });
+
+  it('starts an added list field as an empty list', async () => {
+    const banksSection = state.manifest.sections.find((section) => section.key === 'banks');
+    banksSection?.bankFields?.push({ key: 'otpSenders', label: 'OTP sender', kind: 'list' });
+    await boot();
+    clickNav('banks');
+    changeSelect(query('[data-add-field="hapoalim"]'), 'otpSenders');
+    expect(maybe('[data-replace="banks.hapoalim.otpSenders"]')).toBeNull();
+    expect(maybe('[data-add="banks.hapoalim.otpSenders"]')).not.toBeNull();
+    await saveConfig();
+    expect(dig(putBody(), 'banks', 'hapoalim', 'otpSenders')).toEqual([]);
   });
 });
 
