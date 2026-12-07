@@ -69,9 +69,10 @@ function heldPoll(signal?: AbortSignal | null): Promise<Response> {
  * queued update at or past the offset comes back) and passes every other Bot
  * API call through to the real Telegram.
  * @param queued - The updates waiting for the bot, oldest first.
- * @returns The getUpdates offsets the poller asked for, in order.
+ * @returns The getUpdates offsets the poller asked for, in order, and a
+ *   restore function that puts back the fetch this replaced.
  */
-function serveUpdates(queued: readonly ITelegramUpdate[]): number[] {
+function serveUpdates(queued: readonly ITelegramUpdate[]): { offsets: number[]; restore: () => void } {
   const offsets: number[] = [];
   const passThrough = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
@@ -84,7 +85,7 @@ function serveUpdates(queued: readonly ITelegramUpdate[]): number[] {
     if (pending.length > 0) return Response.json({ ok: true, result: pending });
     return await heldPoll(init?.signal);
   };
-  return offsets;
+  return { offsets, restore: () => { globalThis.fetch = passThrough; } };
 }
 
 const collector = createMessageCollector();
@@ -297,7 +298,7 @@ describe.runIf(HAS_TELEGRAM)('Telegram Commands E2E', () => {
     const from = { id: SENDER_ID, is_bot: false };
     const now = Math.floor(Date.now() / 1000);
     // A Confirm press that outlived its receipt fails every time; /help waits behind it.
-    const offsets = serveUpdates([
+    const { offsets, restore } = serveUpdates([
       {
         update_id: 101,
         callback_query: {
@@ -316,7 +317,7 @@ describe.runIf(HAS_TELEGRAM)('Telegram Commands E2E', () => {
       await vi.waitFor(() => { expect(offsets).toContain(103); }, { timeout: 45_000, interval: 250 });
     } finally {
       poller.stop();
-      await run;
+      await run.finally(restore);
     }
 
     expect(offsets).toEqual([0, 0, 0, 103]);
