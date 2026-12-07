@@ -340,6 +340,22 @@ describe('ConfigMutations', () => {
       expect(pruneEmptyNotificationChannels(listed).notifications?.telegram).toEqual(telegram);
     });
 
+    it.each([
+      ['a malformed allowedUserIds', { allowedUserIds: {} }],
+      ['an empty list under a key the portal renders as text', { botToken: [] }],
+    ])('keeps a telegram group holding %s, so the validator sees it', (_name, telegram) => {
+      const base = fakeImporterConfig();
+      const config = { ...base, notifications: { enabled: false, telegram } } as unknown as IImporterConfig;
+      expect(pruneEmptyNotificationChannels(config).notifications?.telegram).toEqual(telegram);
+    });
+
+    it('keeps a webhook group holding allowedUserIds, a field only telegram renders', () => {
+      const base = fakeImporterConfig();
+      const webhook = { allowedUserIds: [] };
+      const config = { ...base, notifications: { enabled: false, webhook } } as unknown as IImporterConfig;
+      expect(pruneEmptyNotificationChannels(config).notifications?.webhook).toEqual(webhook);
+    });
+
     it('leaves a config without notifications untouched', () => {
       const base = fakeImporterConfig();
       expect(pruneEmptyNotificationChannels(base)).toEqual(base);
