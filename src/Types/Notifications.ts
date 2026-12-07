@@ -21,6 +21,8 @@ export interface ITelegramConfig {
   showTransactions?: ShowTransactions;  // Default: 'new'
   listenForCommands?: boolean;         // Default: false
   enableReceiptImport?: boolean;       // Default: false
+  /** Telegram user ids that may send commands and 2FA replies; required in group chats. */
+  allowedUserIds?: readonly (number | string)[];
 }
 
 /** Webhook payload format options (single source for type + UI). */
