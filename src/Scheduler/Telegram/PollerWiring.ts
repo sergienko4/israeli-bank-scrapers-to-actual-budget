@@ -4,7 +4,8 @@
  * Constructs a TelegramPoller, binds text + optional photo handlers to the
  * provided command handler, attaches the poller to the mediator, and starts
  * the long-poll loop in the background. Errors thrown during start() are
- * caught and logged so the scheduler continues in cron-only mode.
+ * caught and logged so the scheduler continues in cron-only mode. The poller
+ * reads `allowedUserIds` from the live config, not from the startup copy.
  */
 
 import { getLogger } from '../../Logger/Index.js';
@@ -14,6 +15,7 @@ import TelegramPoller from '../../Services/TelegramPoller.js';
 import type { IProcedureSuccess, ITelegramConfig } from '../../Types/Index.js';
 import { succeed } from '../../Types/Index.js';
 import { errorMessage } from '../../Utils/Index.js';
+import { getAllowedUserIds } from './ConfigHelpers.js';
 
 /**
  * Creates and starts the TelegramPoller, wiring it to the handler.
@@ -28,10 +30,10 @@ export default function wireAndStartPoller(
   handler: TelegramCommandHandler,
   mediator: ImportMediator
 ): IProcedureSuccess<{ status: string }> {
-  const poller = new TelegramPoller(
-    telegram.botToken, telegram.chatId,
-    (text) => handler.handle(text)
-  );
+  const identity = {
+    botToken: telegram.botToken, chatId: telegram.chatId, readAllowedUserIds: getAllowedUserIds,
+  };
+  const poller = new TelegramPoller(identity, (text) => handler.handle(text));
   if (telegram.enableReceiptImport === true) {
     poller.setPhotoHandler(
       (fileId, caption) => handler.handlePhoto(fileId, caption)

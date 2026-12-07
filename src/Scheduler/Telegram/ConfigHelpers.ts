@@ -1,14 +1,15 @@
 /**
  * Config-bound helpers for the Telegram scheduler wiring.
  *
- * Both getConfiguredBankNames and runConfigValidation are pure-ish bridges
- * between live config state and the wiring layer. Kept in their own module
- * so mediator + handler factories can depend on them without pulling in
- * the rest of the Telegram orchestration surface.
+ * getConfiguredBankNames, getAllowedUserIds and runConfigValidation are
+ * pure-ish bridges between live config state and the wiring layer. Kept in
+ * their own module so mediator + handler factories can depend on them
+ * without pulling in the rest of the Telegram orchestration surface.
  */
 
 import type * as ConfigValidatorModule from '../../Config/ConfigValidator.js';
 import { getLogger } from '../../Logger/Index.js';
+import type { AllowedUserIds } from '../../Services/Telegram/TelegramSenderPolicy.js';
 import { loadFullConfig } from '../ConfigBootstrap.js';
 
 /**
@@ -38,6 +39,21 @@ export function getConfiguredBankNames(): string[] {
     return [];
   }
   return Object.keys(cfg.data.banks);
+}
+
+/**
+ * Reads `allowedUserIds` from the live config, so a user removed in the
+ * portal or the config file loses the bot with their next message.
+ * @returns The configured list; empty when none is set or config cannot
+ * load, which leaves only a private chat's own user allowed.
+ */
+export function getAllowedUserIds(): AllowedUserIds {
+  const cfg = loadFullConfig();
+  if (!cfg.success) {
+    getLogger().warn(`allowedUserIds: config load failed — ${redactUrls(cfg.message)}`);
+    return [];
+  }
+  return cfg.data.notifications?.telegram?.allowedUserIds ?? [];
 }
 
 /**
