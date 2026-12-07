@@ -24,12 +24,16 @@
  *   `import`, `export … from`, `import()`, and direct calls to `require` or
  *   `getBuiltinModule`, by name or as a property such as `module.require`,
  *   in any parentheses. Any other use of those names, such as `.call` or a
- *   copy under another name, counts as a computed import.
+ *   copy under another name, counts as a computed import. Node reads an
+ *   import as a URL, so a local import must name the same file read as a
+ *   URL and as a path: a `%` escape, `?`, `#`, backslash, tab or line break
+ *   that changes the file refuses it.
  * A mention inside a word of an allowed form, such as `@types/node` or
  * `scripts/node.mjs`, is part of that form. Files under any `node_modules`
  * folder are package code, never the repository's own. Remote actions must
  * be on an allow-list, local actions must be composite, and a privileged job
- * may not call a reusable workflow.
+ * may not call a reusable workflow, run in a container or start service
+ * containers.
  *
  * It reads text, not bash, so it allows only what reads the same to both.
  * An allowed form must start a command (a line, or after an unescaped `;`,
@@ -58,6 +62,7 @@
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, posix } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import ts from 'typescript';
 import { parse } from 'yaml';
@@ -151,6 +156,8 @@ interface IStep {
 /** Fields of a workflow job the guard reads. */
 interface IJob {
   readonly uses?: unknown;
+  readonly container?: unknown;
+  readonly services?: unknown;
   readonly secrets?: unknown;
   readonly permissions?: unknown;
   readonly env?: unknown;
@@ -268,9 +275,23 @@ function jobFindings(root: string, workflow: IWorkflow, job: IJob): string[] {
   const moved = [workflow.defaults, job.defaults].some((defaults) => defaults?.run?.['working-directory'] !== undefined);
   const scope = { root, seen: new Set<string>(), moved };
   return [
+    ...containerFindings(job),
     ...envFindings(workflow.env, job.env),
     ...shellFindings(workflow.defaults?.run?.shell, job.defaults?.run?.shell),
     ...(job.steps ?? []).flatMap((step) => stepFindings(scope, step)),
+  ];
+}
+
+/**
+ * Names the containers of a job, whose image, env and options the guard
+ * cannot read.
+ * @param job - Workflow job.
+ * @returns A finding for a job container, and one for service containers.
+ */
+function containerFindings(job: IJob): string[] {
+  return [
+    ...(job.container === undefined ? [] : ['runs in a container']),
+    ...(job.services === undefined ? [] : ['starts service containers']),
   ];
 }
 
@@ -459,8 +480,37 @@ function specifierFindings(scope: IScope, file: string, specifier: string): stri
   if (specifier === '') return [`${file} imports a computed specifier`];
   if (specifier.startsWith('node:') && specifier !== 'node:module') return [];
   const target = posix.normalize(posix.join(posix.dirname(file), specifier));
-  const local = /^\.\.?\/.*\.mjs$/.test(specifier) && isOwnFile(target);
+  const local = /^\.\.?\/.*\.mjs$/.test(specifier) && isOwnFile(target) && loadsNamedFile(file, specifier, target);
   return local ? importFindings(scope, target) : [`${file} imports ${specifier}`];
+}
+
+/**
+ * Reports whether node loads the file an import's text names. Node reads it
+ * as a URL on a Linux runner, where a `%` escape decodes (`%2e%2e` is `..`),
+ * a `?` or `#` ends the path, a backslash is a slash, and a tab or line
+ * break is dropped. It is read in two checkouts, as an import that climbs
+ * out of the repository cannot name the same file in both.
+ * @param file - Normalised repository-relative path of the importing script.
+ * @param specifier - What it imports.
+ * @param target - The file its text names, normalised and repository-relative.
+ * @returns Whether node loads that file in both checkouts.
+ */
+function loadsNamedFile(file: string, specifier: string, target: string): boolean {
+  return ['/a', '/b'].every((checkout) => fileNodeLoads(`${checkout}/${file}`, specifier) === `${checkout}/${target}`);
+}
+
+/**
+ * Resolves an import as node does on a Linux runner.
+ * @param script - Absolute path of the importing script.
+ * @param specifier - What it imports.
+ * @returns The absolute path of the file node loads; empty when none.
+ */
+function fileNodeLoads(script: string, specifier: string): string {
+  try {
+    return fileURLToPath(new URL(specifier, pathToFileURL(script, { windows: false })), { windows: false });
+  } catch {
+    return '';
+  }
 }
 
 /**

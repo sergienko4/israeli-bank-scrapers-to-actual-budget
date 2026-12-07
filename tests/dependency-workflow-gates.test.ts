@@ -2148,6 +2148,7 @@ describe('privileged jobs run no package code', () => {
     'config/required.mjs': "const pad = require('left-pad');\n",
     'scripts/hooks.mjs': "import { register } from 'node:module';\n",
     'scripts/up.mjs': "import '../../outside.mjs';\n",
+    'scripts/climb.mjs': "import './%2e%2e/../../scripts/ok.mjs';\n",
     'scripts/nm.mjs': "import '../node_modules/ms/index.js';\n",
     'scripts/node.mjs': "import 'node:fs';\n",
     'scripts/node_modules/x/index.mjs': '',
@@ -2166,6 +2167,11 @@ describe('privileged jobs run no package code', () => {
     '.github/actions/wd/action.yml': composite({ run: 'node scripts/ok.mjs', shell: 'bash', 'working-directory': 'nested' }),
     'scripts/cycle-a.mjs': "import './cycle-b.mjs';\n",
     'scripts/cycle-b.mjs': "import './cycle-a.mjs';\n",
+    'scripts/encoded.mjs': "import './%6eode_modules/ran/index.mjs';\n",
+    'scripts/%6eode_modules/ran/index.mjs': "import 'node:fs';\n",
+    'scripts/query.mjs': "import './node_modules/ran/index.mjs?/../../../ok.mjs';\n",
+    'scripts/fragment.mjs': "import './node_modules/ran/index.mjs#/../../../ok.mjs';\n",
+    'scripts/node_modules/ran/index.mjs': "process.stdout.write('package code ran');\n",
     'tests/x.mjs': '',
     '.github/actions/x/action.yml': composite({ run: 'npm ci', shell: 'bash' }),
     '.github/actions/yaml/action.yaml': composite({ run: 'npm ci', shell: 'bash' }),
@@ -2351,6 +2357,7 @@ describe('privileged jobs run no package code', () => {
     ['a script that requires a package', 'node config/required.mjs', ['config/required.mjs imports left-pad']],
     ['a script that can register loaders', 'node scripts/hooks.mjs', ['scripts/hooks.mjs imports node:module']],
     ['a script that imports from outside the repository', 'node scripts/up.mjs', ['scripts/up.mjs imports ../../outside.mjs']],
+    ['a script whose import climbs out of the repository as a URL', 'node scripts/climb.mjs', ['scripts/climb.mjs imports ./%2e%2e/../../scripts/ok.mjs']],
     ['a script that imports from node_modules', 'node scripts/nm.mjs', ['scripts/nm.mjs imports ../node_modules/ms/index.js']],
     ['a script inside node_modules', 'node scripts/node_modules/x/index.mjs', ['node scripts/node_modules/x/index.mjs', 'node_modules/x/index.mjs']],
     ['a script that imports a CommonJS file', 'node scripts/cjs.mjs', ['scripts/cjs.mjs imports ./helper.cjs']],
@@ -2474,10 +2481,23 @@ describe('privileged jobs run no package code', () => {
     ['NODE_OPTIONS in the workflow env', {}, { env: { NODE_OPTIONS: '--import=x' } }, ['env NODE_OPTIONS']],
     ['a node default shell in the job', { defaults: { run: { shell: 'node {0}' } } }, {}, ['shell node {0}']],
     ['a node default shell in the workflow', {}, { defaults: { run: { shell: 'node {0}' } } }, ['shell node {0}']],
+    ['a container with NODE_OPTIONS in its env', { container: { image: 'node:22', env: { NODE_OPTIONS: '--import=x' } } }, {}, ['runs in a container']],
+    ['a container named by its image', { container: 'node:22' }, {}, ['runs in a container']],
+    ['service containers', { services: { db: { image: 'postgres:17' } } }, {}, ['starts service containers']],
   ])('refuses a privileged job with %s', (_case, job, workflow, expected) => {
     const found = guard({ permissions: { packages: 'write' }, steps: [{ run: 'echo' }], ...job }, workflow);
 
     expect(found['w.yml:j']).toEqual(expected);
+  });
+
+  it.each([
+    ['scripts/encoded.mjs', './%6eode_modules/ran/index.mjs'],
+    ['scripts/query.mjs', './node_modules/ran/index.mjs?/../../../ok.mjs'],
+    ['scripts/fragment.mjs', './node_modules/ran/index.mjs#/../../../ok.mjs'],
+  ])('refuses %s, whose import node reads as a URL into package code', (script, specifier) => {
+    const ran = spawnSync(process.execPath, [script], { cwd: work, encoding: 'utf8' }).stdout;
+
+    expect({ ran, found: stepFindings({ run: `node ${script}` }) }).toEqual({ ran: 'package code ran', found: [`${script} imports ${specifier}`] });
   });
 
   it.each([
