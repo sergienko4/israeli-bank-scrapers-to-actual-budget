@@ -301,9 +301,9 @@ SMS Received containing 5-6 digits (trigger)
 
 ## iPhone Setup (iOS Shortcuts)
 
-No jailbreak or third-party apps needed. Uses the built-in Shortcuts app.
+> **Not automatic:** The Shortcut posts the SMS through the Bot API, so the message comes from the bot, and the importer ignores messages that bots send. These steps only show the SMS in your Telegram chat; you still reply to the 2FA prompt with the code yourself. See [iPhone Limitation](#iphone-limitation). To skip Telegram, use the [mobile app](#alternative-native-app-otp-no-telegram).
 
-> **Note:** On iPhone, Shortcuts sends the full SMS text (not just the extracted code). The importer must be able to parse the code from the full message.
+No jailbreak or third-party apps needed. Uses the built-in Shortcuts app.
 
 ### Prerequisites
 
@@ -411,14 +411,9 @@ SMS Received containing "קוד" (trigger)
 
 ### iPhone Limitation
 
-On iPhone, the message is sent via **Bot API** (as the bot), not as you. Telegram bots cannot read messages from other bots in private chats. To work around this:
+On iPhone, the message is sent via **Bot API** (as the bot), not as you. Bots cannot see messages from other bots, in private chats or groups, and the importer ignores any message a bot sends. A group chat with bot privacy mode disabled does not change this.
 
-1. Create a **Telegram group**
-2. Add the importer bot to the group
-3. Disable bot privacy mode via @BotFather (`/setprivacy` → Disable)
-4. Use the **group chat ID** in the HTTP request
-
-> **Note:** This workaround does not deliver the code. Bots cannot see messages from other bots, even in groups, and the importer ignores any message a bot sends. The **Android Notification Reply method is the only working solution** for fully automatic OTP forwarding. If you keep a group chat, list your user ID in `allowedUserIds` so the bot accepts the codes you type yourself.
+> **Note:** The **Android Notification Reply method is the only working solution** for fully automatic OTP forwarding. If your `chatId` is a group, list your user ID in `allowedUserIds` so the bot accepts the codes you type yourself.
 
 ### iPhone Troubleshooting
 

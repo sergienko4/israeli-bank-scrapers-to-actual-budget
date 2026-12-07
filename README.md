@@ -129,7 +129,7 @@ See per-bank pages: [Banks index](https://sergienko4.github.io/israeli-bank-scra
 - 🔐 Encrypted config (AES-256-GCM + PBKDF2 derivation)
 - 🖥️ Optional web config portal (mobile + desktop; password/Google/both auth)
 - 📱 Companion [mobile app](https://github.com/sergienko4/israeli-bank-importer-app) — edit config and approve bank OTP codes from your phone
-- 📤 OTP delivery via the mobile app (no Telegram) or SMS auto-forward (Android MacroDroid / iPhone Shortcuts)
+- 📤 OTP delivery via the mobile app (no Telegram) or SMS auto-forward (Android MacroDroid)
 - ⏰ Cron-based scheduling (Docker, VM, Synology, Oracle Cloud, Kubernetes)
 - ⚡ Direct HTTP scraping across all institutions (no headless browser overhead)
 - 🛡️ Read-only config mounts, non-root container, zero telemetry

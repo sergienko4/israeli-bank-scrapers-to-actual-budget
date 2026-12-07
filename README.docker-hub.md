@@ -112,7 +112,7 @@ docker pull ghcr.io/sergienko4/israeli-bank-importer:<tag>
 - Auto-categorization (`history` or Hebrew → English `translate`)
 - Spending watch with payee-filtered thresholds
 - Encrypted config (AES-256-GCM + PBKDF2)
-- OTP auto-forward guides for Android (MacroDroid) and iPhone (Shortcuts)
+- OTP auto-forward guide for Android (MacroDroid); iPhone (Shortcuts) is not automatic
 
 ---
 
