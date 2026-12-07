@@ -301,7 +301,7 @@ SMS Received containing 5-6 digits (trigger)
 
 ## iPhone Setup (iOS Shortcuts)
 
-> **Not automatic:** The Shortcut posts the SMS through the Bot API, so the message comes from the bot, and the importer ignores messages that bots send. These steps only show the SMS in your Telegram chat; you still reply to the 2FA prompt with the code yourself. See [iPhone Limitation](#iphone-limitation). To skip Telegram, use the [mobile app](#alternative-native-app-otp-no-telegram).
+> **Not automatic:** The Shortcut posts the SMS through the Bot API, so the message comes from the bot, and the importer ignores messages that bots send. These steps only show the SMS in your Telegram chat; you still reply to the 2FA prompt with the code yourself. See [iPhone Limitation](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/OTP-AUTOFORWARD.md#iphone-limitation). To skip Telegram, use the [mobile app](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/OTP-AUTOFORWARD.md#alternative-native-app-otp-no-telegram).
 
 No jailbreak or third-party apps needed. Uses the built-in Shortcuts app.
 
