@@ -3,7 +3,8 @@
  *
  * Sends an HTML prompt via the injected {@link TelegramApiClient}, then
  * long-polls `getUpdates` until a numeric OTP arrives or the deadline
- * expires. Non-OTP replies trigger a hint message and polling continues.
+ * expires. Only replies from users the Telegram sender policy allows count.
+ * Their non-OTP replies trigger a hint message and polling continues.
  * Extracted from `TelegramNotifier` (PR 5) to isolate the polling state
  * machine from the orchestrator and the HTTP client.
  *
@@ -18,6 +19,8 @@ import { getLogger } from '../../Logger/Index.js';
 import type { Procedure } from '../../Types/Index.js';
 import { succeed } from '../../Types/Index.js';
 import { errorMessage, repeatWhile } from '../../Utils/Index.js';
+import type { AllowedUserIds, ISenderContext } from '../Telegram/TelegramSenderPolicy.js';
+import { isAuthorizedSender } from '../Telegram/TelegramSenderPolicy.js';
 import type TelegramApiClient from './TelegramApiClient.js';
 import type { IPollResult } from './TelegramApiClient.js';
 import { looksLikeOtp } from './TelegramHtml.js';
@@ -32,6 +35,7 @@ interface IPollState {
   sentAt: number;
   deadline: number;
   chatId: string;
+  allowedUserIds: AllowedUserIds;
 }
 
 /**
@@ -49,14 +53,16 @@ export default async function waitForOtpReply(
   await client.sendHtmlMessage(prompt);
   const sentAt = Math.floor(Date.now() / 1000);
   const deadline = Date.now() + timeoutMs;
-  return await pollUntilReply(client, { offset, sentAt, deadline, chatId: client.chatId });
+  return await pollUntilReply(client, {
+    offset, sentAt, deadline, chatId: client.chatId, allowedUserIds: client.allowedUserIds,
+  });
 }
 
 /**
  * Polls `getUpdates` in a loop until an OTP is found or the deadline expires.
  *
  * @param client - Telegram HTTP client.
- * @param state - Mutable poll state (offset/sentAt/deadline/chatId).
+ * @param state - Mutable poll state (offset/sentAt/deadline/chatId/allowlist).
  * @returns The OTP text from the first valid reply.
  * @throws TimeoutError when the deadline expires without an OTP.
  */
@@ -99,7 +105,7 @@ async function processOneReplyPoll(
     const poll = await client.getUpdates(state.offset, POLL_TIMEOUT_SEC);
     if (!poll.success) return false;
     state.offset = poll.data.nextOffset;
-    const reply = findReplyMessage(poll.data.updates, state.sentAt, state.chatId);
+    const reply = findReplyMessage(poll.data.updates, state);
     if (reply === false) return false;
     if (!looksLikeOtp(reply)) {
       await client.sendHtmlMessage(OTP_HINT_MESSAGE);
@@ -115,21 +121,39 @@ async function processOneReplyPoll(
 
 /**
  * Walks the updates payload looking for the first non-command text message
- * from the configured chat, sent after `sentAt`.
+ * from the configured chat, sent after the prompt by a user who may answer.
  *
  * @param updates - Telegram API response body from getUpdates.
- * @param sentAt - Unix-second timestamp before which messages are ignored.
- * @param chatId - Expected chat id; messages from other chats are skipped.
+ * @param state - Poll state: prompt time, expected chat id and allowlist.
  * @returns The reply text when a valid message is found, else `false`.
  */
 function findReplyMessage(
-  updates: IPollResult['updates'], sentAt: number, chatId: string
+  updates: IPollResult['updates'], state: IPollState
 ): string | false {
   for (const update of updates.result ?? []) {
     const message = update.message;
-    if (!message?.text || String(message.chat.id) !== chatId) continue;
-    if (message.date < sentAt || message.text.startsWith('/')) continue;
+    if (!message?.text || String(message.chat.id) !== state.chatId) continue;
+    if (message.date < state.sentAt || message.text.startsWith('/')) continue;
+    const sender = { chatId: state.chatId, from: message.from };
+    if (!mayAnswer(sender, state.allowedUserIds)) continue;
     return message.text;
   }
+  return false;
+}
+
+/**
+ * Tells whether a message's sender may answer the 2FA prompt. A refused
+ * reply is logged at debug without the sender's id; the offset moves past
+ * it, so each refused message is logged once.
+ *
+ * @param sender - The configured chat id and the message's sender.
+ * @param allowed - The configured allowlist.
+ * @returns True when the sender may answer.
+ */
+function mayAnswer(sender: ISenderContext, allowed: AllowedUserIds): boolean {
+  if (isAuthorizedSender(sender, allowed)) return true;
+  getLogger().debug('Telegram reply ignored: its sender may not answer the 2FA prompt', {
+    event: 'telegram-sender-denied',
+  });
   return false;
 }
