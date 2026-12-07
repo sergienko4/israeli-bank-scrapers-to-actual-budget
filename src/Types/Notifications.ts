@@ -21,7 +21,11 @@ export interface ITelegramConfig {
   showTransactions?: ShowTransactions;  // Default: 'new'
   listenForCommands?: boolean;         // Default: false
   enableReceiptImport?: boolean;       // Default: false
-  /** Telegram user ids that may send commands and 2FA replies; required in group chats. */
+  /**
+   * Telegram user ids whose commands, button presses, receipt photos and 2FA
+   * replies the bot accepts. Needed in a group chat, unless the group only
+   * receives notifications.
+   */
   allowedUserIds?: readonly (number | string)[];
 }
 

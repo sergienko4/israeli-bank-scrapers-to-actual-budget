@@ -4,6 +4,7 @@
  * GET response so credentials never leave the box in plaintext.
  */
 
+import { deriveChannelListKeys } from '../Config/ConfigManifest.js';
 import SECRET_KEYS from '../Config/SecretKeys.js';
 import { fail, type IValidationResult } from '../Config/Validators/ValidationResult.js';
 import type { IBankConfig, IBankTarget, IImporterConfig } from '../Types/Index.js';
@@ -262,8 +263,45 @@ export function pruneEmptyOptionalSections(config: IImporterConfig): IImporterCo
   return Object.fromEntries(kept) as unknown as IImporterConfig;
 }
 
-/** Notification channel groups the portal may materialize empty on navigation. */
-const NOTIFICATION_CHANNEL_KEYS: ReadonlySet<string> = new Set(['telegram', 'webhook']);
+/**
+ * Notification channel groups the portal may materialize empty on navigation,
+ * each with the list fields it renders inside them. Derived from the manifest,
+ * so a new channel or list field is recognised without a second edit here.
+ */
+const CHANNEL_LIST_KEYS = deriveChannelListKeys();
+
+/**
+ * Tells whether one channel field is a list the portal created when it
+ * rendered the channel and the user left empty.
+ * @param field - The field's key and value.
+ * @param listKeys - The list fields the portal renders for the channel.
+ * @returns True for an empty list under one of the channel's list keys.
+ */
+function isEmptyListArtifact(
+  field: readonly [string, unknown],
+  listKeys: ReadonlySet<string>,
+): boolean {
+  const [key, value] = field;
+  return listKeys.has(key) && Array.isArray(value) && value.length === 0;
+}
+
+/**
+ * Tells whether a notifications field is a channel group that holds nothing
+ * the user entered: it is empty, or its only fields are the empty lists the
+ * portal creates when it renders that channel (`telegram.allowedUserIds: []`).
+ * Any other value, even a malformed one such as `allowedUserIds: {}` or an
+ * empty list the channel never renders, is input the validator must see.
+ * @param channel - The notifications field's key.
+ * @param value - The field's value.
+ * @returns True when the field is a channel group left as a navigation artifact.
+ */
+function isUntouchedChannel(channel: string, value: unknown): boolean {
+  const listKeys = CHANNEL_LIST_KEYS.get(channel);
+  if (listKeys === undefined) return false;
+  if (isEmptySection(value)) return true;
+  if (value === null || typeof value !== 'object') return false;
+  return Object.entries(value).every((field) => isEmptyListArtifact(field, listKeys));
+}
 
 /**
  * Drops empty notification channel groups (telegram, webhook) that the portal
@@ -278,7 +316,7 @@ export function pruneEmptyNotificationChannels(config: IImporterConfig): IImport
   const notifications = config.notifications;
   if (notifications == null || typeof notifications !== 'object') return config;
   const kept = Object.entries(notifications).filter(
-    ([key, value]) => !(NOTIFICATION_CHANNEL_KEYS.has(key) && isEmptySection(value)),
+    ([key, value]) => !isUntouchedChannel(key, value),
   );
   return { ...config, notifications: Object.fromEntries(kept) } as unknown as IImporterConfig;
 }

@@ -41,6 +41,12 @@ export const NOTIFICATIONS_SECTION: IManifestSection = {
           key: 'enableReceiptImport', label: 'Receipt import', kind: 'boolean',
           help: 'Enable /import_receipt OCR. Requires listenForCommands.',
         },
+        {
+          key: 'allowedUserIds', label: 'Allowed user ids', kind: 'list',
+          help: 'Numeric Telegram user ids whose commands, button presses, receipt photos and '
+            + '2FA replies the bot accepts. Needed in a group chat, unless the group only '
+            + 'receives notifications.',
+        },
       ],
     },
     {

@@ -24,15 +24,19 @@
  * 10. Saving an incomplete bank surfaces a per-field problem list, flags the
  *     offending inputs (aria-invalid), and persists nothing.
  * 11. Changing a bank password persists the NEW secret to credentials.json.
+ * 12. The Telegram "Allowed user ids" list's "+ Add" button persists a typed id.
+ * 13. Saving a webhook-only config from the Alerts page writes no empty
+ *     Telegram block, although the page renders the Telegram group.
  *
  * Design notes / no skips: every gap has real manifest support, so nothing is
  * skipped. For test 4 the representative non-Google list field is the OBJECT
  * list `categorization.translations` (reachable directly in the Categories
- * section): the only pure-scalar lists are the Google-only `allowedEmails`
- * (hidden unless authMode is google) and `spendingWatch.watchPayees` (nested in
- * the section-list already covered by test 5). The add/remove buttons share one
- * code path (`listFieldNode` / `listItemNode`) for scalar and object lists, so
- * the object list fully exercises the buttons under test.
+ * section). The pure-scalar lists are the Google-only `allowedEmails` (hidden
+ * unless authMode is google), `spendingWatch.watchPayees` (nested in the
+ * section-list already covered by test 5) and the Telegram `allowedUserIds`
+ * (test 12). The add/remove buttons share one code path (`listFieldNode` /
+ * `listItemNode`) for scalar and object lists, so the object list fully
+ * exercises the buttons under test.
  */
 
 import { readFileSync, rmSync } from 'node:fs';
@@ -40,7 +44,9 @@ import { readFileSync, rmSync } from 'node:fs';
 import type { Browser, BrowserContext, Locator, Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { fakeBankConfig, fakeBankTarget, fakeImporterConfig } from '../helpers/factories.js';
+import {
+  fakeBankConfig, fakeBankTarget, fakeImporterConfig, fakeTelegramConfig,
+} from '../helpers/factories.js';
 import type { IImporterConfig } from '../../src/Types/Index.js';
 import { addBank, gotoBanks, selectBank } from './helpers/banksPom.js';
 import {
@@ -56,6 +62,8 @@ const TARGET_A = '11111111-1111-4111-8111-111111111111';
 const TARGET_B = '22222222-2222-4222-8222-222222222222';
 const HEBREW_PAYEE = 'מכולת השכונה';
 const ENGLISH_PAYEE = 'Neighborhood Grocery';
+const TELEGRAM_USER_ID = '123456789';
+const WEBHOOK_URL = 'https://example.com/importer-webhook';
 
 /** Minimal typed view of the split config file on disk (settings half). */
 interface ISplitFile {
@@ -67,6 +75,10 @@ interface ISplitFile {
   }>;
   spendingWatch?: { alertFromAmount?: number; numOfDayToCount?: number }[];
   categorization?: { translations?: { fromPayee?: string; toPayee?: string }[] };
+  notifications?: {
+    telegram?: { allowedUserIds?: unknown[] };
+    webhook?: { format?: string };
+  };
 }
 
 let browser: Browser;
@@ -118,6 +130,26 @@ function seedTwoTargets(): IImporterConfig {
       }),
     },
   });
+}
+
+/**
+ * Builds a seed whose alerts go to a Telegram group chat with no allowlist yet.
+ * @returns An importer config with Telegram notifications enabled.
+ */
+function seedTelegramGroup(): IImporterConfig {
+  return { ...seedConfig(), notifications: { enabled: true, telegram: fakeTelegramConfig() } };
+}
+
+/**
+ * Builds a seed whose only alert channel is a webhook. The Alerts page still
+ * renders the Telegram group, with an empty allowlist the user never fills in.
+ * @returns An importer config with webhook-only notifications.
+ */
+function seedWebhookOnly(): IImporterConfig {
+  return {
+    ...seedConfig(),
+    notifications: { enabled: true, webhook: { url: WEBHOOK_URL, format: 'plain' } },
+  };
 }
 
 /**
@@ -548,6 +580,46 @@ describe('Portal buttons E2E', () => {
       await byPath(page, 'banks.discount.password').fill('NEW-password-123');
       await save(page);
       expect(readSplit(server.credsPath).banks?.discount?.password).toBe('NEW-password-123');
+    } finally {
+      await teardown(server, context);
+    }
+  }, 120_000);
+
+  it('adds a Telegram allowed user id and persists it', async () => {
+    let server: IPortalServer | undefined;
+    let context: BrowserContext | undefined;
+    try {
+      server = await startSeededPortal(seedTelegramGroup());
+      const opened = await authedPage(server);
+      context = opened.context;
+      const { page } = opened;
+      await gotoSection(page, 'notifications');
+      await page.click('[data-add="notifications.telegram.allowedUserIds"]');
+      await byPath(page, 'notifications.telegram.allowedUserIds.0').fill(TELEGRAM_USER_ID);
+
+      await save(page);
+      expect(readSplit(server.configPath).notifications?.telegram?.allowedUserIds)
+        .toEqual([TELEGRAM_USER_ID]);
+    } finally {
+      await teardown(server, context);
+    }
+  }, 120_000);
+
+  it('saves a webhook-only config from the Alerts page without an empty Telegram block', async () => {
+    let server: IPortalServer | undefined;
+    let context: BrowserContext | undefined;
+    try {
+      server = await startSeededPortal(seedWebhookOnly());
+      const opened = await authedPage(server);
+      context = opened.context;
+      const { page } = opened;
+      await gotoSection(page, 'notifications');
+      await byPath(page, 'notifications.telegram.allowedUserIds').waitFor({ state: 'visible' });
+
+      await save(page);
+      const notifications = readSplit(server.configPath).notifications;
+      expect(notifications).not.toHaveProperty('telegram');
+      expect(notifications?.webhook?.format).toBe('plain');
     } finally {
       await teardown(server, context);
     }

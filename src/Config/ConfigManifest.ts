@@ -70,3 +70,26 @@ export function deriveSecretKeys(): readonly string[] {
   const all = CONFIG_MANIFEST.flatMap(sectionSecretKeys);
   return [...new Set(all)].sort((a, b) => a.localeCompare(b));
 }
+
+/**
+ * Collects the keys of the list fields a group holds.
+ * @param group - A group field from the manifest.
+ * @returns The group's list-field keys.
+ */
+function listKeysOf(group: IManifestField): ReadonlySet<string> {
+  const lists = (group.fields ?? []).filter((field) => field.kind === 'list');
+  return new Set(lists.map((field) => field.key));
+}
+
+/**
+ * Derives the notification channel groups and the list fields each one holds.
+ *
+ * The portal creates every group as an empty object, and every list as an
+ * empty list, when it renders them; the save path uses this map to recognise a
+ * channel the user left blank.
+ * @returns Map from channel key (such as `telegram`) to its list-field keys.
+ */
+export function deriveChannelListKeys(): ReadonlyMap<string, ReadonlySet<string>> {
+  const groups = (NOTIFICATIONS_SECTION.fields ?? []).filter((field) => field.kind === 'group');
+  return new Map(groups.map((group) => [group.key, listKeysOf(group)] as const));
+}

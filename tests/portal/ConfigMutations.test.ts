@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { NOTIFICATIONS_SECTION } from '../../src/Config/Manifest/AlertManifest.js';
 import type { IImporterConfig } from '../../src/Types/Index.js';
 import {
   addBank, bindMaskedDestinations, coerceAccounts, coerceTargetAccounts, hashPlainPortalPassword,
@@ -9,6 +10,20 @@ import { hashPassword, isEncodedHash, verifyPassword } from '../../src/Portal/Po
 import { fakeBankConfig, fakeBankTarget, fakeImporterConfig, fakeTelegramConfig } from '../helpers/factories.js';
 
 const MASK = '********';
+
+/**
+ * Builds every notification group the manifest declares, shaped the way the
+ * portal leaves it when the user opens the page and types nothing: the group
+ * as an object and each of its list fields as an empty list.
+ * @returns Pairs of group key and the untouched group value.
+ */
+function untouchedNotificationGroups(): [string, Record<string, unknown[]>][] {
+  const groups = (NOTIFICATIONS_SECTION.fields ?? []).filter((field) => field.kind === 'group');
+  return groups.map((group) => {
+    const lists = (group.fields ?? []).filter((field) => field.kind === 'list');
+    return [group.key, Object.fromEntries(lists.map((list) => [list.key, []]))];
+  });
+}
 
 describe('ConfigMutations', () => {
   describe('maskSecrets', () => {
@@ -319,6 +334,50 @@ describe('ConfigMutations', () => {
       } as unknown as IImporterConfig;
       const pruned = pruneEmptyOptionalSections(pruneEmptyNotificationChannels(materialized));
       expect('notifications' in pruned).toBe(false);
+    });
+
+    it('drops a telegram group holding only the empty allowedUserIds list the UI materializes', () => {
+      const base = fakeImporterConfig();
+      const webhook = { url: 'https://example.com/hook' };
+      const materialized = {
+        ...base,
+        notifications: { enabled: true, telegram: { allowedUserIds: [] }, webhook },
+      } as unknown as IImporterConfig;
+      const pruned = pruneEmptyNotificationChannels(materialized);
+      expect('telegram' in (pruned.notifications ?? {})).toBe(false);
+      expect(pruned.notifications?.webhook).toEqual(webhook);
+    });
+
+    it.each(untouchedNotificationGroups())(
+      'drops the %s group the portal renders and the user leaves blank',
+      (key, group) => {
+        const base = fakeImporterConfig();
+        const config = { ...base, notifications: { enabled: true, [key]: group } } as unknown as IImporterConfig;
+        expect(pruneEmptyNotificationChannels(config).notifications).toEqual({ enabled: true });
+      },
+    );
+
+    it('keeps a telegram group once the user has listed a user id', () => {
+      const base = fakeImporterConfig();
+      const telegram = { allowedUserIds: ['111111'] };
+      const listed = { ...base, notifications: { enabled: true, telegram } } as unknown as IImporterConfig;
+      expect(pruneEmptyNotificationChannels(listed).notifications?.telegram).toEqual(telegram);
+    });
+
+    it.each([
+      ['a malformed allowedUserIds', { allowedUserIds: {} }],
+      ['an empty list under a key the portal renders as text', { botToken: [] }],
+    ])('keeps a telegram group holding %s, so the validator sees it', (_name, telegram) => {
+      const base = fakeImporterConfig();
+      const config = { ...base, notifications: { enabled: false, telegram } } as unknown as IImporterConfig;
+      expect(pruneEmptyNotificationChannels(config).notifications?.telegram).toEqual(telegram);
+    });
+
+    it('keeps a webhook group holding allowedUserIds, a field only telegram renders', () => {
+      const base = fakeImporterConfig();
+      const webhook = { allowedUserIds: [] };
+      const config = { ...base, notifications: { enabled: false, webhook } } as unknown as IImporterConfig;
+      expect(pruneEmptyNotificationChannels(config).notifications?.webhook).toEqual(webhook);
     });
 
     it('leaves a config without notifications untouched', () => {

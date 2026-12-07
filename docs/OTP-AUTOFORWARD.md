@@ -66,6 +66,7 @@ The bot **cannot read messages from other bots** — only from you (the user). S
 - The SMS must arrive while the notification is still active
 - MacroDroid must have Notification Access permission
 - Telegram must NOT be open in the foreground (notifications don't appear when the chat is open)
+- If `chatId` is a group, your numeric user ID must be in `allowedUserIds`: the bot ignores 2FA replies from anyone else. See [Who can control the bot](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/notifications/telegram.md#who-can-control-the-bot)
 
 ---
 
@@ -300,9 +301,9 @@ SMS Received containing 5-6 digits (trigger)
 
 ## iPhone Setup (iOS Shortcuts)
 
-No jailbreak or third-party apps needed. Uses the built-in Shortcuts app.
+> **Not automatic:** The Shortcut posts the SMS through the Bot API, so the message comes from the bot, and the importer ignores messages that bots send. These steps only show the SMS in your Telegram chat; you still reply to the 2FA prompt with the code yourself. See [iPhone Limitation](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/OTP-AUTOFORWARD.md#iphone-limitation). To skip Telegram, use the [mobile app](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/OTP-AUTOFORWARD.md#alternative-native-app-otp-no-telegram).
 
-> **Note:** On iPhone, Shortcuts sends the full SMS text (not just the extracted code). The importer must be able to parse the code from the full message.
+No jailbreak or third-party apps needed. Uses the built-in Shortcuts app.
 
 ### Prerequisites
 
@@ -330,13 +331,13 @@ No jailbreak or third-party apps needed. Uses the built-in Shortcuts app.
 
 ### Step 4: Set to Run Immediately
 
-This is the most important step — it makes the automation fully automatic.
+This step lets the Shortcut run without a tap. It does not make the OTP automatic: you still type the code into Telegram yourself.
 
 1. Select **"Run Immediately"**
 2. Toggle OFF **"Notify When Run"** (optional — disables the notification banner)
 3. Tap **Next**
 
-> Without "Run Immediately", iOS will show a notification that you must tap to confirm — defeating the purpose of automation.
+> Without "Run Immediately", iOS shows a notification that you must tap before the Shortcut runs.
 
 ### Step 5: Create the Action
 
@@ -370,7 +371,7 @@ This is the most important step — it makes the automation fully automatic.
 
 > Replace `<BOT_TOKEN>` and `<CHAT_ID>` with your actual values.
 
-> **Note:** On iPhone, the message is sent via Bot API (as the bot, not as you). This only works if the importer is configured to read bot messages in a **group chat**. See the "iPhone Limitation" section below.
+> **Note:** On iPhone, the message is sent via Bot API (as the bot, not as you), and the importer ignores messages sent by bots. See the "iPhone Limitation" section below.
 
 ### Step 7: Save
 
@@ -403,21 +404,18 @@ If you want to send only the 6-digit code instead of the full SMS:
 ```text
 SMS Received containing "קוד" (trigger)
     ↓
-    Runs Immediately (no user interaction)
+    Runs Immediately (no tap to start the Shortcut)
     ↓
     [1] Get Contents of URL  →  POST to Telegram Bot
+    ↓
+    You type the code as your reply to the 2FA prompt
 ```
 
 ### iPhone Limitation
 
-On iPhone, the message is sent via **Bot API** (as the bot), not as you. Telegram bots cannot read messages from other bots in private chats. To work around this:
+On iPhone, the message is sent via **Bot API** (as the bot), not as you. Bots cannot see messages from other bots, in private chats or groups, and the importer ignores any message a bot sends. A group chat with bot privacy mode disabled does not change this.
 
-1. Create a **Telegram group**
-2. Add the importer bot to the group
-3. Disable bot privacy mode via @BotFather (`/setprivacy` → Disable)
-4. Use the **group chat ID** in the HTTP request
-
-> **Note:** Even with this workaround, bots cannot see messages from other bots in groups. The iPhone Bot API approach may not work for OTP forwarding. The **Android Notification Reply method is the only confirmed working solution** for fully automatic OTP forwarding.
+> **Note:** In this guide, only the **Android Notification Reply method** forwards OTPs automatically. If your `chatId` is a group, list your user ID in `allowedUserIds` so the bot accepts the codes you type yourself.
 
 ### iPhone Troubleshooting
 
@@ -436,7 +434,7 @@ On iPhone, the message is sent via **Bot API** (as the bot), not as you. Telegra
 
 | Feature | Android (MacroDroid) | iPhone (iOS Shortcuts) |
 |---------|---------------------|----------------------|
-| Fully automatic OTP | **Yes** (Notification Reply) | Limited (Bot API only) |
+| Fully automatic OTP | **Yes** (Notification Reply) | No (the bot ignores codes a bot sends) |
 | Sends as user | **Yes** | No (sends as bot) |
 | No third-party app needed | No (Play Store) | Yes (built-in) |
 | Background running | Yes (with battery settings) | Yes |

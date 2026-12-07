@@ -9,6 +9,40 @@ the new image.
 
 ---
 
+## Next release — Telegram group chats need `allowedUserIds`
+
+**Affects:** deployments whose Telegram `chatId` is a group (it starts with
+`-`) and that send the bot commands or answer 2FA prompts there. A personal
+chat needs no change.
+
+The bot used to act on any message in its chat, so in a group every member
+could run imports, read the logs and answer a bank's 2FA prompt. It now acts
+only on messages from the users listed in `notifications.telegram.allowedUserIds`.
+Until you list them, it ignores every command, button press, receipt photo
+and 2FA reply in the group, and logs a warning at startup.
+
+**What to do:** ask each person who should control the bot to message
+[@userinfobot](https://t.me/userinfobot) and send you the numeric ID it shows.
+List those IDs, yours included:
+
+```json
+"telegram": {
+  "chatId": "-1001234567890",
+  "allowedUserIds": [123456789, 987654321]
+}
+```
+
+A username such as `@name` is not an ID, and config validation rejects it.
+Messages sent anonymously on behalf of the group, by a channel, or by any bot
+are ignored, so send commands and codes as yourself. A 2FA code posted
+through the Bot API never reached the bot, because bots cannot see other
+bots' messages, so no working setup loses its code.
+
+**Rollback:** an earlier release ignores `allowedUserIds`, so any group
+member can control the bot again.
+
+---
+
 ## Next release — Hapoalim re-enrolls its app device (scraper 10.1.0)
 
 **Affects:** deployments with a Hapoalim entry in `banks`. No other bank is

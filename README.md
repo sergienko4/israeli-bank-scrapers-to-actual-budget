@@ -129,7 +129,7 @@ See per-bank pages: [Banks index](https://sergienko4.github.io/israeli-bank-scra
 - 🔐 Encrypted config (AES-256-GCM + PBKDF2 derivation)
 - 🖥️ Optional web config portal (mobile + desktop; password/Google/both auth)
 - 📱 Companion [mobile app](https://github.com/sergienko4/israeli-bank-importer-app) — edit config and approve bank OTP codes from your phone
-- 📤 OTP delivery via the mobile app (no Telegram) or SMS auto-forward (Android MacroDroid / iPhone Shortcuts)
+- 📤 OTP delivery via the mobile app (no Telegram) or SMS auto-forward (Android MacroDroid)
 - ⏰ Cron-based scheduling (Docker, VM, Synology, Oracle Cloud, Kubernetes)
 - ⚡ Direct HTTP scraping across all institutions (no headless browser overhead)
 - 🛡️ Read-only config mounts, non-root container, zero telemetry
@@ -186,7 +186,7 @@ Full reference: [Configuration docs](https://sergienko4.github.io/israeli-bank-s
 <summary><b>Telegram bot setup (3 steps)</b></summary>
 
 1. Chat with [@BotFather](https://t.me/BotFather) → `/newbot` → copy the token.
-2. Add the bot to a group or chat with [@userinfobot](https://t.me/userinfobot) for your chat ID.
+2. Add the bot to a group or chat with [@userinfobot](https://t.me/userinfobot) for your chat ID. In a group, list the user IDs of everyone who may control the bot in `allowedUserIds`.
 3. Add the credentials to `config.json`:
 
 ```json
@@ -195,6 +195,7 @@ Full reference: [Configuration docs](https://sergienko4.github.io/israeli-bank-s
   "telegram": {
     "botToken": "123456789:ABCDefGHijKlMnOpQrStUvWxYz",
     "chatId": "-1001234567890",
+    "allowedUserIds": [],
     "messageFormat": "compact",
     "showTransactions": "new",
     "listenForCommands": true,
