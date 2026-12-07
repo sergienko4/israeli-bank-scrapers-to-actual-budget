@@ -154,7 +154,9 @@ interface IStep {
   readonly if?: string;
   readonly 'continue-on-error'?: boolean | string;
   readonly uses?: string;
+  readonly with?: Readonly<Record<string, unknown>>;
   readonly run?: string;
+  readonly 'working-directory'?: string;
   readonly env?: Readonly<Record<string, string>>;
 }
 
@@ -2129,7 +2131,6 @@ describe('privileged jobs run no package code', () => {
   /** Jobs on main that still run package code; the fix for each removes it. */
   const KNOWN_FINDINGS = [
     'dependabot-meta-render.yml:render',
-    'dependency-bump.yml:bump',
     'release-please.yml:update-badge',
     'release.yml:build',
   ];
@@ -2222,6 +2223,7 @@ describe('privileged jobs run no package code', () => {
 
   it.each([
     'dependabot-auto-merge.yml:automerge',
+    'dependency-bump.yml:publish',
     'lockfile-refresh.yml:refresh',
     'release-please.yml:release-please',
     'release.yml:publish',
@@ -2623,5 +2625,87 @@ describe('privileged jobs run no package code', () => {
 
       expect({ ranPackageCode, refused: (stepFindings({ run }) ?? []).length > 0 }).toEqual({ ranPackageCode: true, refused: true });
     });
+  });
+});
+
+describe('dependency bump pushes only what a job without package code settled', () => {
+  const workflow = parse(readFileSync(join(ROOT, '.github/workflows/dependency-bump.yml'), 'utf8')) as {
+    jobs: Record<string, IJob>;
+  };
+
+  /**
+   * Reads a job, or an empty one when the workflow has none by that id.
+   * @param id - Job id.
+   * @returns The job.
+   */
+  const job = (id: string): IJob => workflow.jobs[id] ?? { steps: [] };
+  const prepare = job('prepare');
+  const publish = job('publish');
+
+  /**
+   * Finds the first step whose script matches.
+   * @param from - Workflow job.
+   * @param pattern - What the step's `run:` must match.
+   * @returns The step's index, or -1.
+   */
+  const stepRunning = (from: IJob, pattern: RegExp): number => from.steps.findIndex((step) => pattern.test(step.run ?? ''));
+
+  it('runs no package code in prepare, where npm only reads the registry, so its outputs can be trusted', () => {
+    const installers = prepare.steps
+      .flatMap((step) => (step.run ?? '').split('\n'))
+      .map((line) => line.trim())
+      .filter((line) => !/^(?:#|echo\b)/.test(line) && /(?<![\w.-])(?:npm|npx|yarn|pnpm|corepack|bun|deno)(?![\w-])/.test(line));
+    const actions = prepare.steps.flatMap((step) => (step.uses === undefined ? [] : [step.uses.replace(/@.*$/, '')]));
+
+    expect(installers).toEqual([
+      'raw="$(npm view "${PACKAGE}@${VERSION}" version --json)"',
+      'npm install "${PACKAGE}@${RESOLVED}" "${SAVE_FLAG}" "${PREFIX_FLAG}" --package-lock-only --ignore-scripts --no-audit --no-fund',
+    ]);
+    expect(actions.filter((action) => !['actions/checkout', 'actions/setup-node', 'actions/upload-artifact'].includes(action))).toEqual([]);
+  });
+
+  it('pushes the base, branch and title prepare settled, never an output of the job that runs package code', () => {
+    const text = JSON.stringify(publish);
+
+    expect(text).not.toMatch(/needs\.generate\.outputs/);
+    for (const output of ['base', 'branch', 'title', 'resolved']) {
+      expect(text).toContain(`needs.prepare.outputs.${output}`);
+    }
+  });
+
+  it('commits only a patch the verifier accepted against the files prepare settled', () => {
+    const target = publish.steps.find((step) => step.with?.path === 'target');
+    const digest = stepRunning(publish, /sha256sum --check --strict/);
+    const verify = stepRunning(publish, /verify-bump-patch\.mjs" --mode dependency-bump\b/);
+    const commit = stepRunning(publish, /git commit\b/);
+    const downloads = publish.steps.flatMap((step, index) => (step.uses?.startsWith('actions/download-artifact@') ? [index] : []));
+
+    expect(target?.with?.ref).toBe('${{ needs.prepare.outputs.base }}');
+    expect(publish.steps[digest]?.env).toEqual(
+      expect.objectContaining({ MANIFEST_SHA: '${{ needs.prepare.outputs.manifest }}', LOCKFILE_SHA: '${{ needs.prepare.outputs.lockfile }}' }),
+    );
+    expect(publish.steps[digest]?.run).toContain('"${RUNNER_TEMP}/expected"');
+    expect(publish.steps[verify]?.run).toContain('--expect "${RUNNER_TEMP}/expected"');
+    expect(digest).toBeLessThan(verify);
+    expect(verify).toBeLessThan(commit);
+    expect(downloads).toHaveLength(2);
+    expect(Math.max(...downloads)).toBeLessThan(digest);
+    for (const step of [publish.steps[digest], publish.steps[verify]]) {
+      expect(step?.if).toBeUndefined();
+      expect(step?.['continue-on-error']).toBeUndefined();
+    }
+  });
+
+  it('hands the token to one step, which keeps it out of every URL and argument', () => {
+    const holders = publish.steps.filter((step) =>
+      [...JSON.stringify(step).matchAll(/\$\{\{(.*?)\}\}/g)].some(([, body]) => SECRET_READ.test(body ?? '')),
+    );
+    const script = holders[0]?.run ?? '';
+
+    expect(holders).toHaveLength(1);
+    expect(holders[0]?.env?.GH_TOKEN).toBe('${{ secrets.RELEASE_TOKEN }}');
+    expect(script).not.toMatch(/https:\/\/[^\s"]*@/);
+    expect(script).not.toMatch(/\s-c\s+["']?http\./);
+    expect(script).toMatch(/GIT_CONFIG_VALUE_0=/);
   });
 });

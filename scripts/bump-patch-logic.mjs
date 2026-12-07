@@ -13,7 +13,8 @@
  *   that a reader of the hunks would not see;
  * - package.json and package-lock.json: byte-for-byte what npm itself writes
  *   for the requested version when told to touch only the lockfile and run
- *   nothing, which the publish job works out on its own checkout of the base;
+ *   nothing, which a third job works out on a clean checkout of the base
+ *   before any package code runs, and hands on pinned by digest;
  *   and the lockfile must lock the requested version, with every package it
  *   installs fetched from the public registry and pinned by an integrity hash;
  * - the READMEs: changes only inside the `meta:tech-stack` block, the one

@@ -16,6 +16,25 @@
 #   gh workflow run dependency-bump.yml -f version=8.6.5
 #   gh workflow run dependency-bump.yml -f package=vitest -f type=chore
 #
+# Three jobs, so that the release token never shares a job with package code:
+#
+#   prepare   resolves the request and settles what the bump may change: the
+#             base commit, version, branch and title, and the manifest and
+#             lockfile npm writes for it from registry metadata alone. Nothing
+#             it runs is package code, so what it settles is what the dispatch
+#             asked for.
+#   generate  installs that lockfile, re-renders the READMEs and runs the
+#             gates, then uploads the result as a patch. The gates run tools
+#             out of node_modules, so it holds no credential at all.
+#   publish   installs nothing. It applies the patch to the base through
+#             scripts/verify-bump-patch.mjs, which refuses anything but the
+#             manifest and lockfile prepare settled and README changes inside
+#             their generated blocks, and only then pushes with the token.
+#
+# Everything publish acts on comes from prepare, never from generate: code
+# running in generate can write any output or artifact it likes, and a branch
+# name taken from there could be `main`.
+#
 name: Dependency bump
 
 on:
@@ -36,7 +55,7 @@ on:
         options: [fix, chore]
         default: fix
 
-# The job writes through RELEASE_TOKEN, so the workflow token stays read-only.
+# The publish job writes through RELEASE_TOKEN, so the workflow token stays read-only.
 permissions:
   contents: read
 
@@ -45,21 +64,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  bump:
-    name: Bump ${{ inputs.package }} to ${{ inputs.version }}
+  prepare:
+    name: Resolve ${{ inputs.package }}@${{ inputs.version }}
     runs-on: ubuntu-latest
-    # `prepare` runs husky, so installing here would also install the local git
-    # hooks and make this job re-run all 15 of them against its own commit and
-    # push. A hook failing here would end the run without leaving a pull
-    # request to look at, which is the failure this workflow exists to remove.
-    #
-    # This is not a validation bypass, and the alternative — committing with
-    # --no-verify — is prohibited outright by CLAUDE.md. The gates that apply
-    # to what this job generates run explicitly in the verify step below; the
-    # semantic ones (audit, licences, tests, E2E) run on the pull request's own
-    # CI, where a failure is reported against a diff you can actually read.
-    env:
-      HUSKY: 0
+    outputs:
+      base: ${{ steps.base.outputs.sha }}
+      resolved: ${{ steps.resolve.outputs.resolved }}
+      branch: ${{ steps.resolve.outputs.branch }}
+      title: ${{ steps.resolve.outputs.title }}
+      changed: ${{ steps.settled.outputs.changed }}
+      manifest: ${{ steps.settled.outputs.manifest }}
+      lockfile: ${{ steps.settled.outputs.lockfile }}
     steps:
       # These inputs are written to $GITHUB_OUTPUT below, where a newline ends
       # the record and starts another one — so a crafted value could append an
@@ -101,18 +116,22 @@ jobs:
 
       - uses: actions/checkout@v7
         with:
-          # No PAT here, and no persisted credentials: a credential left in
-          # .git/config is readable by anything the job runs. The PAT is
-          # introduced only in the final step, which needs it because a pull
-          # request opened with GITHUB_TOKEN does not raise `pull_request`
-          # events, so every gate in pr.yml would silently be skipped and the
-          # bump would look green without having been tested at all.
+          # No credential is needed to read a public repository, and one left
+          # in .git/config is readable by anything the job runs.
           persist-credentials: false
           # workflow_dispatch can be aimed at any ref, but the pull request is
           # always based on main. Checking out anything else would carry that
-          # ref's unrelated commits into the bump, where the working-tree guard
-          # below cannot see them.
+          # ref's unrelated commits into the bump.
           ref: main
+
+      # Pinned here, so generate and publish both work from the commit this
+      # job resolved against, even if main moves while the run is in flight.
+      - name: Record the base commit
+        id: base
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          echo "sha=${sha}" >> "${GITHUB_OUTPUT}"
 
       - uses: actions/setup-node@v7
         with:
@@ -198,7 +217,7 @@ jobs:
           PACKAGE: ${{ inputs.package }}
         run: node scripts/resolve-bump-target.mjs --package "${PACKAGE}"
 
-      # The release-signal guard in the verify step compares package.json, so it
+      # The release-signal guard below compares package.json, so it
       # cannot see a bump that moves only the lockfile: installing 10.1.0 over a
       # locked 10.1.2 under a `^10.1.0` range leaves the manifest byte-identical.
       # A `chore` title would then ship that change to users with no release cut
@@ -233,26 +252,20 @@ jobs:
             exit 1
           fi
 
-      # --ignore-scripts is the reason this job can hold a PAT at all. Without
-      # it, npm would run the install scripts of every approved package here,
-      # and third-party code executing in the same job as a token can poison
-      # $GITHUB_ENV, set BASH_ENV, plant a git hook or leave a process running
-      # to read a later step's environment. Nothing this job does needs them:
-      # it builds nothing and runs no tests, the allowlist rotation below reads
-      # `hasInstallScript` out of the lockfile rather than observing a build,
-      # and script execution does not affect what npm writes to the lockfile.
+      # --package-lock-only has npm resolve the bump from registry metadata
+      # alone: it fetches no tarball and writes no node_modules, and
+      # --ignore-scripts keeps it from running any lifecycle script. No
+      # package code runs in this job, which is what lets publish trust the
+      # manifest and lockfile settled here.
       #
-      # The lockfile is resolved with --package-lock-only, so every entry,
-      # `hasInstallScript` included, comes from registry metadata: the source
-      # Dependabot and the lockfile-sync job resolve from. A full install
-      # re-derives that flag from the unpacked tarball, and npm infers
-      # `node-gyp rebuild` from any `binding.gyp` even when the package sets
-      # `gypfile: false`. better-sqlite3 13 ships its prebuilt binaries that
-      # way, so a full install flagged it and the rotation below approved a
-      # build no image can run. `npm ci` then fetches every tarball, checks it
-      # against the lockfile and installs the tools the gates below run, and it
-      # never writes the lockfile.
-      - name: Install the requested version
+      # Every lockfile entry, `hasInstallScript` included, therefore comes from
+      # registry metadata: the source Dependabot and the lockfile-sync job
+      # resolve from. A full install re-derives that flag from the unpacked
+      # tarball, and npm infers `node-gyp rebuild` from any `binding.gyp` even
+      # when the package sets `gypfile: false`. better-sqlite3 13 ships its
+      # prebuilt binaries that way, so a full install flagged it and the
+      # rotation below approved a build no image can run.
+      - name: Resolve the requested version into the lockfile
         env:
           PACKAGE: ${{ inputs.package }}
           RESOLVED: ${{ steps.resolve.outputs.resolved }}
@@ -261,7 +274,6 @@ jobs:
         run: |
           set -euo pipefail
           npm install "${PACKAGE}@${RESOLVED}" "${SAVE_FLAG}" "${PREFIX_FLAG}" --package-lock-only --ignore-scripts --no-audit --no-fund
-          npm ci --ignore-scripts --no-audit --no-fund
 
       # Install scripts stay blocked until the exact name@version is pinned, so
       # a bump that skips this leaves the native bindings unbuilt and fails E2E
@@ -270,10 +282,88 @@ jobs:
       - name: Rotate the install-script allowlist
         run: node scripts/check-allow-scripts.mjs --fix
 
+      # The release-signal guard reads the title this run is about to use,
+      # which nothing on the pull request can check before that pull request
+      # exists. It works by comparing manifests, so it catches a changed range;
+      # a bump that only moves the lockfile is caught by the shipped-type check
+      # further up instead. The manifest is final once the pin is rotated.
+      - name: Confirm the title carries the release signal the bump needs
+        env:
+          TITLE: ${{ steps.resolve.outputs.title }}
+        run: node scripts/check-release-signal.mjs --title "${TITLE}" --base HEAD
+
+      # publish accepts no manifest or lockfile but these two. The artifact
+      # carrying them can be replaced by package code running in generate, so
+      # their digests travel as job outputs instead, which nothing can change
+      # once this job has ended.
+      - name: Record what the bump settled
+        id: settled
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- package.json package-lock.json; then
+            echo "changed=false" >> "${GITHUB_OUTPUT}"
+            echo "::notice::Already at the requested version; nothing to do."
+            exit 0
+          fi
+          manifest="$(sha256sum package.json)"
+          lockfile="$(sha256sum package-lock.json)"
+          {
+            echo "changed=true"
+            echo "manifest=${manifest%% *}"
+            echo "lockfile=${lockfile%% *}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Hand the settled manifest and lockfile on
+        if: steps.settled.outputs.changed == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: bump-expected
+          path: |
+            package.json
+            package-lock.json
+          if-no-files-found: error
+          retention-days: 1
+
+  generate:
+    name: Generate the bump
+    needs: prepare
+    if: needs.prepare.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ needs.prepare.outputs.base }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: bump-expected
+          path: ${{ runner.temp }}/expected
+
+      # `npm ci` installs exactly the lockfile prepare settled, so the bump is
+      # resolved once and cannot drift if the registry moves between jobs. It
+      # fetches every tarball, checks it against the lockfile and installs the
+      # tools the gates below run, and it never writes the lockfile.
+      # --ignore-scripts keeps install scripts from running at all: nothing
+      # here builds or tests anything, and the pin rotation read
+      # `hasInstallScript` out of the lockfile. It does not make this job free
+      # of package code — the gates run tools out of node_modules — which is
+      # why it holds no credential and hands its result over only as a patch.
+      - name: Install the settled lockfile
+        run: |
+          set -euo pipefail
+          cp "${RUNNER_TEMP}/expected/package.json" "${RUNNER_TEMP}/expected/package-lock.json" .
+          npm ci --ignore-scripts --no-audit --no-fund
+
       # renderTechStack reads dependency versions straight out of package.json,
       # so bumping any version the README advertises leaves the meta:tech-stack
       # fragment stale and fails the Documentation Quality gate. This has to run
-      # after the manifest is final, which means after the pin rotation above.
+      # after the manifest is final, which means after the pin rotation in
+      # prepare.
       #
       # Both READMEs are restored from HEAD first so that their only possible
       # diff is the renderer's own output. An approved install script that
@@ -290,64 +380,119 @@ jobs:
           done
           npm run meta:render
 
-      # Every artefact repaired above is gated in CI, so those same gates run
-      # here: a repair that did not take must end the run rather than open a
-      # pull request that is red on arrival. The release-signal guard is in the
-      # list because it reads the title this run is about to use, which nothing
-      # on the pull request can check before that pull request exists. It works
-      # by comparing manifests, so it catches a changed range; a bump that only
-      # moves the lockfile is caught by the section check further up instead.
+      # The pin rotated in prepare and the fragments rendered above are both
+      # gated in CI, so those same gates run here: a repair that did not take
+      # must end the run rather than open a pull request that is red on
+      # arrival.
       #
       # Semantic gates — audit, licences, unit tests, E2E — cannot be repaired
       # by regenerating a file, so they stay with the pull request's own CI,
       # which reports them accurately. This list therefore covers what this
       # workflow generates, not every gate in pr.yml.
       - name: Verify the generated artefacts satisfy their gates
-        env:
-          TITLE: ${{ steps.resolve.outputs.title }}
         run: |
           set -euo pipefail
           npm run meta:markers
           npm run meta:check
           npm run lint:allow-scripts
           npm run lint:docs
-          node scripts/check-release-signal.mjs --title "${TITLE}" --base HEAD
 
-      - name: Confirm the bump touched only its expected files
-        id: diff
+      # Every option git config could change about the output is fixed on the
+      # command line, so the patch is the plain unified diff the verifier in
+      # the publish job expects, whatever the runner's configuration says.
+      - name: Write the bump as a patch
         run: |
           set -euo pipefail
-          if git diff --quiet -- package.json package-lock.json; then
-            echo "changed=false" >> "${GITHUB_OUTPUT}"
-            echo "::notice::Already at the requested version; nothing to do."
-            exit 0
-          fi
-          unexpected="$(git status --porcelain | grep -v -E '^ M (package\.json|package-lock\.json|README\.md|README\.docker-hub\.md)$' || true)"
-          if [ -n "${unexpected}" ]; then
-            echo "::error::The install touched unexpected paths:"
-            echo "${unexpected}"
-            exit 1
-          fi
-          echo "changed=true" >> "${GITHUB_OUTPUT}"
+          git add -u
+          git diff --cached --no-color --no-ext-diff --no-textconv --no-renames --src-prefix=a/ --dst-prefix=b/ > "${RUNNER_TEMP}/bump.patch"
+          git --no-pager diff --cached --stat
+
+      - name: Hand the patch to the publish job
+        uses: actions/upload-artifact@v7
+        with:
+          name: bump-patch
+          path: ${{ runner.temp }}/bump.patch
+          if-no-files-found: error
+          retention-days: 1
+
+  # Skipped along with generate when there is nothing to bump.
+  publish:
+    name: Open the pull request
+    needs: [prepare, generate]
+    runs-on: ubuntu-latest
+    steps:
+      # The verifier comes from the commit this run was dispatched from, like
+      # the workflow itself. The patch is applied to a second checkout, of the
+      # base prepare pinned, which is what the pull request is opened against.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ needs.prepare.outputs.base }}
+          path: target
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: bump-expected
+          path: ${{ runner.temp }}/expected
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: bump-patch
+          path: ${{ runner.temp }}/bump
+
+      # Package code running in generate can replace an artifact of this run,
+      # so these files are held to the digests prepare recorded as job outputs.
+      # Every artifact is downloaded before this check, so none can overwrite
+      # the files once they have passed it.
+      - name: Confirm the expected files are the ones prepare settled
+        env:
+          MANIFEST_SHA: ${{ needs.prepare.outputs.manifest }}
+          LOCKFILE_SHA: ${{ needs.prepare.outputs.lockfile }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' "${MANIFEST_SHA}" package.json "${LOCKFILE_SHA}" package-lock.json > "${RUNNER_TEMP}/expected.sha256"
+          cd "${RUNNER_TEMP}/expected"
+          sha256sum --check --strict "${RUNNER_TEMP}/expected.sha256"
+
+      # The patch was written by a job that ran package code, so nothing about
+      # it is taken on trust. The verifier refuses any patch that is not a
+      # plain edit of package.json, the lockfile or the two READMEs; applies
+      # it; and refuses the result unless the manifest and lockfile are byte
+      # for byte the ones prepare settled, the lockfile locks the requested
+      # version, and the READMEs changed only inside their generated blocks.
+      # Package and version come from the dispatch and from prepare, never
+      # from generate.
+      - name: Apply the patch only if it is a bump
+        working-directory: target
+        env:
+          PACKAGE: ${{ inputs.package }}
+          RESOLVED: ${{ needs.prepare.outputs.resolved }}
+        run: |
+          set -euo pipefail
+          node "${GITHUB_WORKSPACE}/scripts/verify-bump-patch.mjs" --mode dependency-bump \
+            --package "${PACKAGE}" --version "${RESOLVED}" --patch "${RUNNER_TEMP}/bump/bump.patch" \
+            --expect "${RUNNER_TEMP}/expected"
           git --no-pager diff --stat
 
-      # This is what proves `HUSKY: 0` took effect, rather than assuming it. If
-      # husky ever installed anyway, core.hooksPath would point at .husky/_ and
-      # the push below would silently run all 15 local gates inside a job whose
-      # failure leaves no pull request to inspect.
-      #
-      # It doubles as defence in depth against a planted hook. --ignore-scripts
-      # means no third-party code ran to plant one, but .git is invisible to the
-      # working-tree guard above, so a hook — or a core.hooksPath pointing at
-      # one, or a content filter — would otherwise be invoked by git itself
-      # while committing and pushing, inheriting the token the push needs.
-      # Detecting a hook is the opposite of skipping one, which CLAUDE.md
-      # prohibits outright.
+      # git itself runs hooks while committing and pushing, and content filters
+      # while staging, and both would inherit the token the push needs. Nothing
+      # in this job runs package code to plant one, so this proves it rather
+      # than assuming it — detecting a hook is the opposite of skipping one,
+      # which CLAUDE.md prohibits outright.
       #
       # Both checks read the effective configuration rather than the local file,
       # so a value set globally or on the command line is caught too.
-      - name: Confirm the install left no git hook behind
-        if: steps.diff.outputs.changed == 'true'
+      - name: Confirm no git hook or filter will run
+        working-directory: target
         run: |
           set -euo pipefail
           hooks_path="$(git config --get core.hooksPath || true)"
@@ -370,67 +515,59 @@ jobs:
           # `! -type d` rather than `-type f`, so a symlinked hook is caught too.
           planted="$(find .git/hooks ! -type d ! -name '*.sample')"
           if [ -n "${planted}" ]; then
-            echo "::error::Unexpected git hooks present after the install:"
+            echo "::error::Unexpected git hooks present:"
             echo "${planted}"
             exit 1
           fi
 
       - name: Commit the bump
-        if: steps.diff.outputs.changed == 'true'
+        working-directory: target
         env:
-          BRANCH: ${{ steps.resolve.outputs.branch }}
-          TITLE: ${{ steps.resolve.outputs.title }}
+          BRANCH: ${{ needs.prepare.outputs.branch }}
+          TITLE: ${{ needs.prepare.outputs.title }}
         run: |
           set -euo pipefail
           git config user.name  'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git checkout -b "${BRANCH}"
-          # The guard above already proved the only modified files are the
+          # The verifier already proved the only modified files are the
           # manifest, the lockfile and the two rendered READMEs, so staging
-          # every tracked modification stages exactly that set — and cannot
-          # break on a pathspec if one of those files ever stops existing.
+          # every tracked modification stages exactly that set.
           git add -u
           git commit -m "${TITLE}" -m "Opened by the dependency-bump workflow (run ${GITHUB_RUN_ID})." \
             -m 'Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>'
 
-      # The token is confined to the one step that cannot work without it, so it
-      # is absent from the install, the render and the commit that precede it.
+      # The token is confined to the one step that cannot work without it: a
+      # pull request opened with GITHUB_TOKEN does not raise `pull_request`
+      # events, so every gate in pr.yml would silently be skipped and the bump
+      # would look green without having been tested at all.
       #
-      # Two reviewers asked for a two-job split instead, on the grounds that a
-      # process left running by an install script shares this runner's user and
-      # could read a later step's environment. --ignore-scripts addresses that
-      # specific threat at its root: no install script runs, so none can leave
-      # a process behind.
-      #
-      # It does NOT make this job free of third-party code, and the comment
-      # here used to claim that it did. The verification steps above run
-      # `npm run meta:render`, which imports `yaml`, and `npm run` puts
-      # node_modules/.bin on PATH. So bumping a package that the render path
-      # imports — or one shipping a bin that shadows a later command — still
-      # executes freshly installed code in the job that ends up holding the
-      # token. Closing that needs the split (generate here, push from a job
-      # that installs nothing), which is tracked as follow-up work rather than
-      # bolted onto this PR. Until then the exposure is bounded by the fact
-      # that only a maintainer can dispatch this workflow.
+      # It reaches git through GIT_CONFIG_* environment variables for this one
+      # command, never a URL or a `-c` argument, so it is in no process's
+      # argument list and nothing is left in .git/config afterwards. The
+      # encoded header is a new string Actions does not know to mask, so it is
+      # registered as a secret before use.
       - name: Push the branch and open the pull request
-        if: steps.diff.outputs.changed == 'true'
+        working-directory: target
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           PACKAGE: ${{ inputs.package }}
-          RESOLVED: ${{ steps.resolve.outputs.resolved }}
-          BRANCH: ${{ steps.resolve.outputs.branch }}
-          TITLE: ${{ steps.resolve.outputs.title }}
+          RESOLVED: ${{ needs.prepare.outputs.resolved }}
+          BRANCH: ${{ needs.prepare.outputs.branch }}
+          TITLE: ${{ needs.prepare.outputs.title }}
         run: |
           set -euo pipefail
           title="${TITLE}"
 
-          # The remote is credential-free by design, so the token is supplied
-          # for this one command rather than left in .git/config for the whole
-          # job. Actions masks it in the log.
-          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
-            "HEAD:refs/heads/${BRANCH}"
+          auth="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
+          echo "::add-mask::${auth}"
+          GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0='http.https://github.com/.extraheader' \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth}" \
+            git push origin "HEAD:refs/heads/${BRANCH}"
 
           gh pr create \
+            --repo "${GITHUB_REPOSITORY}" \
             --title "${title}" \
             --base main \
             --head "${BRANCH}" \
@@ -447,19 +584,21 @@ jobs:
 
           ## What ran on the runner
 
-          - \`npm install ${PACKAGE}@${RESOLVED} --package-lock-only\` regenerated
-            \`package-lock.json\` from registry metadata, and \`npm ci\` then
-            fetched every tarball and checked it against that lockfile.
-          - \`check-allow-scripts.mjs --fix\` rotated the install-script pin.
-          - \`meta:render\` re-rendered the README marker fragments, which carry
-            dependency versions read out of \`package.json\`.
-          - The \`meta:markers\`, \`meta:check\`, \`lint:allow-scripts\` and
-            \`lint:docs\` gates were then re-run and all pass, so this pull request
-            does not arrive with generated files out of sync.
-          - \`check-release-signal.mjs\` confirmed this title carries the release
-            signal the changed manifest fields require.
-          - The diff was checked to touch only the manifest, the lockfile and the
-            two rendered READMEs.
+          - A job with no credentials resolved \`package.json\` and
+            \`package-lock.json\` for this version from registry metadata alone,
+            running no package code, rotated the install-script pin, and
+            confirmed this title carries the release signal the changed
+            manifest fields require.
+          - A second job with no credentials installed that lockfile, fetching
+            every tarball and checking it against the lockfile, re-rendered the
+            README marker fragments, and re-ran the \`meta:markers\`,
+            \`meta:check\`, \`lint:allow-scripts\` and \`lint:docs\` gates, which
+            all pass.
+          - A third job, which installed nothing, opened this pull request. It
+            took the second job's result only as a patch, applied through
+            \`verify-bump-patch.mjs\`, which accepts it only if \`package.json\`
+            and \`package-lock.json\` match what the first job resolved byte for
+            byte and the READMEs changed only inside their generated blocks.
 
           Everything else is deliberately left to CI on this pull request, which is
           the real validation: build, type-checks, unit and mocked E2E suites,
