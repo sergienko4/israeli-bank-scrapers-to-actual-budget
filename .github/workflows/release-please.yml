@@ -7,8 +7,8 @@ on:
 
 # release-please-action passes `secrets.RELEASE_TOKEN` explicitly and the
 # badge job uses `secrets.GIST_SECRET` for the external gist - neither
-# needs GITHUB_TOKEN write scopes. `contents: read` covers the checkout
-# step, nothing more.
+# needs GITHUB_TOKEN write scopes. `contents: read` covers the test-count
+# checkout, nothing more.
 permissions:
   contents: read
 
@@ -23,8 +23,13 @@ jobs:
           config-file: config/release-please/config.json
           manifest-file: config/release-please/manifest.json
 
-  update-badge:
+  # Runs the test suites, which is package code, so it holds no secret the
+  # badges need and hands on nothing but the two counts.
+  count-tests:
     runs-on: ubuntu-latest
+    outputs:
+      unit: ${{ steps.counts.outputs.unit }}
+      e2e: ${{ steps.counts.outputs.e2e }}
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/ci/setup
@@ -45,11 +50,35 @@ jobs:
           E2E_TELEGRAM_BOT_TOKEN: ${{ secrets.E2E_TELEGRAM_BOT_TOKEN }}
           E2E_TELEGRAM_CHAT_ID: ${{ secrets.E2E_TELEGRAM_CHAT_ID }}
       - name: Extract test counts
+        id: counts
         run: |
-          UNIT=$(jq '.numTotalTests' test-results.json)
-          E2E=$(jq '.numTotalTests' e2e-results.json)
-          echo "UNIT_COUNT=$UNIT" >> $GITHUB_ENV
-          echo "E2E_COUNT=$E2E" >> $GITHUB_ENV
+          set -euo pipefail
+          unit="$(jq '.numTotalTests' test-results.json)"
+          e2e="$(jq '.numTotalTests' e2e-results.json)"
+          {
+            echo "unit=${unit}"
+            echo "e2e=${e2e}"
+          } >> "${GITHUB_OUTPUT}"
+
+  # Holds GIST_SECRET, so it checks nothing out and runs no package code. The
+  # counts come from a job that did, so each must be a plain number before it
+  # is published.
+  update-badge:
+    needs: count-tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the test counts are plain numbers
+        env:
+          UNIT: ${{ needs.count-tests.outputs.unit }}
+          E2E: ${{ needs.count-tests.outputs.e2e }}
+        run: |
+          set -euo pipefail
+          for count in "${UNIT}" "${E2E}"; do
+            if [[ ! "${count}" =~ ^[0-9]{1,6}$ ]]; then
+              echo '::error::A test count from count-tests is not a plain number.'
+              exit 1
+            fi
+          done
       - name: Update unit test badge
         uses: schneegans/dynamic-badges-action@v1.9.0
         with:
@@ -57,7 +86,7 @@ jobs:
           gistID: 2860e2ffec3d5919e4b658fed5ce4e5e
           filename: actual-budget-importer-test-count.json
           label: unit tests
-          message: "${{ env.UNIT_COUNT }} passed"
+          message: "${{ needs.count-tests.outputs.unit }} passed"
           color: brightgreen
       - name: Update E2E test badge
         uses: schneegans/dynamic-badges-action@v1.9.0
@@ -66,5 +95,5 @@ jobs:
           gistID: 2860e2ffec3d5919e4b658fed5ce4e5e
           filename: actual-budget-importer-e2e-count.json
           label: e2e tests
-          message: "${{ env.E2E_COUNT }} passed"
+          message: "${{ needs.count-tests.outputs.e2e }} passed"
           color: blue

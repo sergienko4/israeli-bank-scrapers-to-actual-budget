@@ -216,7 +216,7 @@ outcomes:
   rotation comment asks for a review, and merging by hand is how that review
   is recorded. The same applies when the workflow cannot read Dependabot's
   update metadata, cannot classify one of the updates, or finds a commit it
-  cannot prove came from Dependabot or the meta-render job — it fails closed
+  cannot prove came from Dependabot or the meta-render workflow — it fails closed
   rather than guessing.
 
 Auto-merge never updates a branch on its own, so the same workflow posts

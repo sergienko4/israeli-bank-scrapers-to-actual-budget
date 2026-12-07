@@ -2130,8 +2130,6 @@ describe('PR Pipeline audit decoupling', () => {
 describe('privileged jobs run no package code', () => {
   /** Jobs on main that still run package code; the fix for each removes it. */
   const KNOWN_FINDINGS = [
-    'dependabot-meta-render.yml:render',
-    'release-please.yml:update-badge',
     'release.yml:build',
   ];
 
@@ -2223,9 +2221,11 @@ describe('privileged jobs run no package code', () => {
 
   it.each([
     'dependabot-auto-merge.yml:automerge',
+    'dependabot-meta-render.yml:push',
     'dependency-bump.yml:publish',
     'lockfile-refresh.yml:refresh',
     'release-please.yml:release-please',
+    'release-please.yml:update-badge',
     'release.yml:publish',
   ])('checks %s on main and finds nothing', (job) => {
     expect(privilegeFindings(ROOT)[job]).toEqual([]);
@@ -2707,5 +2707,100 @@ describe('dependency bump pushes only what a job without package code settled', 
     expect(script).not.toMatch(/https:\/\/[^\s"]*@/);
     expect(script).not.toMatch(/\s-c\s+["']?http\./);
     expect(script).toMatch(/GIT_CONFIG_VALUE_0=/);
+  });
+});
+
+describe('meta render pushes only what a job without package code settled', () => {
+  const workflow = parse(readFileSync(join(ROOT, '.github/workflows/dependabot-meta-render.yml'), 'utf8')) as {
+    jobs: Record<string, IJob>;
+  };
+
+  /**
+   * Reads a job, or an empty one when the workflow has none by that id.
+   * @param id - Job id.
+   * @returns The job.
+   */
+  const job = (id: string): IJob => workflow.jobs[id] ?? { steps: [] };
+  const resolver = job('resolve');
+  const push = job('push');
+
+  /**
+   * Finds the first step whose script matches.
+   * @param from - Workflow job.
+   * @param pattern - What the step's `run:` must match.
+   * @returns The step's index, or -1.
+   */
+  const stepRunning = (from: IJob, pattern: RegExp): number => from.steps.findIndex((step) => pattern.test(step.run ?? ''));
+
+  it('resolves the pull request with no checkout, package tool or secret, so its outputs can be trusted', () => {
+    const scripts = resolver.steps.map((step) => step.run ?? '').join('\n');
+
+    expect(resolver.steps.flatMap((step) => (step.uses === undefined ? [] : [step.uses]))).toEqual([]);
+    expect(scripts).not.toMatch(/(?<![\w.-])(?:npm|npx|node|yarn|pnpm|corepack|bun|deno)(?![a-z0-9-])/i);
+    expect(JSON.stringify(resolver)).not.toMatch(/\bsecrets\b/);
+    expect(Object.keys(resolver.outputs ?? {}).sort()).toEqual(['head_ref', 'head_sha', 'number', 'skip']);
+  });
+
+  it('pushes the head and branch resolve settled, never an output of the job that runs package code', () => {
+    const target = push.steps.find((step) => step.with?.path === 'target');
+    const text = JSON.stringify(push);
+
+    expect(text).not.toMatch(/needs\.render\.outputs/);
+    expect(target?.with?.ref).toBe('${{ needs.resolve.outputs.head_sha }}');
+    expect(text).toContain('needs.resolve.outputs.head_ref');
+  });
+
+  it('commits only a render the verifier accepted', () => {
+    const verify = stepRunning(push, /verify-bump-patch\.mjs" --mode meta-render\b/);
+    const commit = stepRunning(push, /git commit\b/);
+    const downloads = push.steps.flatMap((step, index) => (step.uses?.startsWith('actions/download-artifact@') ? [index] : []));
+
+    expect(verify).toBeGreaterThan(-1);
+    expect(verify).toBeLessThan(commit);
+    expect(downloads).toEqual([expect.any(Number)]);
+    expect(downloads[0]).toBeLessThan(verify);
+    expect(push.steps[verify]?.if).toBeUndefined();
+    expect(push.steps[verify]?.['continue-on-error']).toBeUndefined();
+  });
+
+  it('hands the token only to the push and the review request, and keeps it out of every URL and argument', () => {
+    const holders = push.steps.filter((step) =>
+      [...JSON.stringify(step).matchAll(/\$\{\{(.*?)\}\}/g)].some(([, body]) => SECRET_READ.test(body ?? '')),
+    );
+    const pushing = holders.find((step) => /\bgit push\b/.test(step.run ?? ''))?.run ?? '';
+
+    expect(holders.map((step) => step.env?.GH_TOKEN)).toEqual(['${{ secrets.RELEASE_TOKEN }}', '${{ secrets.RELEASE_TOKEN }}']);
+    expect(pushing).not.toMatch(/https:\/\/[^\s"]*@/);
+    expect(pushing).not.toMatch(/\s-c\s+["']?http\./);
+    expect(pushing).toMatch(/GIT_CONFIG_VALUE_0=/);
+  });
+});
+
+describe('release please publishes test counts without running package code beside the gist secret', () => {
+  const workflow = parse(readFileSync(join(ROOT, '.github/workflows/release-please.yml'), 'utf8')) as {
+    jobs: Record<string, IJob>;
+  };
+  const badge = workflow.jobs['update-badge'] ?? { steps: [] };
+  const check: IStep = badge.steps.find((step) => step.run !== undefined) ?? {};
+
+  it('takes the counts from the job that runs the tests, and checks them before any badge', () => {
+    const messages = badge.steps.flatMap((step) => (step.uses?.startsWith('schneegans/dynamic-badges-action@') ? [step.with?.message] : []));
+
+    expect(badge.needs).toBe('count-tests');
+    expect(badge.steps.indexOf(check)).toBe(0);
+    expect(check.env).toEqual({ UNIT: '${{ needs.count-tests.outputs.unit }}', E2E: '${{ needs.count-tests.outputs.e2e }}' });
+    expect(messages).toEqual(['${{ needs.count-tests.outputs.unit }} passed', '${{ needs.count-tests.outputs.e2e }} passed']);
+  });
+
+  describe.skipIf(!CAN_RUN)('publishes only plain counts', () => {
+    it.each([
+      ['123', '4', 0],
+      ['12 passed', '4', 1],
+      ['123', '', 1],
+      ['1234567', '4', 1],
+      ['1\n2', '4', 1],
+    ])('unit %j and e2e %j exit %i', (unit, e2e, status) => {
+      expect(runStep(check, { env: { UNIT: unit, E2E: e2e } }).status).toBe(status);
+    });
   });
 });

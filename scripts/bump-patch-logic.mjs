@@ -29,10 +29,18 @@
  *
  * Standard library only: this runs in the job holding the token, where
  * nothing from the registry may load.
+ *
+ * `.github/workflows/dependabot-meta-render.yml` uses the same shape checks
+ * for its own patch, which re-renders every generated README block and may
+ * touch nothing else: it holds no bump to compare against, so only the
+ * READMEs cross, and only their generated blocks may differ.
  */
 
 /** The files a dependency bump may change, and the only ones a patch may name. */
 export const BUMP_PATHS = Object.freeze(['package.json', 'package-lock.json', 'README.md', 'README.docker-hub.md']);
+
+/** The files a meta re-render may change: the READMEs its generated blocks live in. */
+export const RENDER_PATHS = Object.freeze(['README.md', 'README.docker-hub.md']);
 
 /**
  * The version shape the workflow resolves a request to: exact, with an optional
@@ -156,7 +164,7 @@ function readFile(lines, start, allowed) {
   const header = DIFF_HEADER.exec(lines[start]);
   if (header === null || header[1] !== header[2]) return { next: start, error: `has unexpected text at line ${start + 1}` };
   const path = header[1];
-  if (!allowed.includes(path)) return { next: start, error: `changes ${path}, which a dependency bump may not touch` };
+  if (!allowed.includes(path)) return { next: start, error: `changes ${path}, which this patch may not touch` };
   let at = start + 1;
   for (; at < lines.length && !lines[at].startsWith('--- '); at += 1) {
     const refusal = headerRefusal(lines[at]);
@@ -279,6 +287,16 @@ export function unexpectedChanges(entries, allowed) {
 }
 
 /**
+ * Empties the generated README blocks a caller expects to be re-rendered, keeping their markers.
+ * @param {string} text the README
+ * @param {(name: string) => boolean} rerendered whether a block, by name, may change
+ * @returns {string} the README with those blocks emptied
+ */
+function outsideBlocks(text, rerendered) {
+  return text.replace(MARKER_BLOCK, (block, start, name, end) => (rerendered(name) ? `${start}${end}` : block));
+}
+
+/**
  * Checks a README changed only inside the generated blocks a bump re-renders.
  * @param {string} path the README's path, for the message
  * @param {string} beforeText the README before the bump
@@ -286,6 +304,19 @@ export function unexpectedChanges(entries, allowed) {
  * @returns {string[]} why it changed elsewhere, if it did
  */
 export function readmeErrors(path, beforeText, afterText) {
-  const outside = (text) => text.replace(MARKER_BLOCK, (block, start, name, end) => (BUMP_BLOCKS.has(name) ? `${start}${end}` : block));
+  const outside = (text) => outsideBlocks(text, (name) => BUMP_BLOCKS.has(name));
   return outside(beforeText) === outside(afterText) ? [] : [`${path} changed outside the meta:tech-stack block a bump re-renders`];
+}
+
+/**
+ * Checks a README changed only inside its generated blocks, every one of which a meta re-render redraws.
+ * Markers count as outside, so a block cannot be widened, renamed or removed.
+ * @param {string} path the README's path, for the message
+ * @param {string} beforeText the README before the re-render
+ * @param {string} afterText the README after it
+ * @returns {string[]} why it changed elsewhere, if it did
+ */
+export function renderedReadmeErrors(path, beforeText, afterText) {
+  const outside = (text) => outsideBlocks(text, () => true);
+  return outside(beforeText) === outside(afterText) ? [] : [`${path} changed outside its generated meta: blocks`];
 }

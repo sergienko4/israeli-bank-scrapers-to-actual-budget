@@ -224,17 +224,27 @@ Two constraints shape the trigger and the token:
 The commit subject carries `[dependabot skip]` so Dependabot keeps rebasing the
 branch.
 
-Privilege containment — the job is privileged, so **no head-supplied code
-executes**. It checks out the default branch, installs from the default
-branch's lockfile with `--ignore-scripts`, overlays only data files
-(`package.json`, `README.md`, `README.docker-hub.md`) from the head, and invokes
-the renderer through `node` rather than `npm run`. The head tree is restored
-only after the last step that executes anything, purely to parent the commit.
-The job skips (successfully, without rendering) unless the PR is open, authored
-by `dependabot[bot]`, headed in this repository, changes `package.json`, and
-changes nothing outside the manifest and the two rendered documents. The push
-is never forced, so a concurrent Dependabot rebase rejects it and the next run
-renders the newer head.
+Privilege containment — **no head-supplied code executes**, and the job that
+runs package code holds no secret. Three jobs split the work:
+
+- **`resolve`** reads the pull request through the API with the read-only
+  `GITHUB_TOKEN`, checking nothing out. The run skips (successfully, without
+  rendering) unless the PR is open, authored by `dependabot[bot]`, headed in
+  this repository, changes `package.json`, and changes nothing outside the
+  manifest and the two rendered documents.
+- **`render`** holds no secret. It checks out the default branch, installs from
+  the default branch's lockfile with `--ignore-scripts`, overlays only data
+  files (`package.json`, `README.md`, `README.docker-hub.md`) from the head,
+  invokes the renderer through `node` rather than `npm run`, and hands the
+  result on as a patch.
+- **`push`** holds `RELEASE_TOKEN` and runs no package code. It applies the
+  patch to a fresh checkout of the head `resolve` settled, only if
+  `scripts/verify-bump-patch.mjs --mode meta-render` finds it changes nothing
+  but the READMEs' generated blocks, then rotates the `allowScripts` pins
+  itself and commits.
+
+The push is never forced, so a concurrent Dependabot rebase rejects it and the
+next run renders the newer head.
 
 ### Dependabot auto-merge
 
@@ -262,7 +272,7 @@ is unclassified and skipped.
 
 It runs on `workflow_run` after `PR Pipeline` completes, on a push to `main`,
 every six hours, and on `workflow_dispatch` with a PR number. The same two
-constraints as the meta-render job apply: `workflow_run` is the documented way
+constraints as the meta-render workflow apply: `workflow_run` is the documented way
 to reach secrets for a Dependabot-created PR, and every write uses
 `RELEASE_TOKEN`, whose owner is the code owner the ruleset requires a review
 from.
