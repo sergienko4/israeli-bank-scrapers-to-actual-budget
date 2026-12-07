@@ -3,6 +3,12 @@
  * used by {@link TelegramPoller}. Owns message classification, chat-id and
  * sender filtering, and dispatch fan-out (text vs photo vs callback).
  *
+ * Updates are handled one at a time, in order. When a handler fails, the
+ * batch stops at that update and asks the poll loop to wait and fetch it
+ * again; on its third failure the update is skipped and the chat is told. One
+ * update that keeps failing therefore cannot stall the bot, and the updates
+ * before it are not handled twice.
+ *
  * Extracted from {@link TelegramPoller} (PR 7) so the routing surface is
  * independently testable.
  */
@@ -16,7 +22,14 @@ import type {
 import { succeed } from '../Types/Index.js';
 import { errorMessage, mapInOrder } from '../Utils/Index.js';
 import { type AllowedUserIds, isAuthorizedSender } from './Telegram/TelegramSenderPolicy.js';
+import { computeBackoff } from './TelegramPollBackoff.js';
 import type TelegramPollHttp from './TelegramPollHttp.js';
+
+/** Tries an update gets before it is skipped. */
+const MAX_UPDATE_ATTEMPTS = 3;
+
+/** Tells the chat the bot gave up on an update, without repeating it. */
+const SKIP_NOTICE = '⚠️ That request could not be completed. Send it again if you still need it.';
 
 /** Async callback invoked with the text body of an incoming message or callback_data. */
 export type TextHandler = (
@@ -41,14 +54,46 @@ export interface IDispatcherConfig {
    * batch. A read that throws counts as an empty list.
    */
   readAllowedUserIds?: AllowedUserIdsReader;
+  /**
+   * Failed tries per update_id. The poll run owns it, so the count carries
+   * over from one batch to the next.
+   */
+  attempts: Map<number, number>;
   onText: TextHandler;
   onPhoto?: PhotoHandler;
 }
 
+/** An update that failed and is to be fetched and tried again after a wait. */
+export interface IUpdateRetry {
+  /** Names the update, the attempt and the error, never the message content. */
+  readonly detail: string;
+  /** Milliseconds to wait before fetching the update again. */
+  readonly afterMs: number;
+}
+
 /** Result of one TelegramUpdateDispatcher.apply call. */
 export interface IApplyResult {
-  /** Next poll offset; absent when no updates were dispatched. */
+  /** Next poll offset; absent when no update was handled or skipped. */
   nextOffset?: number;
+  /** Set when the batch stopped at an update that is to be tried again. */
+  retry?: IUpdateRetry;
+}
+
+/** How one update settled: done moves the offset past it, retry ends the batch. */
+type UpdateStep =
+  | { readonly kind: 'done'; readonly nextOffset: number }
+  | { readonly kind: 'retry'; readonly retry: IUpdateRetry };
+
+/**
+ * Names an update's kind for the skip log line.
+ *
+ * @param update - The skipped update.
+ * @returns `callback`, `photo` or `text`.
+ */
+function describeKind(update: ITelegramUpdate): 'callback' | 'photo' | 'text' {
+  if (update.callback_query) return 'callback';
+  if (update.message?.photo?.length) return 'photo';
+  return 'text';
 }
 
 /** Routes Telegram updates to text / photo / callback handlers. */
@@ -68,11 +113,12 @@ export default class TelegramUpdateDispatcher {
   ) {}
 
   /**
-   * Applies a batch of Telegram updates, returning the latest offset (one
-   * past the last update_id) so the caller can advance its poll cursor.
+   * Applies a batch of Telegram updates in order. Returns the offset just
+   * past the last update handled or skipped, and, when the batch stopped at a
+   * failed update, how long to wait before fetching it again.
    *
    * @param data - Parsed ITelegramApiResponse from a getUpdates call.
-   * @returns Procedure with the next offset (omitted when no updates).
+   * @returns Procedure with the next offset (omitted when none settled) and any retry.
    */
   public async apply(
     data: ITelegramApiResponse
@@ -81,35 +127,88 @@ export default class TelegramUpdateDispatcher {
       return succeed({});
     }
     this._allowed = null;
-    const nextOffset = await this.processUpdatesSequentially(data.result);
-    return succeed({ nextOffset });
+    const applied = await this.processUpdatesSequentially(data.result);
+    return succeed(applied);
   }
 
   /**
-   * Iteratively processes updates in order, advancing the offset for each one.
+   * Processes updates in order, stopping at the first one to be tried again.
    *
    * @param updates - The array of ITelegramUpdate objects to process.
-   * @returns The offset to use for the next poll (one past the last update_id).
+   * @returns The offset past the last settled update, and the retry that stopped the batch.
    */
   private async processUpdatesSequentially(
     updates: ITelegramUpdate[]
-  ): Promise<number> {
-    let nextOffset = 0;
-    const offsets = mapInOrder(updates, update => this.processSingleUpdate(update));
-    for await (const offset of offsets) nextOffset = offset;
-    return nextOffset;
+  ): Promise<IApplyResult> {
+    let nextOffset: number | undefined;
+    const steps = mapInOrder(updates, update => this.processSingleUpdate(update));
+    for await (const step of steps) {
+      if (step.kind === 'retry') return { nextOffset, retry: step.retry };
+      nextOffset = step.nextOffset;
+    }
+    return { nextOffset };
   }
 
   /**
    * Processes a single Telegram update: message and/or callback query.
    *
    * @param update - The ITelegramUpdate to process.
-   * @returns The poll offset just past this update.
+   * @returns Done with the offset past it, or a retry when a handler failed.
    */
-  private async processSingleUpdate(update: ITelegramUpdate): Promise<number> {
-    await this.dispatchMessage(update.message);
-    await this.dispatchCallbackQuery(update.callback_query);
-    return update.update_id + 1;
+  private async processSingleUpdate(update: ITelegramUpdate): Promise<UpdateStep> {
+    try {
+      await this.dispatchMessage(update.message);
+      await this.dispatchCallbackQuery(update.callback_query);
+    } catch (error: unknown) {
+      return await this.handleFailure(update, error);
+    }
+    return this.settle(update);
+  }
+
+  /**
+   * Counts a failed try: asks for a retry after a growing wait, or skips the
+   * update once it has failed MAX_UPDATE_ATTEMPTS times.
+   *
+   * @param update - The update whose handler failed.
+   * @param error - What the handler threw.
+   * @returns A retry step, or the done step past the skipped update.
+   */
+  private async handleFailure(update: ITelegramUpdate, error: unknown): Promise<UpdateStep> {
+    const id = update.update_id;
+    const attempt = (this.config.attempts.get(id) ?? 0) + 1;
+    if (attempt >= MAX_UPDATE_ATTEMPTS) return await this.skip(update);
+    this.config.attempts.set(id, attempt);
+    const tries = `${String(attempt)}/${String(MAX_UPDATE_ATTEMPTS)}`;
+    const detail = `update ${String(id)} failed (attempt ${tries}): ${errorMessage(error)}`;
+    return { kind: 'retry', retry: { detail, afterMs: computeBackoff(attempt) } };
+  }
+
+  /**
+   * Gives up on an update: logs it without its content, tells the chat
+   * (best-effort) and moves past it.
+   *
+   * @param update - The update that failed on every try.
+   * @returns The done step past the update.
+   */
+  private async skip(update: ITelegramUpdate): Promise<UpdateStep> {
+    getLogger().warn('Telegram update skipped after repeated failures', {
+      event: 'telegram-update-skipped',
+      updateId: update.update_id,
+      updateKind: describeKind(update),
+    });
+    await this.http.sendMessage(this.config.chatId, SKIP_NOTICE);
+    return this.settle(update);
+  }
+
+  /**
+   * Moves past an update that was handled or skipped, forgetting its failed tries.
+   *
+   * @param update - The settled update.
+   * @returns The done step with the offset just past the update.
+   */
+  private settle(update: ITelegramUpdate): UpdateStep {
+    this.config.attempts.delete(update.update_id);
+    return { kind: 'done', nextOffset: update.update_id + 1 };
   }
 
   /**
@@ -233,10 +332,9 @@ export default class TelegramUpdateDispatcher {
   }
 
   /**
-   * Throws if a handler returned an unsuccessful Procedure so the outer
-   * poll cycle applies backoff and the offset is NOT advanced (preventing
-   * silent update loss). Tolerates legacy/test handlers that resolve to
-   * undefined instead of a Procedure.
+   * Throws if a handler returned an unsuccessful Procedure, so the update
+   * counts as a failed try and the batch stops there to retry it. Tolerates
+   * legacy/test handlers that resolve to undefined instead of a Procedure.
    *
    * @param result - The Procedure result from a handler (or undefined).
    * @returns Nothing — throws on unsuccessful Procedure.

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Mock } from 'vitest';
 import TelegramPoller, { type IPollerIdentity } from '../../src/Services/TelegramPoller.js';
 import type { AllowedUserIdsReader } from '../../src/Services/TelegramUpdateDispatcher.js';
-import type { Procedure } from '../../src/Types/Index.js';
+import type { ITelegramUpdate, Procedure } from '../../src/Types/Index.js';
 import { fail, succeed } from '../../src/Types/Index.js';
 import { fakeTelegramConfig } from '../helpers/factories.js';
 
@@ -1063,7 +1063,8 @@ describe('TelegramPoller', () => {
       await flushAsyncWork();
 
       expect(mockLogger.debug).toHaveBeenCalledWith(
-        'Telegram poll: superseded run ended (error: Telegram handler returned unsuccessful Procedure)'
+        'Telegram poll: superseded run ended (update 42 failed (attempt 1/3): '
+        + 'Telegram handler returned unsuccessful Procedure)'
       );
       expect(mockLogger.warn).not.toHaveBeenCalled();
       poller.stop();
@@ -1107,6 +1108,177 @@ describe('TelegramPoller', () => {
 
       expect(await run).toMatchObject({ success: true, data: { status: 'superseded' } });
       expect(telegram.polls).toHaveLength(0);
+    });
+  });
+
+  // Telegram re-sends an update on every getUpdates until a later offset
+  // confirms it. These tests pin that one update whose handler keeps failing
+  // can neither stall the bot, replay the commands queued around it, nor trip
+  // the poll error breaker.
+  describe('an update whose handler keeps failing', () => {
+    const SKIP_NOTICE = '⚠️ That request could not be completed. Send it again if you still need it.';
+
+    /** @returns The current fake-clock time in Telegram's whole-second format. */
+    const nowSeconds = (): number => Math.floor(Date.now() / 1000);
+
+    /**
+     * A press on a receipt's Confirm button that outlived the receipt, as after
+     * a restart: the import flow has nothing left to confirm and fails.
+     *
+     * @param updateId - Telegram update_id.
+     * @returns A callback_query update in the private chat.
+     */
+    const staleConfirm = (updateId: number): ITelegramUpdate => ({
+      update_id: updateId,
+      callback_query: {
+        id: `cb-${String(updateId)}`, from: OWNER, data: 'receipt_confirm',
+        message: { chat: { id: 999 }, date: nowSeconds() - 600 },
+      },
+    });
+
+    /**
+     * @param updateId - Telegram update_id.
+     * @returns The owner's /help, sent after the run started.
+     */
+    const helpCommand = (updateId: number): ITelegramUpdate => ({
+      update_id: updateId,
+      message: { chat: { id: 999 }, from: OWNER, text: '/help', date: nowSeconds() + 5 },
+    });
+
+    /** @returns A handler that answers /help and fails a stale receipt confirm. */
+    const commandHandler = () => vi.fn(
+      (text: string): Promise<Procedure<{ status: string }>> => Promise.resolve(
+        text === 'receipt_confirm' ? fail('incomplete receipt state') : succeed({ status: 'sent' })
+      )
+    );
+
+    /**
+     * A long poll on an empty queue: answers with no updates after 30 s, or
+     * rejects as aborted when the poller stops.
+     *
+     * @param signal - The abort signal the poller sent.
+     * @returns The pending poll response.
+     */
+    const heldPoll = (signal: AbortSignal | null | undefined): Promise<unknown> =>
+      new Promise((resolve, reject) => {
+        const timer = setTimeout(() => { resolve(updatesResponse([])); }, 30_000);
+        signal?.addEventListener('abort', () => {
+          clearTimeout(timer);
+          reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+        }, { once: true });
+      });
+
+    /**
+     * Fakes the Bot API with Telegram's offset rule: getUpdates returns every
+     * queued update at or past the offset, so an update comes back until the
+     * poller asks for a later one. The bot's own messages are recorded.
+     *
+     * @param queued - The updates waiting for the bot, oldest first.
+     * @param sendFails - Whether sending a message rejects.
+     * @returns The getUpdates offsets requested and the message bodies sent.
+     */
+    const fakeBotApi = (queued: readonly ITelegramUpdate[], sendFails = false) => {
+      const offsets: number[] = [];
+      const sent: unknown[] = [];
+      fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+        if (url.includes('/sendMessage')) {
+          if (sendFails) return Promise.reject(new Error('Telegram unreachable'));
+          sent.push(JSON.parse(String(init?.body)));
+          return Promise.resolve({ ok: true });
+        }
+        if (url.includes('/answerCallbackQuery')) return Promise.resolve({ ok: true });
+        const offset = Number(new URL(url).searchParams.get('offset'));
+        if (offset === -1) return updatesResponse([]);
+        offsets.push(offset);
+        const pending = queued.filter((update) => update.update_id >= offset);
+        return pending.length > 0 ? updatesResponse(pending) : heldPoll(init?.signal);
+      });
+      return { offsets, sent };
+    };
+
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('skips it after its third failure, tells the chat, then answers the next command once', async () => {
+      const api = fakeBotApi([staleConfirm(100), helpCommand(101)]);
+      const onMessage = commandHandler();
+      const poller = new TelegramPoller(PRIVATE_CHAT, onMessage);
+      const run = poller.start();
+
+      await vi.advanceTimersByTimeAsync(15_000);
+
+      expect(onMessage.mock.calls.filter(([text]) => text === '/help')).toHaveLength(1);
+      expect(api.offsets).toEqual([0, 0, 0, 102]);
+      expect(api.sent).toEqual([{ chat_id: '999', text: SKIP_NOTICE }]);
+      poller.stop();
+      await run;
+    });
+
+    it('answers a command queued before it exactly once', async () => {
+      const api = fakeBotApi([helpCommand(100), staleConfirm(101)]);
+      const onMessage = commandHandler();
+      const poller = new TelegramPoller(PRIVATE_CHAT, onMessage);
+      const run = poller.start();
+
+      await vi.advanceTimersByTimeAsync(15_000);
+
+      expect(onMessage.mock.calls.filter(([text]) => text === '/help')).toHaveLength(1);
+      expect(api.offsets).toEqual([0, 101, 101, 102]);
+      poller.stop();
+      await run;
+    });
+
+    it('waits 5 s, then 10 s, before trying it again', async () => {
+      const api = fakeBotApi([staleConfirm(100)]);
+      const poller = new TelegramPoller(PRIVATE_CHAT, commandHandler());
+      const run = poller.start();
+      const pollsAfter = async (ms: number): Promise<number> => {
+        await vi.advanceTimersByTimeAsync(ms);
+        return api.offsets.length;
+      };
+
+      const polls = [await pollsAfter(4_999), await pollsAfter(1), await pollsAfter(9_999), await pollsAfter(1)];
+
+      expect(polls).toEqual([1, 2, 2, 4]);
+      expect(mockLogger.warn.mock.calls.slice(0, 2)).toEqual([
+        ['⚠️  Telegram update 100 failed (attempt 1/3): '
+          + 'Telegram handler returned unsuccessful Procedure — retrying in 5s'],
+        ['⚠️  Telegram update 100 failed (attempt 2/3): '
+          + 'Telegram handler returned unsuccessful Procedure — retrying in 10s'],
+      ]);
+      poller.stop();
+      await run;
+    });
+
+    it('never trips the poll error breaker, however many of them are queued', async () => {
+      const queued = Array.from({ length: 70 }, (_, index) => staleConfirm(100 + index));
+      const api = fakeBotApi(queued);
+      const poller = new TelegramPoller(PRIVATE_CHAT, commandHandler());
+      let ended = false;
+      const run = poller.start().then((result) => { ended = true; return result; });
+
+      await vi.advanceTimersByTimeAsync(5 * 60 * 60 * 1000);
+
+      expect(ended).toBe(false);
+      expect(api.offsets.at(-1)).toBe(170);
+      expect(api.sent).toHaveLength(70);
+      expect(mockLogger.error).not.toHaveBeenCalled();
+      poller.stop();
+      await run;
+    });
+
+    it('still moves on when the notice cannot be sent', async () => {
+      const api = fakeBotApi([staleConfirm(100), helpCommand(101)], true);
+      const onMessage = commandHandler();
+      const poller = new TelegramPoller(PRIVATE_CHAT, onMessage);
+      const run = poller.start();
+
+      await vi.advanceTimersByTimeAsync(15_000);
+
+      expect(onMessage).toHaveBeenLastCalledWith('/help');
+      expect(api.offsets.at(-1)).toBe(102);
+      poller.stop();
+      await run;
     });
   });
 });

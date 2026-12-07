@@ -1,8 +1,12 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import TelegramNotifier from '../../src/Services/Notifications/TelegramNotifier.js';
 import { TelegramCommandHandler } from '../../src/Services/TelegramCommandHandler.js';
+import TelegramPoller from '../../src/Services/TelegramPoller.js';
+import { ReceiptImportHandler } from '../../src/Services/ReceiptImportHandler.js';
+import ReceiptOcrService from '../../src/Services/ReceiptOcrService.js';
 import { ImportMediator } from '../../src/Services/ImportMediator.js';
 import { AuditLogService } from '../../src/Services/AuditLogService.js';
+import type { ITelegramUpdate } from '../../src/Types/Index.js';
 import createNodeFileSystem from '../../src/Storage/NodeFileSystem.js';
 import { createLogger } from '../../src/Logger/Index.js';
 import { createTestSummary } from './helpers/testData.js';
@@ -40,6 +44,47 @@ function createPartialFailureMediator(failing: string): ImportMediator {
     getBankNames: () => ['discount', 'visaCal', 'oneZero'],
     notifier: null,
   });
+}
+
+const SKIP_NOTICE = '⚠️ That request could not be completed. Send it again if you still need it.';
+const SENDER_ID = 424_242;
+
+/**
+ * A long poll with nothing queued: answers with no updates after 30 s, or
+ * rejects as aborted when the poller stops.
+ * @param signal - The abort signal the poller sent.
+ * @returns The pending poll response.
+ */
+function heldPoll(signal?: AbortSignal | null): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const abort = (): void => { reject(Object.assign(new Error('aborted'), { name: 'AbortError' })); };
+    if (signal?.aborted) { abort(); return; }
+    const timer = setTimeout(() => { resolve(Response.json({ ok: true, result: [] })); }, 30_000);
+    signal?.addEventListener('abort', () => { clearTimeout(timer); abort(); }, { once: true });
+  });
+}
+
+/**
+ * Serves getUpdates from a fixed queue with Telegram's offset rule (every
+ * queued update at or past the offset comes back) and passes every other Bot
+ * API call through to the real Telegram.
+ * @param queued - The updates waiting for the bot, oldest first.
+ * @returns The getUpdates offsets the poller asked for, in order.
+ */
+function serveUpdates(queued: readonly ITelegramUpdate[]): number[] {
+  const offsets: number[] = [];
+  const passThrough = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (!url.includes('/getUpdates')) return await passThrough(input, init);
+    const offset = Number(new URL(url).searchParams.get('offset'));
+    if (offset === -1) return Response.json({ ok: true, result: [] });
+    offsets.push(offset);
+    const pending = queued.filter((update) => update.update_id >= offset);
+    if (pending.length > 0) return Response.json({ ok: true, result: pending });
+    return await heldPoll(init?.signal);
+  };
+  return offsets;
 }
 
 const collector = createMessageCollector();
@@ -240,4 +285,43 @@ describe.runIf(HAS_TELEGRAM)('Telegram Commands E2E', () => {
     expect(mediator.getLastRunTime()).toBeNull();
     expect(collector.messageIds.length).toBeGreaterThan(0);
   });
+
+  it('skips a stale receipt button after its third failure, then answers /help once', async () => {
+    collector.startCapturing();
+    const notifier = new TelegramNotifier(config);
+    const receiptHandler = new ReceiptImportHandler({
+      ocr: new ReceiptOcrService(), notifier, telegramNotifier: notifier,
+    });
+    handler = new TelegramCommandHandler({ mediator: createE2eMediator(), notifier, receiptHandler });
+    const chat = { id: Number(config.chatId) };
+    const from = { id: SENDER_ID, is_bot: false };
+    const now = Math.floor(Date.now() / 1000);
+    // A Confirm press that outlived its receipt fails every time; /help waits behind it.
+    const offsets = serveUpdates([
+      {
+        update_id: 101,
+        callback_query: {
+          id: 'stale-confirm', from, data: 'receipt_confirm', message: { chat, date: now - 600 },
+        },
+      },
+      { update_id: 102, message: { chat, from, text: '/help', date: now + 5 } },
+    ]);
+    const poller = new TelegramPoller(
+      { botToken: config.botToken, chatId: config.chatId, readAllowedUserIds: () => [SENDER_ID] },
+      (text) => handler.handle(text),
+    );
+
+    const run = poller.start();
+    try {
+      await vi.waitFor(() => { expect(offsets).toContain(103); }, { timeout: 45_000, interval: 250 });
+    } finally {
+      poller.stop();
+      await run;
+    }
+
+    expect(offsets).toEqual([0, 0, 0, 103]);
+    expect(collector.sentTexts.filter((text) => text === SKIP_NOTICE)).toHaveLength(1);
+    expect(collector.sentTexts.filter((text) => text.includes('Available Commands'))).toHaveLength(1);
+    expect(collector.messageIds).toHaveLength(2);
+  }, 60_000);
 });
