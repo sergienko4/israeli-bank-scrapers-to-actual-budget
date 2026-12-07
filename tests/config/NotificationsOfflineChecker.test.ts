@@ -26,3 +26,44 @@ describe('SEC-01 webhook URL masking in offline results', () => {
     expect(message).not.toContain('SECRETVALUE');
   });
 });
+
+describe('Telegram allowedUserIds offline check', () => {
+  const telegram = { botToken: '123456789:ABCdef', chatId: '-100123' };
+
+  it('fails an entry that is not a user id, without echoing it', () => {
+    const results = checkNotificationsOffline({
+      enabled: true,
+      telegram: { ...telegram, allowedUserIds: [111_111, '@alice_cohen'] },
+    });
+    const allowlist = results.find(r => r.check === 'telegram.allowedUserIds');
+    expect(allowlist?.status).toBe('fail');
+    expect(allowlist?.message).toContain('entry 2 is not a numeric user id');
+    expect(allowlist?.message).not.toContain('alice_cohen');
+  });
+
+  it('checks the list even when notifications are disabled', () => {
+    const results = checkNotificationsOffline({
+      enabled: false,
+      telegram: { botToken: '', chatId: '', allowedUserIds: [''] },
+    });
+    expect(results).toEqual([
+      expect.objectContaining({ status: 'fail', check: 'telegram.allowedUserIds' }),
+    ]);
+  });
+
+  it('reports nothing for a valid list while notifications are disabled', () => {
+    const results = checkNotificationsOffline({
+      enabled: false,
+      telegram: { ...telegram, allowedUserIds: [111_111] },
+    });
+    expect(results).toEqual([]);
+  });
+
+  it('passes a list of numeric user ids', () => {
+    const results = checkNotificationsOffline({
+      enabled: true,
+      telegram: { ...telegram, allowedUserIds: [111_111, '222222'] },
+    });
+    expect(results.find(r => r.check === 'telegram.allowedUserIds')?.status).toBe('pass');
+  });
+});

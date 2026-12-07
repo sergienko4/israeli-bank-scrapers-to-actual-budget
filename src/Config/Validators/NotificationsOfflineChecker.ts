@@ -2,11 +2,13 @@
  * Offline checks for the notifications configuration section.
  *
  * Extracted from `ConfigValidator.ts` (PR 3 of the decoupling plan).
- * Skips entirely when notifications are disabled — caller does not need
- * to guard against that case.
+ * Skips the channel checks when notifications are disabled — caller does not
+ * need to guard against that case — but still checks Telegram's
+ * `allowedUserIds`, which a bank's 2FA prompt uses either way.
  */
 import type { IImporterConfig, INotificationConfig } from '../../Types/Index.js';
 import { hasNotificationChannel, NO_NOTIFICATION_CHANNEL_MESSAGE } from './NotificationChannel.js';
+import { allowedUserIdsProblem } from './TelegramAllowlist.js';
 import { fail, type IValidationResult,pass } from './ValidationResult.js';
 
 export type { IValidationResult } from './ValidationResult.js';
@@ -36,16 +38,30 @@ function chatIdResult(tg: NonNullable<INotificationConfig['telegram']>): IValida
 }
 
 /**
- * Validates Telegram bot token format and chat ID presence offline.
+ * Builds the allowedUserIds result when the list is set. Entries are named
+ * by position only, never by value.
+ * @param tg - The Telegram config, if any.
+ * @returns One pass or fail result, or none when the list is absent.
+ */
+function allowlistResults(tg?: INotificationConfig['telegram']): IValidationResult[] {
+  const ids: unknown = tg?.allowedUserIds;
+  if (ids === undefined) return [];
+  const problem = allowedUserIdsProblem(ids);
+  if (problem === false) return [pass('telegram.allowedUserIds', 'Telegram allowedUserIds valid')];
+  return [fail('telegram.allowedUserIds', problem)];
+}
+
+/**
+ * Validates Telegram bot token format, chat ID presence and the allowlist offline.
  * @param tg - The Telegram config to check.
- * @returns Array of IValidationResult objects for botToken and chatId.
+ * @returns Array of IValidationResult objects for botToken, chatId and allowedUserIds.
  */
 function checkTelegramOffline(
   tg: NonNullable<INotificationConfig['telegram']>
 ): IValidationResult[] {
   const token = tokenResult(tg);
   const chat = chatIdResult(tg);
-  return [token, chat];
+  return [token, chat, ...allowlistResults(tg)];
 }
 
 /**
@@ -77,16 +93,27 @@ function aggregateChannelResults(
 }
 
 /**
+ * Reports a malformed allowedUserIds while notifications are disabled. A
+ * valid list reports nothing, because the rest of the block goes unchecked.
+ * @param tg - The Telegram config, if any.
+ * @returns The failing result, or none.
+ */
+function disabledAllowlistResults(tg?: INotificationConfig['telegram']): IValidationResult[] {
+  return allowlistResults(tg).filter((result) => result.status === 'fail');
+}
+
+/**
  * Runs offline notification checks when notifications are enabled. Requires at
  * least one channel (Telegram or webhook) once enabled, so an enabled block with
  * no configured channel is reported as misconfigured rather than silently no-op.
+ * When disabled, only a malformed Telegram `allowedUserIds` is reported.
  * @param notifications - Optional notifications config block to check.
  * @returns Array of IValidationResult objects for Telegram and webhook.
  */
 export function checkNotificationsOffline(
   notifications?: IImporterConfig['notifications']
 ): IValidationResult[] {
-  if (!notifications?.enabled) return [];
+  if (!notifications?.enabled) return disabledAllowlistResults(notifications?.telegram);
   if (!hasNotificationChannel(notifications)) {
     return [fail('notifications', NO_NOTIFICATION_CHANNEL_MESSAGE)];
   }
