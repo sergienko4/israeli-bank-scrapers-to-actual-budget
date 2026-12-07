@@ -12,7 +12,7 @@ Get import summaries and error alerts via Telegram after each run. Optionally co
 ## Step 2 — Get your chat ID (1 minute)
 
 - **Personal chat:** message [**@userinfobot**](https://t.me/userinfobot) — it replies with your ID, which is also your chat ID.
-- **Group:** add the bot to the group, then open `https://api.telegram.org/bot<TOKEN>/getUpdates` in a browser and look for `"chat":{"id":-100...}`. Also collect the user ID of everyone who should control the bot — see [Who can control the bot](#who-can-control-the-bot).
+- **Group:** add the bot to the group, then open `https://api.telegram.org/bot<TOKEN>/getUpdates` in a browser and look for `"chat":{"id":-100...}`. Also collect the user ID of everyone who should control the bot — see [Who can control the bot](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/notifications/telegram.md#who-can-control-the-bot).
 
 ## Step 3 — Add to `config.json`
 
@@ -39,7 +39,7 @@ Get import summaries and error alerts via Telegram after each run. Optionally co
 | `showTransactions` | `new`, `all`, `none` | `new` | Transaction detail level |
 | `listenForCommands` | `true`, `false` | `false` | Enable bot commands (long-polling) |
 | `enableReceiptImport` | `true`, `false` | `false` | Enable `/import_receipt` for OCR receipt import |
-| `allowedUserIds` | numeric Telegram user IDs | none | Who may control the bot in a group chat. See [Who can control the bot](#who-can-control-the-bot) |
+| `allowedUserIds` | numeric Telegram user IDs | none | Who may control the bot in a group chat. See [Who can control the bot](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/notifications/telegram.md#who-can-control-the-bot) |
 
 ## Bot commands
 
