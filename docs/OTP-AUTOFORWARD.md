@@ -331,13 +331,13 @@ No jailbreak or third-party apps needed. Uses the built-in Shortcuts app.
 
 ### Step 4: Set to Run Immediately
 
-This is the most important step — it makes the automation fully automatic.
+This step lets the Shortcut run without a tap. It does not make the OTP automatic: you still type the code into Telegram yourself.
 
 1. Select **"Run Immediately"**
 2. Toggle OFF **"Notify When Run"** (optional — disables the notification banner)
 3. Tap **Next**
 
-> Without "Run Immediately", iOS will show a notification that you must tap to confirm — defeating the purpose of automation.
+> Without "Run Immediately", iOS shows a notification that you must tap before the Shortcut runs.
 
 ### Step 5: Create the Action
 
@@ -404,9 +404,11 @@ If you want to send only the 6-digit code instead of the full SMS:
 ```text
 SMS Received containing "קוד" (trigger)
     ↓
-    Runs Immediately (no user interaction)
+    Runs Immediately (no tap to start the Shortcut)
     ↓
     [1] Get Contents of URL  →  POST to Telegram Bot
+    ↓
+    You type the code as your reply to the 2FA prompt
 ```
 
 ### iPhone Limitation

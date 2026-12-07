@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { NOTIFICATIONS_SECTION } from '../../src/Config/Manifest/AlertManifest.js';
 import type { IImporterConfig } from '../../src/Types/Index.js';
 import {
   addBank, bindMaskedDestinations, coerceAccounts, coerceTargetAccounts, hashPlainPortalPassword,
@@ -9,6 +10,20 @@ import { hashPassword, isEncodedHash, verifyPassword } from '../../src/Portal/Po
 import { fakeBankConfig, fakeBankTarget, fakeImporterConfig, fakeTelegramConfig } from '../helpers/factories.js';
 
 const MASK = '********';
+
+/**
+ * Builds every notification group the manifest declares, shaped the way the
+ * portal leaves it when the user opens the page and types nothing: the group
+ * as an object and each of its list fields as an empty list.
+ * @returns Pairs of group key and the untouched group value.
+ */
+function untouchedNotificationGroups(): [string, Record<string, unknown[]>][] {
+  const groups = (NOTIFICATIONS_SECTION.fields ?? []).filter((field) => field.kind === 'group');
+  return groups.map((group) => {
+    const lists = (group.fields ?? []).filter((field) => field.kind === 'list');
+    return [group.key, Object.fromEntries(lists.map((list) => [list.key, []]))];
+  });
+}
 
 describe('ConfigMutations', () => {
   describe('maskSecrets', () => {
@@ -332,6 +347,15 @@ describe('ConfigMutations', () => {
       expect('telegram' in (pruned.notifications ?? {})).toBe(false);
       expect(pruned.notifications?.webhook).toEqual(webhook);
     });
+
+    it.each(untouchedNotificationGroups())(
+      'drops the %s group the portal renders and the user leaves blank',
+      (key, group) => {
+        const base = fakeImporterConfig();
+        const config = { ...base, notifications: { enabled: true, [key]: group } } as unknown as IImporterConfig;
+        expect(pruneEmptyNotificationChannels(config).notifications).toEqual({ enabled: true });
+      },
+    );
 
     it('keeps a telegram group once the user has listed a user id', () => {
       const base = fakeImporterConfig();
