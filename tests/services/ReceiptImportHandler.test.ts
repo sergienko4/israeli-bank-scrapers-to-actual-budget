@@ -211,6 +211,34 @@ describe('ReceiptImportHandler', () => {
       expect(skipNotice).not.toHaveBeenCalled();
     });
 
+    it.each([
+      { menu: 'smart-match', previousImports: [{ account: 'acc-1', category: 'cat-1' }], title: 'Found previous import' },
+      { menu: 'account', previousImports: [], title: 'Select account' },
+    ])('keeps waiting for the photo until its $menu menu is sent, so a retry sends it', async ({ previousImports, title }) => {
+      mockApi.aqlQuery.mockResolvedValue({ data: previousImports });
+      vi.spyOn(mockOcr, 'recognize').mockResolvedValue(
+        succeed({ text: `Super-Pharm\n${TODAY}\n₪50` })
+      );
+      mockTgNotifier.sendInlineMenu.mockResolvedValueOnce(fail('sendInlineMenu error: 502'));
+      await handler.start();
+
+      const first = await handler.handlePhoto('receipt');
+      const isWaitingAfterFailure = handler.isAwaitingPhoto;
+      const retried = await handler.handlePhoto('receipt');
+
+      expect(first.success).toBe(false);
+      expect(isWaitingAfterFailure).toBe(true);
+      expect(retried).toEqual(succeed({ status: 'menu-sent' }));
+      expect(handler.isAwaitingPhoto).toBe(false);
+      expect(mockTgNotifier.sendInlineMenu).toHaveBeenCalledTimes(2);
+      expect(mockTgNotifier.sendInlineMenu).toHaveBeenLastCalledWith(
+        expect.stringContaining(title), expect.any(Array)
+      );
+      expect(mockNotifier.sendMessage).not.toHaveBeenCalledWith(
+        expect.stringContaining('Use /import_receipt first')
+      );
+    });
+
     it('reports OCR failure', async () => {
       vi.spyOn(mockOcr, 'recognize').mockResolvedValue(
         fail('OCR engine error')

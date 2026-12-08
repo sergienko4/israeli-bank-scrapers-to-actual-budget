@@ -86,9 +86,10 @@ export class ReceiptImportFlow {
 
   /**
    * Downloads, OCRs, parses the photo, then continues into match/menu display.
-   * A photo that could not be downloaded leaves the flow waiting for it, with
-   * no reply, so the poller's next try of the same message downloads it again,
-   * unless the flow has timed out by then.
+   * When the photo cannot be downloaded or its menu cannot be sent, the flow
+   * keeps waiting for the photo and sends no error reply, so the poller's next
+   * try of the same message processes it again, unless the flow has timed out
+   * by then.
    * @param fileId - Telegram file_id to download.
    * @returns Procedure indicating processing result.
    */
@@ -177,14 +178,27 @@ export class ReceiptImportFlow {
   }
 
   /**
-   * Shows extracted receipt data and tries smart matching.
+   * Shows extracted receipt data, then the first menu. The flow moves on to
+   * the selection only once that menu is sent; until then it keeps waiting
+   * for the photo, so the poller's next try of the photo sends the menu.
    * @param receipt - Parsed receipt data.
    * @returns Procedure indicating menu display result.
    */
   private async showReceiptAndMatch(receipt: IReceiptData): Promise<Procedure<{ status: string }>> {
     const header = ReceiptPhotoOcrPipeline.buildReceiptHeader(receipt);
     await this.reply(header);
-    this._ctx.state.phase = 'awaiting_selection';
+    const menu = await this.showFirstMenu(receipt);
+    if (menu.success) this._ctx.state.phase = 'awaiting_selection';
+    return menu;
+  }
+
+  /**
+   * Sends the smart-match menu when an earlier import from the same merchant
+   * is found, otherwise the account menu.
+   * @param receipt - Parsed receipt data.
+   * @returns Procedure indicating the menu was sent.
+   */
+  private async showFirstMenu(receipt: IReceiptData): Promise<Procedure<{ status: string }>> {
     const isApiReady = await this.ensureApi();
     if (!isApiReady) {
       getLogger().info('Smart matching unavailable — API not connected');
