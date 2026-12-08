@@ -1,8 +1,11 @@
 /**
  * The mobile app's push-device routes. A registration records the app sign-in
  * that sent it and the portal sign-in settings it was made under, so the
- * device is dropped once either ends.
+ * device is dropped once either ends. The portal lists the devices, and
+ * removes one, by an id derived from its token rather than by the token.
  */
+
+import { createHash } from 'node:crypto';
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
@@ -12,7 +15,8 @@ import type DeviceReconciler from './DeviceReconciler.js';
 import { deviceCredentialTag } from './DeviceReconciler.js';
 import type { IAuthContext } from './PortalAuthContext.js';
 import { isApiRoute } from './PortalAuthGuard.js';
-import { DEVICE_ROUTE } from './PortalRouteSchemas.js';
+import { DEVICES_MAX, RATE_WINDOW } from './PortalRateLimit.js';
+import { DEVICE_LIST_SCHEMA, DEVICE_REMOVE_SCHEMA, DEVICE_ROUTE } from './PortalRouteSchemas.js';
 import type { IPortalRuntime } from './PortalRuntime.js';
 import type { IPortalStores } from './PortalStores.js';
 import { bearerSessionOf } from './PortalTokenAuth.js';
@@ -29,6 +33,14 @@ export interface IDeviceRouteDeps {
 interface ISender {
   readonly familyId: string | null;
 }
+
+/** The one path parameter the remove route takes. */
+interface IRemoveParams {
+  readonly id: string;
+}
+
+/** How many hex digits of a token's SHA-256 name its device. */
+const DEVICE_ID_LENGTH = 12;
 
 /** What keeps the registry in step with the live sign-in settings. */
 export interface IDeviceSyncDeps {
@@ -96,7 +108,74 @@ function handleUnregister(
 }
 
 /**
- * Registers the mobile-app device-registration routes (POST/DELETE /api/devices).
+ * Names a device without revealing its token, which is all it takes to push
+ * to that phone.
+ * @param token - The Expo push token.
+ * @returns The first 12 hex digits of the token's SHA-256.
+ */
+function deviceIdOf(token: string): string {
+  return createHash('sha256').update(token).digest('hex').slice(0, DEVICE_ID_LENGTH);
+}
+
+/**
+ * Lists the registered devices by id. The family id it shows is an opaque
+ * random id no route takes as input; it tells a phone an app sign-in
+ * registered from one registered without an app sign-in (null).
+ * @param reply - Fastify reply.
+ * @param stores - Factories for the runtime stores the routes serve.
+ * @returns The reply after sending the list.
+ */
+function handleList(reply: FastifyReply, stores: IPortalStores): FastifyReply {
+  const records = stores.devices().listRecords();
+  const views = records.map(({ token, familyId, registeredAt }) => ({
+    id: deviceIdOf(token), familyId, registeredAt,
+  }));
+  return reply.send(views);
+}
+
+/**
+ * Removes the device a listed id names.
+ * @param req - Request whose path carries the device id.
+ * @param reply - Fastify reply.
+ * @param stores - Factories for the runtime stores the routes serve.
+ * @returns The reply after sending the outcome: 200, or 404 when no device has that id.
+ */
+function handleRemove(
+  req: FastifyRequest<{ Params: IRemoveParams }>, reply: FastifyReply, stores: IPortalStores,
+): FastifyReply {
+  const deviceId = req.params.id;
+  const removed = stores.devices().removeWhere((record) => deviceIdOf(record.token) === deviceId);
+  if (removed === 0) return reply.code(404).send({ error: 'Unknown device' });
+  return reply.send({ ok: true });
+}
+
+/**
+ * Registers the routes that list the devices and remove one by id. The limit
+ * literal is declared here rather than at module scope so the protection stays
+ * visible to static analysis, which follows it no further than the function
+ * that registers the route.
+ * @param app - Fastify instance.
+ * @param stores - Factories for the runtime stores the routes serve.
+ * @returns Confirmation that the routes are registered.
+ */
+function registerDeviceListRoutes(
+  app: FastifyInstance, stores: IPortalStores,
+): { registered: true } {
+  const rateLimit = { max: DEVICES_MAX, timeWindow: RATE_WINDOW };
+  const list = { config: { rateLimit }, schema: DEVICE_LIST_SCHEMA };
+  const removeConfig = { rateLimit, invalidMessage: 'Invalid device id' };
+  const remove = { config: removeConfig, schema: DEVICE_REMOVE_SCHEMA };
+  app.get('/api/devices', list, (_req, reply) => handleList(reply, stores));
+  app.delete<{ Params: IRemoveParams }>(
+    '/api/devices/:id', remove, (req, reply) => handleRemove(req, reply, stores),
+  );
+  return { registered: true };
+}
+
+/**
+ * Registers the mobile-app device routes: register and unregister a token
+ * (POST/DELETE /api/devices), list the devices (GET /api/devices), and remove
+ * one by id (DELETE /api/devices/:id).
  * @param app - Fastify instance.
  * @param deps - The device store and the live auth view.
  * @returns Confirmation that the device routes are registered.
@@ -108,7 +187,7 @@ export default function registerDeviceRoutes(
   app.delete('/api/devices', DEVICE_ROUTE, (req, reply) => (
     handleUnregister(req, reply, deps.stores)
   ));
-  return { registered: true };
+  return registerDeviceListRoutes(app, deps.stores);
 }
 
 /**
