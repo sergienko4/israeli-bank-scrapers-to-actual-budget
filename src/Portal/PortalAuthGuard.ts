@@ -77,7 +77,7 @@ function resolveSession(
  * @param req - Incoming request (this global preHandler runs after routing).
  * @returns True when the matched route path is under `/api/`.
  */
-function isApiRoute(req: FastifyRequest): boolean {
+export function isApiRoute(req: FastifyRequest): boolean {
   return (req.routeOptions.url ?? '').startsWith('/api/');
 }
 

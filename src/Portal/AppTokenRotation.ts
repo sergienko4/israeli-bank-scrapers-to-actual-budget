@@ -5,6 +5,7 @@
  */
 
 import type { Procedure } from '../Types/Index.js';
+import { succeed } from '../Types/Index.js';
 import type { IAppTokenRecord } from './AppTokenRecords.js';
 
 /** Decides whether the presented record may rotate, and with what. */
@@ -22,4 +23,12 @@ export interface IGatedRotation<T> {
   record: IAppTokenRecord;
   token: string;
   admitted: T;
+}
+
+/**
+ * Admits every record, for a rotation nothing else has to agree to.
+ * @returns A success.
+ */
+export function admitAll(): Procedure<true> {
+  return succeed(true as const);
 }

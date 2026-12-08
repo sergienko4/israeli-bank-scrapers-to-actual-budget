@@ -32,11 +32,10 @@ import type { IAppTokenRecord, ILoadedTokens } from './AppTokenRecords.js';
 import loadTokens, {
   liveRecords, TOKENS_RECORD, unexpired, withoutExpiredOf,
 } from './AppTokenRecords.js';
-import type { IGatedRotation, IRotationCall } from './AppTokenRotation.js';
+import { admitAll, type IGatedRotation, type IRotationCall } from './AppTokenRotation.js';
 
 export type { IAppTokenRecord } from './AppTokenRecords.js';
 
-const DEFAULT_APP_TOKENS_PATH = '/app/data/app-tokens.json';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Default refresh-token lifetime in days. */
@@ -69,28 +68,18 @@ export type TokenGrant = Pick<IAppTokenRecord, 'deviceName' | 'email' | 'factors
  */
 export type AppTokenOpener = (ttlDays: number) => AppTokenStore;
 
+/** How a store issues tokens, and who hears when it ends a family. */
+export interface IAppTokenStoreOptions {
+  /** Refresh-token lifetime in days; {@link DEFAULT_REFRESH_TTL_DAYS} when absent. */
+  readonly ttlDays?: number;
+  /** Told the family each revocation names, once it is saved, even when it was already ended. */
+  readonly onFamilyRevoked?: (familyId: string) => Procedure<{ status: string }>;
+}
+
 /** A freshly minted refresh token, returned to the client exactly once. */
 export interface IIssuedToken {
   record: IAppTokenRecord;
   token: string;
-}
-
-/**
- * Admits every record, for a rotation nothing else has to agree to.
- * @returns A success.
- */
-function admitAll(): Procedure<true> {
-  return succeed(true as const);
-}
-
-/**
- * Resolves the app-token registry path from `APP_TOKENS_PATH`, falling back to
- * the default Docker data path when the env var is unset or blank.
- * @returns The absolute app-tokens file path.
- */
-export function resolveAppTokensPath(): string {
-  const override = process.env.APP_TOKENS_PATH?.trim();
-  return override !== undefined && override.length > 0 ? override : DEFAULT_APP_TOKENS_PATH;
 }
 
 /**
@@ -130,19 +119,21 @@ function overlapSuccessor(
 /** Persists app refresh tokens as hashes in a JSON file on the data volume. */
 export class AppTokenStore {
   private readonly _store: SecureJsonStore;
+  private readonly _options: IAppTokenStoreOptions;
 
   /**
    * Binds the store to one path on one filesystem.
    * @param fileSystem - Injected filesystem access.
    * @param filePath - Absolute path of the app-tokens JSON file.
-   * @param ttlDays - Refresh-token lifetime in days.
+   * @param options - The options, or just the refresh-token lifetime in days.
    */
   constructor(
     fileSystem: IFileSystem,
     filePath: string,
-    private readonly ttlDays = DEFAULT_REFRESH_TTL_DAYS,
+    options: number | IAppTokenStoreOptions = {},
   ) {
     this._store = new SecureJsonStore(fileSystem, filePath, { legacyList: TOKENS_RECORD });
+    this._options = typeof options === 'number' ? { ttlDays: options } : options;
   }
 
   /**
@@ -334,7 +325,9 @@ export class AppTokenStore {
    * Kills a family within records already read: its unexpired records are
    * revoked and the ones the clock has run past are deleted, so no token of it
    * works again if the clock was running ahead and is later corrected. Other
-   * families are left as they are.
+   * families are left as they are. The family is then named to
+   * `onFamilyRevoked`, even when nothing changed, so a clean-up that failed
+   * after an earlier revocation is retried.
    * @param loaded - The records as read for this write.
    * @param familyId - The family to kill.
    * @param now - Current epoch milliseconds.
@@ -349,6 +342,7 @@ export class AppTokenStore {
     const records = withoutExpiredOf(loaded.records, familyId, now);
     const isChanged = doomed.length > 0 || records.length < loaded.records.length;
     if (isChanged) this.save(records, loaded.isIntact);
+    this._options.onFamilyRevoked?.(familyId);
     return doomed.length;
   }
 
@@ -404,13 +398,14 @@ export class AppTokenStore {
    */
   private build(familyId: string, grant: TokenGrant, now: number): IIssuedToken {
     const token = randomBytes(32).toString('base64url');
+    const ttlDays = this._options.ttlDays ?? DEFAULT_REFRESH_TTL_DAYS;
     const record: IAppTokenRecord = {
       id: randomBytes(16).toString('base64url'),
       familyId, tokenHash: hashToken(token),
       deviceName: grant.deviceName, factors: { ...grant.factors },
       ...(grant.email === undefined ? {} : { email: grant.email }),
       fingerprint: grant.fingerprint,
-      issuedAt: now, lastUsedAt: now, expiresAt: now + this.ttlDays * DAY_MS,
+      issuedAt: now, lastUsedAt: now, expiresAt: now + ttlDays * DAY_MS,
     };
     return { record, token };
   }

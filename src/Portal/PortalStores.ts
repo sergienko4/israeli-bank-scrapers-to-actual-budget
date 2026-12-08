@@ -8,6 +8,7 @@
  */
 
 import type { ILogger } from '../Logger/ILogger.js';
+import { getLogger } from '../Logger/Index.js';
 import type { AuditLogService } from '../Services/AuditLogService.js';
 import openAuditLog from '../Services/AuditLogWiring.js';
 import type DeviceTokenStore from '../Services/Notifications/DeviceTokenStore.js';
@@ -17,7 +18,11 @@ import type OtpRequestStore from '../Services/TwoFactor/OtpRequestStore.js';
 import openOtpRequestStore from '../Services/TwoFactor/OtpRequestStoreWiring.js';
 import type OtpSettingsStore from '../Services/TwoFactor/OtpSettingsStore.js';
 import openOtpSettingsStore from '../Services/TwoFactor/OtpSettingsStoreWiring.js';
-import { type AppTokenOpener, DEFAULT_REFRESH_TTL_DAYS } from './AppTokenStore.js';
+import { fail, type Procedure, succeed } from '../Types/Index.js';
+import { errorMessage } from '../Utils/Index.js';
+import {
+  type AppTokenOpener, type AppTokenStore, DEFAULT_REFRESH_TTL_DAYS,
+} from './AppTokenStore.js';
 import openAppTokenStore from './AppTokenStoreWiring.js';
 import type SessionEpochStore from './SessionEpochStore.js';
 import openSessionEpochStore from './SessionEpochWiring.js';
@@ -43,12 +48,41 @@ export interface IPortalStores {
 }
 
 /**
+ * Removes the push devices registered under a sign-in that was just ended, so
+ * a signed-out phone stops getting notifications. A failure is logged, and the
+ * portal's next device reconcile removes them instead.
+ * @param familyId - The ended sign-in family.
+ * @returns Success once the devices are gone, or the logged failure.
+ */
+function purgeRevokedFamily(familyId: string): Procedure<{ status: string }> {
+  try {
+    const devices = openDeviceTokenStore();
+    devices.removeWhere((record) => record.familyId === familyId);
+    return succeed({ status: 'purged' });
+  } catch (error: unknown) {
+    const reason = errorMessage(error);
+    const message = `Could not remove the push devices of a revoked sign-in: ${reason}`;
+    getLogger().error(message, { event: 'device-purge-failed' });
+    return fail(message);
+  }
+}
+
+/**
+ * Opens the app-token store so that every family it ends also loses its devices.
+ * @param ttlDays - Lifetime, in days, of the refresh tokens it issues.
+ * @returns The store at `APP_TOKENS_PATH`.
+ */
+function openPurgingAppTokenStore(ttlDays: number): AppTokenStore {
+  return openAppTokenStore(ttlDays, purgeRevokedFamily);
+}
+
+/**
  * Builds the factories for the stores on the real filesystem.
  * @returns The portal's store factories.
  */
 export default function openPortalStores(): IPortalStores {
   const stores: IPortalStores = {
-    appTokens: openAppTokenStore,
+    appTokens: openPurgingAppTokenStore,
     auditLog: openAuditLog,
     devices: openDeviceTokenStore,
     otpRequests: openOtpRequestStore,

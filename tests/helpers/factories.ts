@@ -33,6 +33,7 @@ import type {
   IAccountTransactionsRecord,
 } from '../../src/Services/MetricsService.js';
 import type { IAuditEntry } from '../../src/Services/AuditLogService.js';
+import type { IDeviceRecord } from '../../src/Services/Notifications/DeviceTokenRecords.js';
 import type { IBatchResult, IImportJob, IImportJobResult } from '../../src/Types/Index.js';
 import { CREDENTIAL_SPECS, type ICredentialSpec } from '../../src/Config/ConfigLoaderValidator.js';
 import { DEFAULT_BANK_REGISTRY } from '../../src/Scraper/BankRegistry.js';
@@ -585,6 +586,21 @@ export function fakeSessionPayload(overrides: Partial<ISessionPayload> = {}): IS
     jti: 'jti-a',
     iat: now,
     expires: now + 60 * 60 * 1000,
+    ...overrides,
+  };
+}
+
+/**
+ * Builds a push-device registration bound to an app sign-in.
+ * @param overrides - Fields to replace.
+ * @returns A registration in the shape the device store writes.
+ */
+export function fakeDeviceRecord(overrides: Partial<IDeviceRecord> = {}): IDeviceRecord {
+  return {
+    token: `ExponentPushToken[${faker.string.alphanumeric(22)}]`,
+    familyId: faker.string.uuid(),
+    credentialTag: faker.string.hexadecimal({ length: 64, casing: 'lower', prefix: '' }),
+    registeredAt: faker.date.recent().getTime(),
     ...overrides,
   };
 }

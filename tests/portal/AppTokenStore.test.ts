@@ -5,9 +5,10 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { IAppTokenRecord, TokenGrant } from '../../src/Portal/AppTokenStore.js';
+import resolveAppTokensPath from '../../src/Portal/AppTokenPath.js';
+import type { IAppTokenRecord, IIssuedToken, TokenGrant } from '../../src/Portal/AppTokenStore.js';
 import {
-  AppTokenStore, DEFAULT_REFRESH_TTL_DAYS, resolveAppTokensPath, ROTATION_OVERLAP_MS,
+  AppTokenStore, DEFAULT_REFRESH_TTL_DAYS, ROTATION_OVERLAP_MS,
 } from '../../src/Portal/AppTokenStore.js';
 import createNodeFileSystem from '../../src/Storage/NodeFileSystem.js';
 import { fail, isFail, isSuccess, succeed } from '../../src/Types/Index.js';
@@ -72,6 +73,16 @@ describe('AppTokenStore', () => {
     it('honours a shorter configured lifetime', () => {
       const short = new AppTokenStore(createNodeFileSystem(), file, 7);
       expect(short.issue(GRANT, NOW).record.expiresAt).toBe(NOW + 7 * DAY_MS);
+    });
+
+    it('honours a lifetime given in the options', () => {
+      const short = new AppTokenStore(createNodeFileSystem(), file, { ttlDays: 7 });
+      expect(short.issue(GRANT, NOW).record.expiresAt).toBe(NOW + 7 * DAY_MS);
+    });
+
+    it('keeps the default lifetime when the options name none', () => {
+      const hooked = new AppTokenStore(createNodeFileSystem(), file, { onFamilyRevoked: vi.fn() });
+      expect(hooked.issue(GRANT, NOW).record.expiresAt).toBe(NOW + DEFAULT_REFRESH_TTL_DAYS * DAY_MS);
     });
 
     it('never writes the plaintext token to disk', () => {
@@ -634,6 +645,60 @@ describe('AppTokenStore', () => {
       const issued = store.issue(GRANT, NOW);
       expect(store.revokeFamily(issued.record.familyId, NOW)).toBe(1);
       expect(store.revokeFamily(issued.record.familyId, NOW)).toBe(0);
+    });
+  });
+
+  describe('onFamilyRevoked', () => {
+    it.each([
+      ['a sign-out by session id', (target: AppTokenStore, issued: IIssuedToken): void => {
+        target.revoke(issued.record.id, NOW);
+      }],
+      ['a sign-out by refresh token', (target: AppTokenStore, issued: IIssuedToken): void => {
+        target.revokeByToken(issued.token, NOW);
+      }],
+      ['a family revocation', (target: AppTokenStore, issued: IIssuedToken): void => {
+        target.revokeFamily(issued.record.familyId, NOW);
+      }],
+      ['a replayed refresh token', (target: AppTokenStore, issued: IIssuedToken): void => {
+        target.rotate(issued.token, NOW + 1000);
+        target.rotate(issued.token, PAST_OVERLAP);
+      }],
+    ])('names, once, the family ended by %s', (_how, end) => {
+      const onFamilyRevoked = vi.fn();
+      const hooked = new AppTokenStore(createNodeFileSystem(), file, { onFamilyRevoked });
+      const issued = hooked.issue(GRANT, NOW);
+      end(hooked, issued);
+      expect(onFamilyRevoked.mock.calls).toEqual([[issued.record.familyId]]);
+    });
+
+    it('names a family revoked again, though the file does not change', () => {
+      const onFamilyRevoked = vi.fn();
+      const hooked = new AppTokenStore(createNodeFileSystem(), file, { onFamilyRevoked });
+      const issued = hooked.issue(GRANT, NOW);
+      hooked.revokeFamily(issued.record.familyId, NOW);
+      const saved = readFileSync(file, 'utf8');
+      hooked.revokeFamily(issued.record.familyId, NOW);
+      expect(readFileSync(file, 'utf8')).toBe(saved);
+      expect(onFamilyRevoked).toHaveBeenCalledTimes(2);
+    });
+
+    it('names no family for a session or token it does not hold', () => {
+      const onFamilyRevoked = vi.fn();
+      const hooked = new AppTokenStore(createNodeFileSystem(), file, { onFamilyRevoked });
+      hooked.issue(GRANT, NOW);
+      hooked.revoke('nope', NOW);
+      hooked.revokeByToken('never-issued', NOW);
+      expect(onFamilyRevoked).not.toHaveBeenCalled();
+    });
+
+    it('names no family when its revocation cannot be saved', () => {
+      const onFamilyRevoked = vi.fn();
+      const fileSystem = new FakeFileSystem();
+      const hooked = new AppTokenStore(fileSystem, '/data/app-tokens.json', { onFamilyRevoked });
+      const issued = hooked.issue(GRANT, NOW);
+      fileSystem.forcedFailures.set('createExclusive', 'ENOSPC');
+      expect(() => hooked.revokeFamily(issued.record.familyId, NOW)).toThrow(/app tokens/);
+      expect(onFamilyRevoked).not.toHaveBeenCalled();
     });
   });
 

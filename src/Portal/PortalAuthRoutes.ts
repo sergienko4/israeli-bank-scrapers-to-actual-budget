@@ -9,26 +9,24 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Procedure } from '../Types/Index.js';
 import { isFail, succeed } from '../Types/Index.js';
 import registerAppRoutes from './AppRoutes.js';
+import type { IAuthContext } from './PortalAuthContext.js';
 import {
   type ISessionChecks,
   PORTAL_SESSION_COOKIE, registerGuardHook, registerStatusRoute, sessionOf,
 } from './PortalAuthGuard.js';
-import type PortalConfigStore from './PortalConfigStore.js';
 import { type GrantFn, type IGrantArgs, registerGoogleRoutes } from './PortalGoogleRoutes.js';
 import registerLogoutRoute from './PortalLogoutRoute.js';
 import { verifyPassword } from './PortalPassword.js';
 import { LOGIN_MAX, RATE_WINDOW } from './PortalRateLimit.js';
 import {
-  credentialFingerprint, type IPortalRuntime, portalCookieOptions,
-  resolveLiveRuntime, type RuntimeAccessor,
+  credentialFingerprint, type IPortalRuntime, portalCookieOptions, type RuntimeAccessor,
 } from './PortalRuntime.js';
 import type { ISessionPayload } from './PortalSession.js';
 import {
   ACCESS_TTL_MS, COOKIE_TTL_MS, createSession, SESSION_NOT_ISSUED,
 } from './PortalSession.js';
 import type { IPortalStores } from './PortalStores.js';
-import type { FamilyStatus } from './PortalTokenAuth.js';
-import SessionState from './SessionState.js';
+import type SessionState from './SessionState.js';
 
 /** What the legacy token route says when a password alone cannot be enough. */
 export const BOTH_MODE_REFUSAL =
@@ -209,44 +207,6 @@ function registerTokenRoute(
 }
 
 /**
- * Builds a live-runtime accessor over the boot runtime + the store's current
- * config, so every route resolves the up-to-date auth mode + credentials.
- * @param boot - Boot-time runtime (source of pinned host/port/secret).
- * @param store - Config store providing the live config per request.
- * @returns Accessor returning the current per-request portal runtime.
- */
-function liveAccessor(boot: IPortalRuntime, store: PortalConfigStore): RuntimeAccessor {
-  return () => {
-    const current = store.raw();
-    return resolveLiveRuntime(boot, current);
-  };
-}
-
-/**
- * Builds the live refresh-family checker from the portal store bag.
- * @param stores - The portal's runtime stores.
- * @param live - Accessor returning the current runtime.
- * @returns The family checker used by the guard and app routes.
- */
-function buildFamilyStatus(
-  stores: IPortalStores, live: RuntimeAccessor,
-): FamilyStatus {
-  return (family) => {
-    const rt = live();
-    return stores.appTokens(rt.app.refreshTokenTtlDays).familyStatus(family);
-  };
-}
-
-/**
- * Builds one durable session state from the portal store bag.
- * @param stores - The portal's runtime stores.
- * @returns The revocation/epoch checker.
- */
-function buildSessionState(stores: IPortalStores): SessionState {
-  return new SessionState(stores.sessionRevocations(), stores.sessionEpoch());
-}
-
-/**
  * Binds the exported cookie reader to one durable state instance.
  * @param state - Durable revocation/epoch state.
  * @returns A cookie reader that checks that state.
@@ -259,30 +219,25 @@ function statefulSessionOf(
 
 /** What the auth routes need. */
 export interface IAuthRouteDeps {
-  /** Boot-time portal runtime (source of pinned host/port/secret). */
-  readonly boot: IPortalRuntime;
-  /** Shared config store providing the live config per request. */
-  readonly config: PortalConfigStore;
+  /** The live auth view the portal's routes share. */
+  readonly auth: IAuthContext;
   /** The portal's runtime stores, the same bag its start sweep uses. */
   readonly stores: IPortalStores;
 }
 
 /**
  * Registers the auth-status + password-login + logout + guard routes. Each route
- * derives a live runtime from the boot runtime + the current config in the store
- * ({@link resolveLiveRuntime}), so an auth-mode or credential change saved via the
- * UI applies on the next request without a restart. Host/port/session secret stay
- * boot-pinned (a live server cannot rebind or rotate its cookie key).
+ * reads the live runtime from the shared auth view, so an auth-mode or
+ * credential change saved via the UI applies on the next request without a
+ * restart.
  * @param app - Fastify instance.
- * @param deps - The boot runtime, the config store and the runtime stores.
+ * @param deps - The shared auth view and the runtime stores.
  * @returns Confirmation that the auth routes are registered.
  */
 export function registerAuthRoutes(
   app: FastifyInstance, deps: IAuthRouteDeps,
 ): { registered: true } {
-  const live = liveAccessor(deps.boot, deps.config);
-  const familyStatus = buildFamilyStatus(deps.stores, live);
-  const state = buildSessionState(deps.stores);
+  const { live, familyStatus, state } = deps.auth;
   const checks: ISessionChecks = { state, familyStatus };
   const appSessionOf = statefulSessionOf(state);
   const grant = grantWith(state);
