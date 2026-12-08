@@ -2,6 +2,8 @@ import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Mock } from 'vitest';
 import type { INotifier } from '../../src/Services/Notifications/INotifier.js';
 import type TelegramNotifier from '../../src/Services/Notifications/TelegramNotifier.js';
+import { ReceiptImportFlow } from '../../src/Services/Receipt/ReceiptImportFlow.js';
+import type { IReceiptFlowContext, IReceiptState } from '../../src/Services/Receipt/Types.js';
 import { ReceiptImportHandler } from '../../src/Services/ReceiptImportHandler.js';
 import type { IReceiptActualApi } from '../../src/Services/ReceiptImportHandler.js';
 import ReceiptOcrService from '../../src/Services/ReceiptOcrService.js';
@@ -237,6 +239,32 @@ describe('ReceiptImportHandler', () => {
       expect(mockNotifier.sendMessage).not.toHaveBeenCalledWith(
         expect.stringContaining('Use /import_receipt first')
       );
+    });
+
+    it('leaves a flow that was reset while its menu was being sent idle, as when its timeout fires', async () => {
+      vi.spyOn(mockOcr, 'recognize').mockResolvedValue(
+        succeed({ text: `Super-Pharm\n${TODAY}\n₪50` })
+      );
+      let state: IReceiptState = { phase: 'awaiting_photo', flowId: 7 };
+      const ctx: IReceiptFlowContext = {
+        get state() { return state; },
+        reset: () => { state = { phase: 'idle', flowId: 0 }; },
+      };
+      const flow = new ReceiptImportFlow({
+        ocr: mockOcr, notifier: mockNotifier,
+        telegramNotifier: mockTgNotifier as unknown as TelegramNotifier, api: mockApi,
+      }, ctx);
+      mockTgNotifier.sendInlineMenu.mockImplementationOnce(() => {
+        ctx.reset();
+        return Promise.resolve(succeed({ status: 'menu-sent' }));
+      });
+
+      await flow.processPhoto('receipt');
+
+      expect(mockTgNotifier.sendInlineMenu).toHaveBeenCalledWith(
+        expect.stringContaining('Select account'), expect.any(Array)
+      );
+      expect(state).toEqual({ phase: 'idle', flowId: 0 });
     });
 
     it('reports OCR failure', async () => {

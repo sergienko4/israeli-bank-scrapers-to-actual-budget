@@ -179,16 +179,19 @@ export class ReceiptImportFlow {
 
   /**
    * Shows extracted receipt data, then the first menu. The flow moves on to
-   * the selection only once that menu is sent; until then it keeps waiting
+   * the selection only once that menu is sent, and only if the flow was not
+   * reset meanwhile, for example by its timeout. Until then it keeps waiting
    * for the photo, so the poller's next try of the photo sends the menu.
    * @param receipt - Parsed receipt data.
    * @returns Procedure indicating menu display result.
    */
   private async showReceiptAndMatch(receipt: IReceiptData): Promise<Procedure<{ status: string }>> {
+    const flowId = this._ctx.state.flowId;
     const header = ReceiptPhotoOcrPipeline.buildReceiptHeader(receipt);
     await this.reply(header);
     const menu = await this.showFirstMenu(receipt);
-    if (menu.success) this._ctx.state.phase = 'awaiting_selection';
+    const isSameFlow = this._ctx.state.flowId === flowId;
+    if (menu.success && isSameFlow) this._ctx.state.phase = 'awaiting_selection';
     return menu;
   }
 
