@@ -87,7 +87,8 @@ export class ReceiptImportFlow {
   /**
    * Downloads, OCRs, parses the photo, then continues into match/menu display.
    * A photo that could not be downloaded leaves the flow waiting for it, with
-   * no reply, so the poller's next try of the same message downloads it again.
+   * no reply, so the poller's next try of the same message downloads it again,
+   * unless the flow has timed out by then.
    * @param fileId - Telegram file_id to download.
    * @returns Procedure indicating processing result.
    */

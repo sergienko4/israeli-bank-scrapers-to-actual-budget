@@ -113,7 +113,7 @@ Import transactions directly from receipt photos.
 - Priority extraction: `לתשלום` (total) > `סה"כ` (subtotal) > `₪` prefix > largest formatted number.
 - No temp files: photo processed as in-memory `Buffer`. OCR language data cached in `./data/tesseract/`.
 - 2-minute timeout auto-cancels abandoned flows.
-- A photo that fails to download is tried again, as any failed message is, while the flow keeps waiting for it.
+- A photo that fails to download is tried again, as any failed message is, while the flow keeps waiting for it. The waits before those tries count toward the 2-minute timeout: if the flow times out first, that photo is not read, and you need to send `/import_receipt` and the photo again.
 
 ## Disable the bot
 

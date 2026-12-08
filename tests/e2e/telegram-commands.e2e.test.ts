@@ -3,10 +3,12 @@ import TelegramNotifier from '../../src/Services/Notifications/TelegramNotifier.
 import { TelegramCommandHandler } from '../../src/Services/TelegramCommandHandler.js';
 import TelegramPoller from '../../src/Services/TelegramPoller.js';
 import { ReceiptImportHandler } from '../../src/Services/ReceiptImportHandler.js';
+import type { IReceiptActualApi } from '../../src/Services/ReceiptImportHandler.js';
 import ReceiptOcrService from '../../src/Services/ReceiptOcrService.js';
 import { ImportMediator } from '../../src/Services/ImportMediator.js';
 import { AuditLogService } from '../../src/Services/AuditLogService.js';
 import type { ITelegramUpdate } from '../../src/Types/Index.js';
+import { fail, succeed } from '../../src/Types/Index.js';
 import createNodeFileSystem from '../../src/Storage/NodeFileSystem.js';
 import { createLogger } from '../../src/Logger/Index.js';
 import { createTestSummary } from './helpers/testData.js';
@@ -16,7 +18,7 @@ import {
 } from './helpers/telegramHelpers.js';
 import { join } from 'path';
 import { tmpdir } from 'os';
-import { existsSync, unlinkSync } from 'fs';
+import { existsSync, readFileSync, unlinkSync } from 'fs';
 
 /**
  * Creates a real ImportMediator for E2E tests with a no-op spawn.
@@ -48,6 +50,22 @@ function createPartialFailureMediator(failing: string): ImportMediator {
 
 const SKIP_NOTICE = '⚠️ That request could not be completed. Send it again if you still need it.';
 const SENDER_ID = 424_242;
+const RECEIPT_FIXTURE = join(import.meta.dirname, 'fixtures', 'receipt-sample.jpg');
+
+/**
+ * A stand-in Actual Budget with one account and no payee history, so a
+ * scanned receipt goes straight to the account menu.
+ * @returns The receipt flow's view of Actual Budget.
+ */
+function createE2eReceiptApi(): IReceiptActualApi {
+  return {
+    getAccounts: () => Promise.resolve([{ id: 'e2e-account', name: 'E2E Checking' }]),
+    getCategories: () => Promise.resolve([{ id: 'e2e-category', name: 'E2E Groceries' }]),
+    importTransactions: () => Promise.resolve(undefined),
+    q: () => ({ filter: () => ({ select: () => ({ orderBy: () => 'e2e-query' }) }) }),
+    aqlQuery: () => Promise.resolve({ data: [] }),
+  };
+}
 
 /**
  * A long poll with nothing queued: answers with no updates after 30 s, or
@@ -325,4 +343,47 @@ describe.runIf(HAS_TELEGRAM)('Telegram Commands E2E', () => {
     expect(collector.sentTexts.filter((text) => text.includes('Available Commands'))).toHaveLength(1);
     expect(collector.messageIds).toHaveLength(2);
   }, 60_000);
+
+  it('downloads a receipt photo again when its first download fails, without restarting the import', async () => {
+    collector.startCapturing();
+    const notifier = new TelegramNotifier(config);
+    const download = vi.spyOn(notifier, 'downloadPhoto')
+      .mockResolvedValueOnce(fail('Photo download failed: 502'))
+      .mockResolvedValue(succeed(readFileSync(RECEIPT_FIXTURE)));
+    const receiptHandler = new ReceiptImportHandler({
+      ocr: new ReceiptOcrService(), notifier, telegramNotifier: notifier, api: createE2eReceiptApi(),
+    });
+    handler = new TelegramCommandHandler({ mediator: createE2eMediator(), notifier, receiptHandler });
+    const chat = { id: Number(config.chatId) };
+    const from = { id: SENDER_ID, is_bot: false };
+    const date = Math.floor(Date.now() / 1000) + 5;
+    const photo = [{ file_id: 'e2e-receipt', file_unique_id: 'e2e-receipt', width: 800, height: 1200 }];
+    // The command and its photo arrive in one batch, as when sent back to back.
+    const { offsets, restore } = serveUpdates([
+      { update_id: 201, message: { chat, from, date, text: '/import_receipt' } },
+      { update_id: 202, message: { chat, from, date, photo } },
+    ]);
+    const poller = new TelegramPoller(
+      { botToken: config.botToken, chatId: config.chatId, readAllowedUserIds: () => [SENDER_ID] },
+      (text) => handler.handle(text),
+    );
+    poller.setPhotoHandler((fileId, caption) => handler.handlePhoto(fileId, caption));
+
+    const run = poller.start();
+    try {
+      await vi.waitFor(() => { expect(offsets).toContain(203); }, { timeout: 60_000, interval: 250 });
+    } finally {
+      await receiptHandler.onCancel();
+      poller.stop();
+      await run.finally(restore);
+    }
+
+    expect(offsets).toEqual([0, 202, 203]);
+    expect(download.mock.calls).toEqual([['e2e-receipt'], ['e2e-receipt']]);
+    expect(collector.sentTexts.filter((text) => text.startsWith('📸 Send a photo'))).toHaveLength(1);
+    expect(collector.sentTexts.filter((text) => text.includes('Receipt detected'))).toHaveLength(1);
+    expect(collector.sentTexts.filter((text) => text.includes('Select account'))).toHaveLength(1);
+    expect(collector.sentTexts.some((text) => text.includes('Use /import_receipt first'))).toBe(false);
+    expect(collector.sentTexts).not.toContain(SKIP_NOTICE);
+  }, 90_000);
 });
