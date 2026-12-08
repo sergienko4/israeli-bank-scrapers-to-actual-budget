@@ -648,19 +648,22 @@ not 12 lowercase hex digits. The web UI shows the same list under
 device.
 
 Both routes answer `500` when the device file cannot be read or is damaged
-(for example, not valid JSON, or a symlink), instead of an empty list or a
-`404`. The portal log names the cause.
+(for example, not valid JSON, a symlink, or a `tokens` entry that is not a
+list), instead of an empty list or a `404`. The portal log names the cause.
 
 A removed phone gets no notifications until the app registers it again. To
 stop a phone for good, sign it out of the app: ending its app sign-in removes
-its devices at once.
+its devices at once, or at the next check when the device file cannot be
+changed then (see [When a device is dropped](#when-a-device-is-dropped)).
 
 #### When a device is dropped
 
 The portal drops a device on its own:
 
 - **At once** when the app sign-in that registered it ends: the phone signs
-  out, or the sign-in is revoked, as after a refresh-token replay.
+  out, or the sign-in is revoked, as after a refresh-token replay. If the
+  device file cannot be changed then, the sign-in still ends, and the device
+  is dropped at the next check instead.
 - **At the next check** when the portal's sign-in settings changed after the
   device registered (the password, the Google allow-list, the auth mode, or
   `portal.sessionSecret`, which applies only at a restart), or when the app
@@ -670,8 +673,7 @@ The portal drops a device on its own:
   completed under the current sign-in settings.
 
 Until that check runs, imports still notify the phone, so with no API traffic
-an expired sign-in's phone is notified until the portal restarts or saves its
-config. Sign-in settings changed by hand in the config files take effect only
+it is notified until the portal restarts or saves its config. Sign-in settings changed by hand in the config files take effect only
 when the portal restarts, and a device registered under the old settings is
 dropped at that start.
 
