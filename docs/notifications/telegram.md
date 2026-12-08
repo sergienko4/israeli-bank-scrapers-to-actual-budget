@@ -61,6 +61,8 @@ When `listenForCommands` is `true`:
 
 The bot listens **alongside** the cron scheduler. If an import is already running, an incoming `/scan` waits instead of starting a duplicate. Error messages include actionable advice (e.g. "Bank requires password change — update password on bank website"). Banks that fail 3+ times in a row get escalated warnings.
 
+If handling a message or button press fails, the bot tries it again after 5 seconds and then after another 10. If the third try also fails, it skips that request and tries to reply "⚠️ That request could not be completed. Send it again if you still need it." Later commands are still answered, even if that reply cannot be sent. An import is not retried this way: it reports its own result.
+
 ## Who can control the bot
 
 The bot acts only on messages from people allowed to use it: commands, inline-button presses, receipt photos and replies to a 2FA prompt. It ignores everyone else without replying.
@@ -111,6 +113,7 @@ Import transactions directly from receipt photos.
 - Priority extraction: `לתשלום` (total) > `סה"כ` (subtotal) > `₪` prefix > largest formatted number.
 - No temp files: photo processed as in-memory `Buffer`. OCR language data cached in `./data/tesseract/`.
 - 2-minute timeout auto-cancels abandoned flows.
+- A photo that fails to download, or whose menu fails to send, is tried again, as any failed message is: the flow keeps waiting for the photo until its menu is sent. The waits before those tries count toward the 2-minute timeout: if the flow times out first, the bot stops waiting for that photo, and you need to send `/import_receipt` and the photo again.
 
 ## Disable the bot
 

@@ -14,6 +14,9 @@ import type { IReceiptOcr } from './Types.js';
 
 /** Photo-to-receipt pipeline: download → OCR → parse. */
 export default class ReceiptPhotoOcrPipeline {
+  /** Failure status of a photo that could not be downloaded, which a later try may fetch. */
+  public static readonly DOWNLOAD_FAILED = 'photo-download-failed';
+
   /**
    * Creates a ReceiptPhotoOcrPipeline.
    * @param _ocr - OCR abstraction that recognizes text from raw image bytes.
@@ -28,14 +31,17 @@ export default class ReceiptPhotoOcrPipeline {
    * Downloads the photo and runs OCR + parsing.
    * @param fileId - Telegram file_id of the photo to process.
    * @param isCancelled - Returns true if the caller's flow has been cancelled.
-   * @returns Procedure containing the parsed receipt, or a failure.
+   * @returns Procedure containing the parsed receipt, or a failure; a photo that could
+   *   not be downloaded fails with status {@link ReceiptPhotoOcrPipeline.DOWNLOAD_FAILED}.
    */
   public async process(
     fileId: string, isCancelled: () => boolean,
   ): Promise<Procedure<{ receipt: IReceiptData }>> {
     const photoResult = await this._telegramNotifier.downloadPhoto(fileId);
     if (isCancelled()) return fail('flow cancelled');
-    if (isFail(photoResult)) return fail(photoResult.message);
+    if (isFail(photoResult)) {
+      return fail(photoResult.message, { status: ReceiptPhotoOcrPipeline.DOWNLOAD_FAILED });
+    }
     return await this.ocrAndParse(photoResult.data, isCancelled);
   }
 

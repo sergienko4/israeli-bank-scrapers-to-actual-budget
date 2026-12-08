@@ -1,5 +1,4 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest';
-import NetworkError from '../../src/Errors/NetworkError.js';
 import TelegramUpdateDispatcher, {
   type AllowedUserIdsReader, type PhotoHandler, type TextHandler,
 } from '../../src/Services/TelegramUpdateDispatcher.js';
@@ -35,12 +34,15 @@ function textUpdate(updateId: number, text: string): ITelegramUpdate {
 /**
  * Creates a dispatcher whose callback-query ACKs always succeed.
  * @param onText - Handler for message text and callback data.
+ * @param attempts - Failed tries per update_id, shared with later dispatchers.
  * @returns A dispatcher bound to CHAT_ID.
  */
-function makeDispatcher(onText: TextHandler) {
+function makeDispatcher(onText: TextHandler, attempts = new Map<number, number>()) {
   const http = new TelegramPollHttp('test-token');
   vi.spyOn(http, 'answerCallbackQuery').mockResolvedValue(succeed({ status: 'acked' }));
-  return new TelegramUpdateDispatcher(http, { chatId: CHAT_ID, startedAt: STARTED_AT, onText });
+  return new TelegramUpdateDispatcher(http, {
+    chatId: CHAT_ID, startedAt: STARTED_AT, attempts, onText,
+  });
 }
 
 describe('TelegramUpdateDispatcher.apply', () => {
@@ -64,7 +66,7 @@ describe('TelegramUpdateDispatcher.apply', () => {
     expect(result).toEqual(succeed({ nextOffset: 44 }));
   });
 
-  it('rejects on a failed handler and dispatches no later update', async () => {
+  it('stops at a failed update and asks to retry it, keeping the updates before it', async () => {
     const handled: string[] = [];
     const dispatcher = makeDispatcher(text => {
       handled.push(text);
@@ -72,13 +74,19 @@ describe('TelegramUpdateDispatcher.apply', () => {
       return Promise.resolve(succeed({ status: 'handled' }));
     });
 
-    const applying = dispatcher.apply({
+    const result = await dispatcher.apply({
       ok: true,
       result: [textUpdate(41, '/scan'), textUpdate(42, '/status'), textUpdate(43, '/logs')],
     });
 
-    await expect(applying).rejects.toThrow(NetworkError);
     expect(handled).toEqual(['/scan', '/status']);
+    expect(result).toEqual(succeed({
+      nextOffset: 42,
+      retry: {
+        detail: 'update 42 failed (attempt 1/3): Telegram handler returned unsuccessful Procedure',
+        afterMs: 5000,
+      },
+    }));
   });
 
   it('advances past updates it skips', async () => {
@@ -107,7 +115,7 @@ function makeGroupDispatcher(readAllowedUserIds: AllowedUserIdsReader = () => [M
   const onText = vi.fn<TextHandler>().mockResolvedValue(succeed({ status: 'handled' }));
   const onPhoto = vi.fn<PhotoHandler>().mockResolvedValue(succeed({ status: 'handled' }));
   const dispatcher = new TelegramUpdateDispatcher(http, {
-    chatId: String(GROUP_CHAT_ID), startedAt: STARTED_AT,
+    chatId: String(GROUP_CHAT_ID), startedAt: STARTED_AT, attempts: new Map(),
     readAllowedUserIds, onText, onPhoto,
   });
   return { dispatcher, ack, onText, onPhoto };
@@ -309,5 +317,136 @@ describe('TelegramUpdateDispatcher sender authorization', () => {
       expect.any(String), { event: 'telegram-sender-denied' },
     );
     expect(JSON.stringify(mockLogger.debug.mock.calls)).not.toContain(String(STRANGER.id));
+  });
+});
+
+/** What the chat is told when the bot gives up on an update. */
+const SKIP_NOTICE = '⚠️ That request could not be completed. Send it again if you still need it.';
+
+/**
+ * Builds a receipt photo from the owner, sent after start.
+ * @param updateId - Telegram update_id.
+ * @returns A photo update the dispatcher hands to the photo handler.
+ */
+function photoUpdate(updateId: number): ITelegramUpdate {
+  return {
+    update_id: updateId,
+    message: {
+      chat: { id: 999 }, from: OWNER, date: STARTED_AT + updateId,
+      photo: [{ file_id: 'receipt', file_unique_id: 'r1', width: 800, height: 1200 }],
+    },
+  };
+}
+
+/**
+ * Builds the owner's press of an inline button.
+ * @param updateId - Telegram update_id.
+ * @param data - The button's callback_data.
+ * @returns A callback_query update.
+ */
+function buttonPress(updateId: number, data: string): ITelegramUpdate {
+  return {
+    update_id: updateId,
+    callback_query: {
+      id: `cb-${String(updateId)}`, from: OWNER, data,
+      message: { chat: { id: 999 }, date: STARTED_AT + updateId },
+    },
+  };
+}
+
+/**
+ * Creates a dispatcher whose handlers fail `/status`, the `receipt_confirm`
+ * button and every photo, and handle anything else.
+ * @param attempts - Failed tries per update_id, shared with later dispatchers.
+ * @returns The dispatcher, its text-handler spy and the spy on sent messages.
+ */
+function makeFailingDispatcher(attempts: Map<number, number>) {
+  const http = new TelegramPollHttp('test-token');
+  vi.spyOn(http, 'answerCallbackQuery').mockResolvedValue(succeed({ status: 'acked' }));
+  const sendMessage = vi.spyOn(http, 'sendMessage').mockResolvedValue(succeed({ status: 'sent' }));
+  const onText = vi.fn<TextHandler>(text => Promise.resolve(
+    ['/status', 'receipt_confirm'].includes(text) ? fail('stale state') : succeed({ status: 'handled' })
+  ));
+  const onPhoto = vi.fn<PhotoHandler>().mockResolvedValue(fail('no text found'));
+  const dispatcher = new TelegramUpdateDispatcher(http, {
+    chatId: CHAT_ID, startedAt: STARTED_AT, attempts, onText, onPhoto,
+  });
+  return { dispatcher, onText, sendMessage };
+}
+
+describe('TelegramUpdateDispatcher failed updates', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('asks to retry without moving the offset when the first update fails', async () => {
+    const { dispatcher } = makeFailingDispatcher(new Map());
+
+    const result = await dispatcher.apply({ ok: true, result: [textUpdate(42, '/status')] });
+
+    expect(result).toEqual(succeed({ retry: expect.objectContaining({ afterMs: 5000 }) }));
+  });
+
+  it('retries an update whose handler throws, naming the error', async () => {
+    const dispatcher = makeDispatcher(() => Promise.reject(new Error('handler crashed')));
+
+    const result = await dispatcher.apply({ ok: true, result: [textUpdate(42, '/scan')] });
+
+    expect(result).toEqual(succeed({
+      retry: { detail: 'update 42 failed (attempt 1/3): handler crashed', afterMs: 5000 },
+    }));
+  });
+
+  it('waits longer when the same update fails again in a later batch', async () => {
+    const attempts = new Map<number, number>();
+    const batch = { ok: true, result: [textUpdate(42, '/status')] };
+
+    await makeFailingDispatcher(attempts).dispatcher.apply(batch);
+    const second = await makeFailingDispatcher(attempts).dispatcher.apply(batch);
+
+    expect(second).toEqual(succeed({
+      retry: {
+        detail: 'update 42 failed (attempt 2/3): Telegram handler returned unsuccessful Procedure',
+        afterMs: 10_000,
+      },
+    }));
+  });
+
+  it.each([
+    ['text', textUpdate(42, '/status')],
+    ['photo', photoUpdate(42)],
+    ['callback', buttonPress(42, 'receipt_confirm')],
+  ])('skips a %s update on its third failure, tells the chat and moves on', async (updateKind, failing) => {
+    const attempts = new Map<number, number>();
+    const { dispatcher, onText, sendMessage } = makeFailingDispatcher(attempts);
+    const batch = { ok: true, result: [failing, textUpdate(43, '/help')] };
+
+    await dispatcher.apply(batch);
+    await dispatcher.apply(batch);
+    const third = await dispatcher.apply(batch);
+
+    expect(third).toEqual(succeed({ nextOffset: 44 }));
+    expect(onText.mock.calls.filter(([text]) => text === '/help')).toHaveLength(1);
+    expect(sendMessage).toHaveBeenCalledExactlyOnceWith(CHAT_ID, SKIP_NOTICE);
+    expect(mockLogger.warn).toHaveBeenCalledExactlyOnceWith(
+      'Telegram update skipped after repeated failures',
+      { event: 'telegram-update-skipped', updateId: 42, updateKind },
+    );
+    expect(attempts.size).toBe(0);
+  });
+
+  it('forgets a failed update once it is handled', async () => {
+    const attempts = new Map<number, number>();
+    const onText = vi.fn<TextHandler>()
+      .mockResolvedValueOnce(fail('busy'))
+      .mockResolvedValue(succeed({ status: 'handled' }));
+    const dispatcher = makeDispatcher(onText, attempts);
+    const batch = { ok: true, result: [textUpdate(42, '/status')] };
+
+    await dispatcher.apply(batch);
+    const retried = await dispatcher.apply(batch);
+
+    expect(retried).toEqual(succeed({ nextOffset: 43 }));
+    expect(attempts.size).toBe(0);
   });
 });

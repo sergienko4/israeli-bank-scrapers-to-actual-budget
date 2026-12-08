@@ -2,9 +2,14 @@ import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Mock } from 'vitest';
 import type { INotifier } from '../../src/Services/Notifications/INotifier.js';
 import type TelegramNotifier from '../../src/Services/Notifications/TelegramNotifier.js';
+import { ReceiptImportFlow } from '../../src/Services/Receipt/ReceiptImportFlow.js';
+import type { IReceiptFlowContext, IReceiptState } from '../../src/Services/Receipt/Types.js';
 import { ReceiptImportHandler } from '../../src/Services/ReceiptImportHandler.js';
 import type { IReceiptActualApi } from '../../src/Services/ReceiptImportHandler.js';
 import ReceiptOcrService from '../../src/Services/ReceiptOcrService.js';
+import TelegramPollHttp from '../../src/Services/TelegramPollHttp.js';
+import TelegramUpdateDispatcher from '../../src/Services/TelegramUpdateDispatcher.js';
+import type { ITelegramUpdate } from '../../src/Types/Index.js';
 import { succeed, fail } from '../../src/Types/ProcedureHelpers.js';
 import { assertProcedureSuccess } from '../helpers/factories.js';
 
@@ -151,16 +156,118 @@ describe('ReceiptImportHandler', () => {
       );
     });
 
-    it('reports download failure', async () => {
+    it('keeps waiting for the photo when its download fails, logging why', async () => {
       mockTgNotifier.downloadPhoto.mockResolvedValue(
         fail('HTTP 404')
       );
       await handler.start();
       const result = await handler.handlePhoto('bad-file');
       expect(result.success).toBe(false);
-      expect(mockNotifier.sendMessage).toHaveBeenCalledWith(
+      expect(handler.isAwaitingPhoto).toBe(true);
+      expect(mockNotifier.sendMessage).not.toHaveBeenCalledWith(
         expect.stringContaining('HTTP 404')
       );
+      expect(mockLogger.warn).toHaveBeenCalledWith(
+        'Receipt photo download failed',
+        { event: 'receipt-photo-download-failed', reason: 'HTTP 404' },
+      );
+    });
+
+    it('downloads the photo again when the poller retries it in the batch that started the import', async () => {
+      mockTgNotifier.downloadPhoto
+        .mockResolvedValueOnce(fail('Photo download failed: 502'))
+        .mockResolvedValue(succeed(Buffer.from('fake-receipt-image')));
+      vi.spyOn(mockOcr, 'recognize').mockResolvedValue(
+        succeed({ text: `Super-Pharm\n${TODAY}\n₪125.50` })
+      );
+      const http = new TelegramPollHttp('test-token');
+      const skipNotice = vi.spyOn(http, 'sendMessage').mockResolvedValue(succeed({ status: 'sent' }));
+      const dispatcher = new TelegramUpdateDispatcher(http, {
+        chatId: '999', startedAt: 0, attempts: new Map(),
+        onText: () => handler.start(),
+        onPhoto: fileId => handler.handlePhoto(fileId),
+      });
+      const owner = { chat: { id: 999 }, from: { id: 999, is_bot: false } };
+      const command: ITelegramUpdate = {
+        update_id: 42, message: { ...owner, date: 42, text: '/import_receipt' },
+      };
+      const photo: ITelegramUpdate = {
+        update_id: 43,
+        message: {
+          ...owner, date: 43,
+          photo: [{ file_id: 'receipt', file_unique_id: 'r1', width: 800, height: 1200 }],
+        },
+      };
+
+      const first = await dispatcher.apply({ ok: true, result: [command, photo] });
+      const retried = await dispatcher.apply({ ok: true, result: [photo] });
+
+      expect(first).toEqual(succeed({
+        nextOffset: 43, retry: expect.objectContaining({ afterMs: 5000 }),
+      }));
+      expect(retried).toEqual(succeed({ nextOffset: 44 }));
+      expect(mockTgNotifier.downloadPhoto).toHaveBeenCalledTimes(2);
+      expect(mockNotifier.sendMessage).toHaveBeenCalledWith(
+        expect.stringContaining('Receipt detected')
+      );
+      expect(skipNotice).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { menu: 'smart-match', previousImports: [{ account: 'acc-1', category: 'cat-1' }], title: 'Found previous import' },
+      { menu: 'account', previousImports: [], title: 'Select account' },
+    ])('keeps waiting for the photo until its $menu menu is sent, so a retry sends it', async ({ previousImports, title }) => {
+      mockApi.aqlQuery.mockResolvedValue({ data: previousImports });
+      vi.spyOn(mockOcr, 'recognize').mockResolvedValue(
+        succeed({ text: `Super-Pharm\n${TODAY}\n₪50` })
+      );
+      mockTgNotifier.sendInlineMenu.mockResolvedValueOnce(fail('sendInlineMenu error: 502'));
+      await handler.start();
+
+      const first = await handler.handlePhoto('receipt');
+      const isWaitingAfterFailure = handler.isAwaitingPhoto;
+      const retried = await handler.handlePhoto('receipt');
+
+      expect(first.success).toBe(false);
+      expect(isWaitingAfterFailure).toBe(true);
+      expect(retried).toEqual(succeed({ status: 'menu-sent' }));
+      expect(handler.isAwaitingPhoto).toBe(false);
+      expect(mockTgNotifier.sendInlineMenu).toHaveBeenCalledTimes(2);
+      expect(mockTgNotifier.sendInlineMenu).toHaveBeenLastCalledWith(
+        expect.stringContaining(title), expect.any(Array)
+      );
+      expect(mockNotifier.sendMessage).not.toHaveBeenCalledWith(
+        expect.stringContaining('Use /import_receipt first')
+      );
+    });
+
+    it.each<{ event: string; next: IReceiptState }>([
+      { event: 'its timeout fires', next: { phase: 'idle', flowId: 0 } },
+      { event: 'a new /import_receipt starts', next: { phase: 'awaiting_photo', flowId: 8 } },
+    ])('leaves the flow that replaced it alone when it is replaced while its menu is being sent, as when $event', async ({ next }) => {
+      vi.spyOn(mockOcr, 'recognize').mockResolvedValue(
+        succeed({ text: `Super-Pharm\n${TODAY}\n₪50` })
+      );
+      let state: IReceiptState = { phase: 'awaiting_photo', flowId: 7 };
+      const ctx: IReceiptFlowContext = {
+        get state() { return state; },
+        reset: () => { state = { phase: 'idle', flowId: 0 }; },
+      };
+      const flow = new ReceiptImportFlow({
+        ocr: mockOcr, notifier: mockNotifier,
+        telegramNotifier: mockTgNotifier as unknown as TelegramNotifier, api: mockApi,
+      }, ctx);
+      mockTgNotifier.sendInlineMenu.mockImplementationOnce(() => {
+        state = { ...next };
+        return Promise.resolve(succeed({ status: 'menu-sent' }));
+      });
+
+      await flow.processPhoto('receipt');
+
+      expect(mockTgNotifier.sendInlineMenu).toHaveBeenCalledWith(
+        expect.stringContaining('Select account'), expect.any(Array)
+      );
+      expect(state).toEqual(next);
     });
 
     it('reports OCR failure', async () => {
