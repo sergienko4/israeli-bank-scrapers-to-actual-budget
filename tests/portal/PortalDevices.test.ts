@@ -63,7 +63,12 @@ describe('Portal /api/devices', () => {
     await app.inject({
       method: 'POST', url: '/api/devices', cookies: { portal_session: cookie }, payload: { token: TOKEN },
     });
-    expect(JSON.parse(readFileSync(devicesPath, 'utf8'))).toEqual({ tokens: [TOKEN] });
+    expect(JSON.parse(readFileSync(devicesPath, 'utf8'))).toEqual({
+      tokens: [{
+        token: TOKEN, familyId: null, credentialTag: expect.stringMatching(/^[0-9a-f]{64}$/) as unknown,
+        registeredAt: expect.any(Number) as unknown,
+      }],
+    });
     expect(statSync(devicesPath).mode & 0o777).toBe(0o600);
   });
 

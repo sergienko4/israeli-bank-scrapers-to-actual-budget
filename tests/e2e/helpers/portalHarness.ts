@@ -125,10 +125,11 @@ function passwordRuntime(app?: IPortalAppConfig): IPortalRuntime {
 /**
  * Writes the given config to a fresh temp dir as config.json.
  *
- * The app refresh-token store is repointed into the same dir before any portal
- * is built, because the routes construct it at registration time and its
- * default path (`/app/data`) belongs to the container, not to a test run. The
- * variable is cleared again wherever this dir is removed.
+ * The app refresh-token and push-device stores are repointed into the same
+ * dir before any portal is built, because the routes construct them at
+ * registration time and their default paths (`/app/data`) belong to the
+ * container, not to a test run. The variables are cleared again wherever this
+ * dir is removed.
  * @param config - Importer config to seed on disk.
  * @returns The temp dir and the config.json path inside it.
  */
@@ -137,6 +138,7 @@ function seed(config: IImporterConfig): { dir: string; configPath: string } {
   const configPath = join(dir, 'config.json');
   writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf8');
   process.env.APP_TOKENS_PATH = join(dir, 'app-tokens.json');
+  process.env.DEVICE_TOKENS_PATH = join(dir, 'device-tokens.json');
   return { dir, configPath };
 }
 
@@ -197,6 +199,7 @@ export async function startSeededPortal(
     if (started) await started.app.close();
     rmSync(dir, { recursive: true, force: true });
     delete process.env.APP_TOKENS_PATH;
+    delete process.env.DEVICE_TOKENS_PATH;
     throw error;
   }
 }
@@ -355,6 +358,7 @@ export async function startSeededGooglePortal(
     if (app) await app.close();
     rmSync(dir, { recursive: true, force: true });
     delete process.env.APP_TOKENS_PATH;
+    delete process.env.DEVICE_TOKENS_PATH;
     throw error;
   }
 }

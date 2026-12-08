@@ -5,21 +5,23 @@
  */
 
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 
 import { BANK_REQUIREMENTS, CONFIG_MANIFEST } from '../Config/ConfigManifest.js';
 import { getLogger } from '../Logger/Index.js';
 import { DEFAULT_BANK_REGISTRY } from '../Scraper/BankRegistry.js';
-import type DeviceTokenStore from '../Services/Notifications/DeviceTokenStore.js';
-import type { IBankConfig, IImporterConfig } from '../Types/Index.js';
+import type { IBankConfig, IImporterConfig, Procedure } from '../Types/Index.js';
 import { isFail } from '../Types/Index.js';
 import { errorMessage } from '../Utils/Index.js';
 import { addBank, removeBank } from './ConfigMutations.js';
+import type DeviceReconciler from './DeviceReconciler.js';
+import type { IAuthContext } from './PortalAuthContext.js';
 import type PortalConfigStore from './PortalConfigStore.js';
+import registerDeviceRoutes from './PortalDeviceRoutes.js';
 import registerOtpRoutes from './PortalOtpRoutes.js';
 import {
   BANK_ADD_ROUTE, BANK_REMOVE_ROUTE, CONFIG_READ_ROUTE, CONFIG_WRITE_ROUTE,
-  DEVICE_ROUTE, STATUS_ROUTE, VALIDATE_ROUTE,
+  STATUS_ROUTE, VALIDATE_ROUTE,
 } from './PortalRouteSchemas.js';
 import type { IPortalStores } from './PortalStores.js';
 
@@ -33,16 +35,54 @@ const MANIFEST_PAYLOAD = {
 /** How many recent import runs the status endpoint returns. */
 const STATUS_HISTORY = 10;
 
+/** What the API routes need. */
+export interface IApiRouteDeps {
+  /** Shared config store. */
+  readonly config: PortalConfigStore;
+  /** Factories for the runtime stores the routes serve. */
+  readonly stores: IPortalStores;
+  /** The live auth view the portal's routes share. */
+  readonly auth: IAuthContext;
+  /** Drops the push devices a saved config signs out. */
+  readonly reconciler: DeviceReconciler;
+}
+
+/** Where a config write lands, and what must follow one that was saved. */
+interface IConfigTarget {
+  readonly store: PortalConfigStore;
+  readonly afterSave: () => Procedure<{ removed: number }>;
+}
+
+/**
+ * Binds config writes to the store, and to a device reconcile once one is saved.
+ * @param deps - The API routes' dependencies.
+ * @returns The config write target.
+ */
+function configTarget(deps: IApiRouteDeps): IConfigTarget {
+  return {
+    store: deps.config,
+    /**
+     * Drops the push devices the saved sign-in settings no longer cover.
+     * @returns How many were dropped, or the logged failure.
+     */
+    afterSave: () => {
+      const rt = deps.auth.live();
+      return deps.reconciler.reconcile(rt);
+    },
+  };
+}
+
 /**
  * Registers the manifest probe + guarded config API routes.
  * @param app - Fastify instance.
- * @param store - Shared config store.
- * @param stores - Factories for the runtime stores the routes serve.
+ * @param deps - The config store, runtime stores, auth view and device reconciler.
  * @returns Confirmation that the API routes are registered.
  */
 export default function registerApiRoutes(
-  app: FastifyInstance, store: PortalConfigStore, stores: IPortalStores,
+  app: FastifyInstance, deps: IApiRouteDeps,
 ): { registered: true } {
+  const { config: store, stores } = deps;
+  const target = configTarget(deps);
   // The manifest deliberately carries no response schema. Its field shape is
   // recursive, and a recursive schema cannot be inlined at the four places a
   // section refers to it without Fastify rejecting the duplicate reference.
@@ -51,10 +91,10 @@ export default function registerApiRoutes(
   // The payload is a server-owned constant with nothing to strip, and
   // PortalContract.test.ts asserts it satisfies MANIFEST_BODY.
   app.get('/api/manifest', (_req, reply) => reply.send(MANIFEST_PAYLOAD));
-  registerConfigRoutes(app, store);
-  registerBankRoutes(app, store);
+  registerConfigRoutes(app, target);
+  registerBankRoutes(app, target);
   registerStatusRoute(app, stores);
-  registerDeviceRoutes(app, stores);
+  registerDeviceRoutes(app, { stores, auth: deps.auth });
   registerValidateRoute(app, store);
   registerOtpRoutes(app, stores);
   return { registered: true };
@@ -95,58 +135,22 @@ function registerValidateRoute(
   return { registered: true };
 }
 
-/** One change to the device registry: which store to open, and what to do. */
-interface IDeviceChange {
-  readonly open: () => DeviceTokenStore;
-  readonly action: 'add' | 'remove';
-}
-
-/**
- * Adds or removes an Expo push token for the mobile app. The token's shape is
- * enforced by the route schema, so an unusable token never reaches here.
- * @param req - Request carrying a JSON `{ token }` body.
- * @param reply - Fastify reply.
- * @param change - The store to open for this request, and whether to add or remove.
- * @returns The reply after sending the outcome.
- */
-function handleDevice(
-  req: FastifyRequest, reply: FastifyReply, change: IDeviceChange,
-): FastifyReply {
-  const { token } = req.body as { token: string };
-  const store = change.open();
-  if (change.action === 'add') store.add(token);
-  else store.remove(token);
-  return reply.send({ ok: true });
-}
-
-/**
- * Registers the mobile-app device-registration routes (POST/DELETE /api/devices).
- * @param app - Fastify instance.
- * @param stores - Factories for the runtime stores the routes serve.
- * @returns Confirmation that the device routes are registered.
- */
-function registerDeviceRoutes(app: FastifyInstance, stores: IPortalStores): { registered: true } {
-  const add: IDeviceChange = { open: stores.devices, action: 'add' };
-  const remove: IDeviceChange = { open: stores.devices, action: 'remove' };
-  app.post('/api/devices', DEVICE_ROUTE, (req, reply) => handleDevice(req, reply, add));
-  app.delete('/api/devices', DEVICE_ROUTE, (req, reply) => handleDevice(req, reply, remove));
-  return { registered: true };
-}
-
 /**
  * Validates then writes a candidate config, mapping prepare failures to HTTP 400
  * (bad client input) and commit failures to HTTP 500 (server/I/O fault), so the
  * portal never reports a failed disk write as a client error. The 500 body is
  * generic; the underlying I/O detail (which can include host file paths) is
- * logged server-side only, never returned to the browser.
- * @param store - Shared config store.
+ * logged server-side only, never returned to the browser. A saved config is
+ * followed by the target's `afterSave`.
+ * @param target - The config store, and what follows a save.
  * @param next - Candidate config to persist.
  * @param reply - Fastify reply to send the outcome on.
  * @returns The Fastify reply, sent with the appropriate status.
  */
 async function persistConfig(
-  store: PortalConfigStore, next: IImporterConfig, reply: FastifyReply,
+  target: IConfigTarget, next: IImporterConfig, reply: FastifyReply,
 ): Promise<FastifyReply> {
+  const { store } = target;
   const prepared = await store.prepare(next);
   if (isFail(prepared)) {
     const errors = prepared.details ?? [prepared.message];
@@ -157,24 +161,25 @@ async function persistConfig(
     getLogger().error(`Portal config persist failed: ${committed.message}`);
     return await reply.code(500).send({ error: 'Failed to persist configuration' });
   }
+  target.afterSave();
   return await reply.send({ ok: true });
 }
 
 /**
  * Registers the masked-read + validated-write config routes.
  * @param app - Fastify instance.
- * @param store - Shared config store.
+ * @param target - The config store, and what follows a save.
  * @returns Confirmation that the config routes are registered.
  */
 function registerConfigRoutes(
-  app: FastifyInstance, store: PortalConfigStore,
+  app: FastifyInstance, target: IConfigTarget,
 ): { registered: true } {
   app.get('/api/config', CONFIG_READ_ROUTE, (_req, reply) => {
-    const masked = store.masked();
+    const masked = target.store.masked();
     return reply.send(masked);
   });
   app.put('/api/config', CONFIG_WRITE_ROUTE, (req, reply) => (
-    persistConfig(store, req.body as IImporterConfig, reply)
+    persistConfig(target, req.body as IImporterConfig, reply)
   ));
   return { registered: true };
 }
@@ -182,21 +187,21 @@ function registerConfigRoutes(
 /**
  * Registers add/remove bank routes that mutate then persist the config.
  * @param app - Fastify instance.
- * @param store - Shared config store.
+ * @param target - The config store, and what follows a save.
  * @returns Confirmation that the bank routes are registered.
  */
-function registerBankRoutes(app: FastifyInstance, store: PortalConfigStore): { registered: true } {
+function registerBankRoutes(app: FastifyInstance, target: IConfigTarget): { registered: true } {
   app.post('/api/banks/:name', BANK_ADD_ROUTE, (req, reply) => {
     const { name } = req.params as { name: string };
-    const current = store.raw();
+    const current = target.store.raw();
     const next = addBank(current, name, req.body as IBankConfig);
-    return persistConfig(store, next, reply);
+    return persistConfig(target, next, reply);
   });
   app.delete('/api/banks/:name', BANK_REMOVE_ROUTE, (req, reply) => {
     const { name } = req.params as { name: string };
-    const current = store.raw();
+    const current = target.store.raw();
     const next = removeBank(current, name);
-    return persistConfig(store, next, reply);
+    return persistConfig(target, next, reply);
   });
   return { registered: true };
 }

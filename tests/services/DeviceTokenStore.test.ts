@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import DeviceTokenStore from '../../src/Services/Notifications/DeviceTokenStore.js';
 import createNodeFileSystem from '../../src/Storage/NodeFileSystem.js';
+import { fakeDeviceRecord } from '../helpers/factories.js';
 
 let dir: string;
 let store: DeviceTokenStore;
@@ -33,26 +34,43 @@ describe('DeviceTokenStore', () => {
   });
 
   it('adds and lists a token', () => {
-    store.add('ExponentPushToken[abc]');
+    store.add(fakeDeviceRecord({ token: 'ExponentPushToken[abc]' }));
     expect(store.list()).toEqual(['ExponentPushToken[abc]']);
   });
 
+  it('lists the stored registrations', () => {
+    const record = fakeDeviceRecord();
+    store.add(record);
+    expect(store.listRecords()).toEqual([record]);
+  });
+
   it('writes the device-tokens file owner-only on disk', () => {
-    store.add('ExponentPushToken[abc]');
+    store.add(fakeDeviceRecord());
     expect(statSync(tokenPath()).mode & 0o777).toBe(0o600);
   });
 
-  it('deduplicates repeated tokens', () => {
-    store.add('t');
-    store.add('t');
-    expect(store.list()).toEqual(['t']);
+  it('keeps only the latest registration of a token registered twice', () => {
+    const older = fakeDeviceRecord({ token: 't' });
+    const newer = fakeDeviceRecord({ token: 't' });
+    store.add(older);
+    store.add(newer);
+    expect(store.listRecords()).toEqual([newer]);
   });
 
   it('removes a token', () => {
-    store.add('a');
-    store.add('b');
+    store.add(fakeDeviceRecord({ token: 'a' }));
+    store.add(fakeDeviceRecord({ token: 'b' }));
     store.remove('a');
     expect(store.list()).toEqual(['b']);
+  });
+
+  it('removes the registrations a predicate selects, and counts them', () => {
+    const kept = fakeDeviceRecord();
+    const dropped = fakeDeviceRecord();
+    store.add(kept);
+    store.add(dropped);
+    expect(store.removeWhere((record) => record.familyId === dropped.familyId)).toBe(1);
+    expect(store.listRecords()).toEqual([kept]);
   });
 
   it('returns empty on a corrupt file', () => {

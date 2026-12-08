@@ -17,6 +17,7 @@
 import type { Browser, BrowserContext, Page } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import openDeviceTokenStore from '../../src/Services/Notifications/DeviceTokenStoreWiring.js';
 import type { IImporterConfig, IPortalAppConfig } from '../../src/Types/Index.js';
 import { fakeBankConfig, fakeBankTarget, fakeImporterConfig } from '../helpers/factories.js';
 import { closeStep, quiescePage } from '../helpers/teardown.js';
@@ -515,6 +516,23 @@ describe('portal app sign-out', () => {
     });
     expect(refused.status).toBe(400);
     expect(refused.body.error).toBe('invalid_grant');
+  }, 120_000);
+
+  it('stops pushing to the phone once the session that registered it signs out', async () => {
+    const phone = 'ExponentPushToken[e2eSignedOutPhone]';
+    const issued = await signIn(fx, 'e2e-state-push-revoke');
+    const bearer = { authorization: `Bearer ${issued.accessToken}` };
+
+    const registered = await postJson(`${fx.server.baseUrl}/api/devices`, { token: phone }, bearer);
+    expect(registered.status).toBe(200);
+    // The importer pushes to exactly what this registry lists.
+    expect(openDeviceTokenStore().list()).toContain(phone);
+
+    const done = await postJson(`${fx.server.baseUrl}/auth/app/revoke`, {
+      refreshToken: issued.refreshToken,
+    });
+    expect(done.status).toBe(200);
+    expect(openDeviceTokenStore().list()).not.toContain(phone);
   }, 120_000);
 
   it('says nothing about a token it has never seen', async () => {

@@ -67,7 +67,6 @@ describe('portal server errors, through the portal', () => {
   let seedDir: string;
 
   beforeEach(async () => {
-    mockLogger.error.mockClear();
     const seed = seedConfigDir();
     seedDir = seed.dir;
     const fileSystem = unreadableFileSystem();
@@ -77,6 +76,9 @@ describe('portal server errors, through the portal', () => {
       devices: () => new DeviceTokenStore(fileSystem, '/data/device-tokens.json'),
     };
     portal = await buildPortal(fakePortalRuntime(), new PortalConfigStore(seed.path), stores);
+    // The boot reconcile logs that the unreadable device store could not be
+    // cleaned; each test judges only what its own request logs.
+    mockLogger.error.mockClear();
   });
 
   afterEach(async () => {

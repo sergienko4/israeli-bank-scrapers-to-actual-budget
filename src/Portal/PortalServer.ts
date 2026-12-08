@@ -13,9 +13,8 @@ import fstatic from '@fastify/static';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 
 import { getLogger } from '../Logger/Index.js';
-import registerApiRoutes from './PortalApiRoutes.js';
-import { registerAuthRoutes } from './PortalAuthRoutes.js';
 import PortalConfigStore from './PortalConfigStore.js';
+import registerPortalRoutes from './PortalRoutes.js';
 import {
   type IPortalRuntime, isLegacyProxyHopCount, isNonLoopbackHost, isRejectedProxyConfig,
 } from './PortalRuntime.js';
@@ -90,8 +89,7 @@ export async function buildPortal(
   await app.register(cookie, { secret: rt.sessionSecret });
   await app.register(fstatic, { root: publicDir() });
   app.setErrorHandler(handlePortalError);
-  registerAuthRoutes(app, { boot: rt, config: store, stores });
-  registerApiRoutes(app, store, stores);
+  registerPortalRoutes(app, { boot: rt, config: store, stores });
   app.setNotFoundHandler((req, reply) => (
     isSpaShellRequest(req) ? reply.sendFile('index.html') : reply.code(404).send({ error: 'Not found' })
   ));
