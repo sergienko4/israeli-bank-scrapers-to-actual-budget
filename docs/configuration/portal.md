@@ -654,7 +654,8 @@ list), instead of an empty list or a `404`. The portal log names the cause.
 A removed phone gets no notifications until the app registers it again. To
 stop a phone for good, sign it out of the app: ending its app sign-in removes
 its devices at once, or at the next check when the device file cannot be
-changed then (see [When a device is dropped](#when-a-device-is-dropped)).
+changed then (see
+[When a device is dropped](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/configuration/portal.md#when-a-device-is-dropped)).
 
 #### When a device is dropped
 
