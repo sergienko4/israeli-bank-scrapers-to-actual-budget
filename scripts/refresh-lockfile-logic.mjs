@@ -75,6 +75,21 @@ function packageEntries(lockText) {
 }
 
 /**
+ * Reads the version a lockfile entry records, as text. A value that is not a
+ * string is kept as its JSON text, which never parses as a version, so a
+ * malformed entry is compared and reported as written: never coerced into a
+ * release, read as missing or left to throw. An entry with no version, or no
+ * entry at all, reads as `undefined`.
+ *
+ * @param {Record<string, unknown> | undefined} entry The lockfile entry.
+ * @returns {string | undefined} The recorded version.
+ */
+function recordedVersion(entry) {
+  const version = entry?.version;
+  return version === undefined || typeof version === 'string' ? version : JSON.stringify(version);
+}
+
+/**
  * Reports whether a `resolved` value is an HTTP(S) download as npm reads it.
  *
  * npm parses the value as a WHATWG URL, which ignores the scheme's case and
@@ -263,7 +278,7 @@ export function auditLockfile(lockText) {
 function versionIndex(lockText, wantDev) {
   const named = packageEntries(lockText).filter(([path]) => path !== '');
   const matching = named.filter(([, entry]) => (entry.dev === true) === wantDev);
-  return new Map(matching.map(([path, entry]) => [path, entry.version]));
+  return new Map(matching.map(([path, entry]) => [path, recordedVersion(entry)]));
 }
 
 /** Lists every path whose pinned version differs between two indexes. */
@@ -399,7 +414,7 @@ function movesBack(from, to) {
 function lockIndex(lockText) {
   const entries = new Map(packageEntries(lockText));
   const named = [...entries].filter(([path]) => path !== '');
-  return { entries, versions: new Map(named.map(([path, entry]) => [path, entry.version])) };
+  return { entries, versions: new Map(named.map(([path, entry]) => [path, recordedVersion(entry)])) };
 }
 
 /** Every field through which a lockfile entry declares a package it loads. */
@@ -475,7 +490,7 @@ function resolvedCopy(index, consumerPath, name) {
   if (found === undefined) return undefined;
   const path = followLink(index.entries, found) ?? found;
   const entry = index.entries.get(path);
-  return { path, version: entry?.version, pkg: installedPackage(path, entry) };
+  return { path, version: recordedVersion(entry), pkg: installedPackage(path, entry) };
 }
 
 /**
@@ -531,7 +546,7 @@ function priorConsumers(before, consumer, afterEntry) {
   const copies = before.byName.get(installedPackage(consumer, afterEntry));
   if (copies === undefined) return [];
   const inFolder = copiesInFolder(copies, packageNameFromPath(consumer));
-  return closestCopies(inFolder.size > 0 ? inFolder : copies, afterEntry.version);
+  return closestCopies(inFolder.size > 0 ? inFolder : copies, recordedVersion(afterEntry));
 }
 
 /** Whether moving from version `from` to `to` crosses a breaking boundary. */
@@ -646,9 +661,18 @@ function consumerChange(before, after, request) {
 
 /**
  * Lists the copies that consumers present before the refresh now load and
- * `judge` flags: `judge(before, prior, wanted)` compares the dependency a
- * consumer now loads with what one earlier copy of it loaded, returning
- * `{ from }` to flag it.
+ * `judge` flags. `judge(before, prior, wanted)` compares the dependency a
+ * consumer now loads, `wanted`, with what one earlier copy of it, at path
+ * `prior`, loaded. It returns `{ from }` to flag the copy, naming the version
+ * the earlier copy loaded: `{ from: undefined }` still flags it, for a copy
+ * with no recorded version. It returns `undefined` when nothing changed.
+ *
+ * @param {object} before The index before the refresh, with every field `judge` reads.
+ * @param {object} after The index after the refresh.
+ * @param {(before: object, prior: string, wanted: object) => ({ from: string | undefined } | undefined)} judge
+ *   Flags a consumer's copy against one earlier copy of that consumer.
+ * @returns {{ path: string, from: string | undefined, to: string | undefined }[]} One change per
+ *   consumer and copy it flags, so a path can repeat.
  */
 function consumerChanges(before, after, judge) {
   const prior = { ...before, byName: versionsByName(before) };

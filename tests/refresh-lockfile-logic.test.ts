@@ -2126,3 +2126,65 @@ describe('findLoweredPins', () => {
     expect(findLoweredPins(before, after, ['c'])).toHaveLength(lowered ? 1 : 0);
   });
 });
+
+describe('lockfile versions that are not strings', () => {
+  /** A lockfile in which the root loads `c` at `version`. */
+  function pinned(version: unknown): string {
+    return lockfile({
+      '': { name: 'root', dependencies: { c: '^1.0.0' } },
+      'node_modules/c': { version },
+    });
+  }
+
+  const NOT_STRINGS: [string, unknown, string][] = [
+    ['an array', ['1.0.2'], '["1.0.2"]'],
+    ['an object with no text form', { toString: 1 }, '{"toString":1}'],
+    ['a number', 2, '2'],
+    ['null', null, 'null'],
+  ];
+
+  it.each(NOT_STRINGS)('lists %s as its JSON text in the refresh summary', (_case, version, text) => {
+    const { runtimeChanges } = summarizeRefresh(pinned('1.0.1'), pinned(version));
+
+    expect(runtimeChanges).toEqual([{ path: 'node_modules/c', from: '1.0.1', to: text }]);
+  });
+
+  it.each(NOT_STRINGS)('leaves %s that stays the same out of the refresh summary', (_case, version) => {
+    expect(summarizeRefresh(pinned(version), pinned(version)).hasChanges).toBe(false);
+  });
+
+  it.each(NOT_STRINGS)('lists %s as a major-version jump, never read as safe', (_case, version, text) => {
+    const expected = [{ path: 'node_modules/c', from: '1.0.1', to: text }];
+
+    expect(findMajorBumps(pinned('1.0.1'), pinned(version))).toEqual(expected);
+  });
+
+  it.each(NOT_STRINGS)('leaves %s that stays the same out of the major-version jumps', (_case, version) => {
+    expect(findMajorBumps(pinned(version), pinned(version))).toEqual([]);
+  });
+
+  it.each(NOT_STRINGS)('lists %s as a lowered held pin, never read as safe', (_case, version, text) => {
+    const expected = [{ path: 'node_modules/c', from: '1.0.1', to: text }];
+
+    expect(findLoweredPins(pinned('1.0.1'), pinned(version), ['c'])).toEqual(expected);
+  });
+
+  it('compares a moved dependant whose version is not a string with every earlier copy of it', () => {
+    const before = lockfile({
+      '': { name: 'root', dependencies: { a: '^1.0.0', b: '^1.0.0' } },
+      'node_modules/a': { version: '1.0.0', dependencies: { p: '^1.0.0' } },
+      'node_modules/a/node_modules/p': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+      'node_modules/b': { version: '1.0.0', dependencies: { p: '^2.0.0' } },
+      'node_modules/b/node_modules/p': { version: '2.0.0', dependencies: { c: '^1.0.0' } },
+      'node_modules/b/node_modules/c': { version: '1.0.2' },
+      'node_modules/c': { version: '1.0.0' },
+    });
+    const after = lockfile({
+      '': { name: 'root', dependencies: { p: '^1.0.0' } },
+      'node_modules/p': { version: ['1.0.0'], dependencies: { c: '^1.0.0' } },
+      'node_modules/c': { version: '1.0.1' },
+    });
+
+    expect(findLoweredPins(before, after, ['c'])).toEqual([{ path: 'node_modules/c', from: '1.0.2', to: '1.0.1' }]);
+  });
+});
