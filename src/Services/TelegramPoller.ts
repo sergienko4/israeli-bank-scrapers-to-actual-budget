@@ -14,6 +14,10 @@
  * The dispatcher it builds serves only the configured chat, and there only
  * the senders the Telegram sender policy allows. Each batch reads the
  * allowlist afresh, so removing a user takes effect without a restart.
+ *
+ * A failing handler is not a poll error. The dispatcher stops at the failed
+ * update, the loop waits (5 s, then 10 s) and fetches it again, and the third
+ * failure skips it. Only failed polls count toward the run's error limit.
  */
 
 import { getLogger } from '../Logger/Index.js';
@@ -24,7 +28,8 @@ import TelegramPollHttp, { type PollOutcome } from './TelegramPollHttp.js';
 import type { IRecoveryDecision } from './TelegramPollRecovery.js';
 import TelegramPollRun from './TelegramPollRun.js';
 import TelegramUpdateDispatcher, {
-  type AllowedUserIdsReader, type PhotoHandler, type TextHandler,
+  type AllowedUserIdsReader, type IApplyResult,
+  type PhotoHandler, type TextHandler,
 } from './TelegramUpdateDispatcher.js';
 
 /** Backoff meaning the next poll cycle starts at once. */
@@ -53,6 +58,21 @@ function backoffFor(run: TelegramPollRun, decision: IRecoveryDecision): number {
   if (decision.outcome === 'retry') return decision.sleepMs;
   run.end();
   return NO_BACKOFF_MS;
+}
+
+/**
+ * Hands the wait before a failed update's next try to the poll loop, warning
+ * that it will be tried again.
+ *
+ * @param applied - The dispatched batch, carrying the retry it asked for, if any.
+ * @returns The wait in milliseconds, or zero when nothing is to be retried.
+ */
+function backoffForRetry(applied: IApplyResult): number {
+  const { retry } = applied;
+  if (!retry) return NO_BACKOFF_MS;
+  const seconds = String(retry.afterMs / 1000);
+  getLogger().warn(`⚠️  Telegram ${retry.detail} — retrying in ${seconds}s`);
+  return retry.afterMs;
 }
 
 /**
@@ -183,7 +203,7 @@ export default class TelegramPoller {
   private async runOnePollCycle(run: TelegramPollRun): Promise<number> {
     try {
       const outcome = await run.poll((signal) => this._http.poll(this._offset, signal));
-      if (outcome.kind === 'data') await this.dispatchUpdates(run, outcome);
+      if (outcome.kind === 'data') return await this.dispatchUpdates(run, outcome);
       return this.settleCycle(run, outcome);
     } catch (error: unknown) {
       if (!this.isCurrent(run)) return endSupersededCycle(`error: ${errorMessage(error)}`);
@@ -193,49 +213,54 @@ export default class TelegramPoller {
   }
 
   /**
-   * Classifies a settled poll for the current run; a superseded run just ends.
+   * Classifies a poll that brought no updates; a superseded run just ends.
    *
    * @param run - The run the poll belongs to.
-   * @param outcome - The settled poll outcome, already dispatched when data.
+   * @param outcome - The settled HTTP-error or aborted poll.
    * @returns Milliseconds to back off before the next cycle, or zero for none.
    */
-  private settleCycle(run: TelegramPollRun, outcome: PollOutcome): number {
+  private settleCycle(
+    run: TelegramPollRun, outcome: Exclude<PollOutcome, { kind: 'data' }>
+  ): number {
     if (!this.isCurrent(run)) {
       const detail = describeOutcome(outcome);
       return endSupersededCycle(detail);
     }
-    if (outcome.kind === 'http-error') {
-      const code = String(outcome.statusCode);
-      const decision = run.recovery.onHttpError(code);
-      return backoffFor(run, decision);
-    }
-    if (outcome.kind === 'data') run.recovery.reset();
-    return NO_BACKOFF_MS;
+    if (outcome.kind === 'aborted') return NO_BACKOFF_MS;
+    const code = String(outcome.statusCode);
+    const decision = run.recovery.onHttpError(code);
+    return backoffFor(run, decision);
   }
 
   /**
-   * Dispatches the returned updates to the registered handlers and advances
-   * the poll offset.
+   * Dispatches the returned updates and moves the poll offset past those
+   * handled or skipped. The poll itself succeeded, so the run's error count
+   * resets even when a handler failed.
    *
    * @param run - The run that fetched the updates.
    * @param outcome - The data outcome from a successful poll.
-   * @returns Resolves when all updates have been dispatched.
+   * @returns Milliseconds to wait before the next cycle, or zero for none.
    */
   private async dispatchUpdates(
     run: TelegramPollRun, outcome: PollOutcome & { kind: 'data' }
-  ): Promise<Procedure<{ status: string }>> {
+  ): Promise<number> {
     const dispatcher = this.buildDispatcher(run);
     const result = await dispatcher.apply(outcome.data);
-    if (result.success && result.data.nextOffset !== undefined) {
-      this.recordOffset(run, result.data.nextOffset);
+    const applied: IApplyResult = result.success ? result.data : {};
+    if (!this.isCurrent(run)) {
+      const detail = applied.retry?.detail ?? describeOutcome(outcome);
+      return endSupersededCycle(detail);
     }
-    return succeed({ status: 'dispatched' });
+    run.recovery.reset();
+    if (applied.nextOffset !== undefined) this.recordOffset(run, applied.nextOffset);
+    return backoffForRetry(applied);
   }
 
   /**
    * Builds a dispatcher bound to the current handler set.
    *
-   * @param run - The run whose start time filters out older messages.
+   * @param run - The run whose start time filters out older messages and
+   *   whose retry counts carry over between batches.
    * @returns A new TelegramUpdateDispatcher instance.
    */
   private buildDispatcher(run: TelegramPollRun): TelegramUpdateDispatcher {
@@ -243,6 +268,7 @@ export default class TelegramPoller {
       chatId: this._chatId,
       readAllowedUserIds: this._readAllowedUserIds,
       startedAt: run.startedAt,
+      attempts: run.attempts,
       onText: this.onMessage,
       onPhoto: this._onPhoto,
     });

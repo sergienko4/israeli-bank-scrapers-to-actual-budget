@@ -13,7 +13,7 @@
  */
 
 import { getLogger } from '../../Logger/Index.js';
-import type { IReceiptData, Procedure } from '../../Types/Index.js';
+import type { IProcedureFailure, IReceiptData, Procedure } from '../../Types/Index.js';
 import { fail, isFail, succeed } from '../../Types/Index.js';
 import { errorMessage } from '../../Utils/Index.js';
 import type { INotifier } from '../Notifications/INotifier.js';
@@ -86,6 +86,10 @@ export class ReceiptImportFlow {
 
   /**
    * Downloads, OCRs, parses the photo, then continues into match/menu display.
+   * When the photo cannot be downloaded or its menu cannot be sent, the flow
+   * keeps waiting for the photo and sends no error reply, so the poller's next
+   * try of the same message processes it again, unless the flow has timed out
+   * by then.
    * @param fileId - Telegram file_id to download.
    * @returns Procedure indicating processing result.
    */
@@ -98,6 +102,8 @@ export class ReceiptImportFlow {
     if (this._ctx.state.flowId !== flowId) return fail('flow cancelled');
     if (isFail(result)) {
       if (result.message === 'flow cancelled') return fail('flow cancelled');
+      const isDownloadFailure = result.status === ReceiptPhotoOcrPipeline.DOWNLOAD_FAILED;
+      if (isDownloadFailure) return ReceiptImportFlow.awaitPhotoRetry(result);
       return await this.failWithMessage(result.message);
     }
     this._ctx.state.receipt = result.data.receipt;
@@ -172,14 +178,30 @@ export class ReceiptImportFlow {
   }
 
   /**
-   * Shows extracted receipt data and tries smart matching.
+   * Shows extracted receipt data, then the first menu. The flow moves on to
+   * the selection only once that menu is sent, and only if the flow was not
+   * reset meanwhile, for example by its timeout. Until then it keeps waiting
+   * for the photo, so the poller's next try of the photo sends the menu.
    * @param receipt - Parsed receipt data.
    * @returns Procedure indicating menu display result.
    */
   private async showReceiptAndMatch(receipt: IReceiptData): Promise<Procedure<{ status: string }>> {
+    const flowId = this._ctx.state.flowId;
     const header = ReceiptPhotoOcrPipeline.buildReceiptHeader(receipt);
     await this.reply(header);
-    this._ctx.state.phase = 'awaiting_selection';
+    const menu = await this.showFirstMenu(receipt);
+    const isSameFlow = this._ctx.state.flowId === flowId;
+    if (menu.success && isSameFlow) this._ctx.state.phase = 'awaiting_selection';
+    return menu;
+  }
+
+  /**
+   * Sends the smart-match menu when an earlier import from the same merchant
+   * is found, otherwise the account menu.
+   * @param receipt - Parsed receipt data.
+   * @returns Procedure indicating the menu was sent.
+   */
+  private async showFirstMenu(receipt: IReceiptData): Promise<Procedure<{ status: string }>> {
     const isApiReady = await this.ensureApi();
     if (!isApiReady) {
       getLogger().info('Smart matching unavailable — API not connected');
@@ -211,5 +233,18 @@ export class ReceiptImportFlow {
    */
   private async failWithMessage(msg: string): Promise<Procedure<{ status: string }>> {
     this._ctx.reset(); await this.reply(`❌ ${escapeHtml(msg)}`); return fail(msg);
+  }
+
+  /**
+   * Logs why a photo could not be downloaded and passes the failure on,
+   * keeping the state, so the poller tries the same message again.
+   * @param failure - The download failure from the photo pipeline.
+   * @returns The same failure.
+   */
+  private static awaitPhotoRetry(failure: IProcedureFailure): IProcedureFailure {
+    getLogger().warn('Receipt photo download failed', {
+      event: 'receipt-photo-download-failed', reason: failure.message,
+    });
+    return failure;
   }
 }

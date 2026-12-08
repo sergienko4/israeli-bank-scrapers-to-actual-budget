@@ -2,10 +2,10 @@
  * TelegramPollRun — the state owned by one run of {@link TelegramPoller}.
  *
  * Every start() creates a fresh run, so a run that is replaced while its poll
- * or handler is still in flight can only change its own liveness, error count
- * and cancellation handles. When these were shared poller fields, a late cycle
- * from a replaced run could stop the new run, take over its backoff sleep, or
- * reset its error count.
+ * or handler is still in flight can only change its own liveness, error count,
+ * update retry counts and cancellation handles. When these were shared poller
+ * fields, a late cycle from a replaced run could stop the new run, take over
+ * its backoff sleep, or reset its error count.
  */
 
 import type { Procedure } from '../Types/Index.js';
@@ -20,6 +20,12 @@ export type AbortablePoll = (signal: AbortSignal) => Promise<PollOutcome>;
 export default class TelegramPollRun {
   /** Classifies this run's poll failures; a new run starts with a zero count. */
   public readonly recovery = new TelegramPollRecovery();
+  /**
+   * Failed tries per update_id, kept across this run's batches so a retried
+   * update keeps its count. An update leaves the map once it is handled or
+   * skipped; a new run starts with none.
+   */
+  public readonly attempts = new Map<number, number>();
   /** Unix seconds when the run started; earlier messages are not dispatched. */
   public readonly startedAt = Math.floor(Date.now() / 1000);
   private _isActive = true;

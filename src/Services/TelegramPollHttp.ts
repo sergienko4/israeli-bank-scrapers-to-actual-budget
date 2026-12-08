@@ -43,7 +43,7 @@ async function fetchWithTimeout(
   }
 }
 
-/** Wraps the Telegram Bot API getUpdates / answerCallbackQuery endpoints. */
+/** Wraps the Telegram Bot API getUpdates, answerCallbackQuery and sendMessage endpoints. */
 export default class TelegramPollHttp {
   /**
    * Creates a new TelegramPollHttp bound to a single bot token.
@@ -128,20 +128,47 @@ export default class TelegramPollHttp {
   public async answerCallbackQuery(
     queryId: string
   ): Promise<Procedure<{ status: string }>> {
+    const isAcked = await this.postBestEffort(
+      'answerCallbackQuery', { callback_query_id: queryId },
+    );
+    return succeed({ status: isAcked ? 'acked' : 'ack-failed-best-effort' });
+  }
+
+  /**
+   * Sends a plain-text message to a chat. Errors are swallowed (best-effort).
+   *
+   * @param chatId - The chat to send to.
+   * @param text - The message, sent as plain text.
+   * @returns Procedure with status 'sent' on 2xx or 'send-failed-best-effort' otherwise.
+   */
+  public async sendMessage(
+    chatId: string, text: string
+  ): Promise<Procedure<{ status: string }>> {
+    const isSent = await this.postBestEffort('sendMessage', { chat_id: chatId, text });
+    return succeed({ status: isSent ? 'sent' : 'send-failed-best-effort' });
+  }
+
+  /**
+   * POSTs a JSON body to a Bot API method, logging any error at debug.
+   *
+   * @param method - The Bot API method to call.
+   * @param payload - The method's parameters.
+   * @returns True on a 2xx response; false on any other status or an error.
+   */
+  private async postBestEffort(
+    method: string, payload: Record<string, string>
+  ): Promise<boolean> {
     try {
-      const url = `${TELEGRAM_API}/bot${this.botToken}/answerCallbackQuery`;
-      const body = JSON.stringify({ callback_query_id: queryId });
+      const url = `${TELEGRAM_API}/bot${this.botToken}/${method}`;
       const response = await fetchWithTimeout(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body,
+        body: JSON.stringify(payload),
       });
-      return succeed({
-        status: response.ok ? 'acked' : 'ack-failed-best-effort',
-      });
+      return response.ok;
     } catch (error: unknown) {
-      getLogger().debug(`answerCallbackQuery best-effort: ${errorMessage(error)}`);
-      return succeed({ status: 'ack-failed-best-effort' });
+      getLogger().debug(`${method} best-effort: ${errorMessage(error)}`);
+      return false;
     }
   }
 
