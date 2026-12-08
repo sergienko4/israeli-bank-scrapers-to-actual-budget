@@ -1575,6 +1575,37 @@ describe('findMajorBumps', () => {
     ]);
   });
 
+  it.each([
+    [
+      'to the registry',
+      { 'node_modules/p': { version: '1.0.0', dependencies: { c: '^2.0.0' } } },
+      {
+        'node_modules/p': { version: '1.1.0', dependencies: { c: '^2.5.0' } },
+        'node_modules/p/node_modules/c': { version: '2.5.0' },
+      },
+      { path: 'node_modules/p/node_modules/c', from: '2.0.0', to: '2.5.0' },
+    ],
+    [
+      'back to the workspace',
+      {
+        'node_modules/p': { version: '1.0.0', dependencies: { c: '~2.1.0' } },
+        'node_modules/p/node_modules/c': { version: '2.1.0' },
+      },
+      { 'node_modules/p': { version: '1.1.0', dependencies: { c: '^2.0.0' } } },
+      { path: 'packages/c', from: '2.1.0', to: '2.0.0' },
+    ],
+  ])('flags a same-line swap between workspace c and a registry copy of c: %s', (_case, before, after, bump) => {
+    // The workspace's version is the project's own, never a release of c.
+    const kept = {
+      '': { name: 'root', dependencies: { p: '^1.0.0' } },
+      'node_modules/c': { link: true, resolved: 'packages/c' },
+      'packages/c': { name: 'c', version: '2.0.0' },
+    };
+    expect(findMajorBumps(lockfile({ ...kept, ...before }), lockfile({ ...kept, ...after }))).toEqual([
+      bump,
+    ]);
+  });
+
   it.each(['c', 'c-fork'])(
     'flags a new major once a link to workspace %s replaces the npm: alias of c a dependant loaded',
     (name) => {

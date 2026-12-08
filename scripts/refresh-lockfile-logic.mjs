@@ -139,6 +139,11 @@ function packageNameFromPath(entryPath) {
   return index === -1 ? entryPath : entryPath.slice(index + marker.length);
 }
 
+/** Whether a lockfile path lies outside `node_modules`, as a workspace folder does. */
+function isWorkspacePath(entryPath) {
+  return !entryPath.includes('node_modules/');
+}
+
 /**
  * Names the package installed at a lockfile path: its folder name or, for an
  * `npm:` alias, the package recorded on its entry. A path outside
@@ -147,7 +152,7 @@ function packageNameFromPath(entryPath) {
  * shares its name.
  */
 function installedPackage(entryPath, entry) {
-  const isAlias = entryPath.includes('node_modules/') && typeof entry?.name === 'string';
+  const isAlias = !isWorkspacePath(entryPath) && typeof entry?.name === 'string';
   return isAlias ? entry.name : packageNameFromPath(entryPath);
 }
 
@@ -460,17 +465,29 @@ function breaksFrom(from, to) {
 }
 
 /**
+ * Whether a dependency name breaks between the copy it loaded and the one it
+ * loads now. A swap between a workspace and a registry copy always does: the
+ * workspace's version is the project's own, so the two never compare.
+ */
+function bindingBreaks(bound, wanted) {
+  if (isWorkspacePath(bound.path) !== isWorkspacePath(wanted.path)) return true;
+  return breaksFrom(bound.version, wanted.to);
+}
+
+/**
  * Finds the version one earlier copy of a consumer broke from, for the
  * dependency it now loads as `wanted.name`: package `wanted.pkg` at
- * `wanted.to`. Only what the copy declared counts: a dependency the refresh
- * added has nothing to break from, so it is never compared against an
- * unrelated copy that happened to sit on the old lookup chain.
+ * `wanted.path`, version `wanted.to`. Only what the copy declared counts: a
+ * dependency the refresh added has nothing to break from, so it is never
+ * compared against an unrelated copy that happened to sit on the old lookup
+ * chain.
  *
- * A dependency declared under the same name is compared as is. Unless it
- * loaded the same package, every dependency the copy declared on that
- * package is consulted too, because a consumer can swap a dependency for an
- * `npm:` alias of it, or back. Those break only together: a major the copy
- * already loaded through another name is not new to it.
+ * A dependency declared under the same name is compared as is, except that
+ * a swap between a workspace and a registry copy breaks whatever the
+ * versions. Unless it loaded the same package, every dependency the copy
+ * declared on that package is consulted too, because a consumer can swap a
+ * dependency for an `npm:` alias of it, or back. Those break only together:
+ * a major the copy already loaded through another name is not new to it.
  *
  * The version comes back as `{ from }`, or `undefined` when nothing broke: a
  * copy with no recorded version, such as a link to an unversioned workspace
@@ -479,7 +496,7 @@ function breaksFrom(from, to) {
 function priorBreak(before, prior, wanted) {
   const declared = declaredNames(before.entries.get(prior));
   const bound = declared.includes(wanted.name) ? resolvedCopy(before, prior, wanted.name) : undefined;
-  if (bound !== undefined && breaksFrom(bound.version, wanted.to)) return { from: bound.version };
+  if (bound !== undefined && bindingBreaks(bound, wanted)) return { from: bound.version };
   if (bound?.pkg === wanted.pkg) return undefined;
   const kin = declared
     .map((name) => resolvedCopy(before, prior, name))
@@ -501,7 +518,7 @@ function priorBreak(before, prior, wanted) {
 function consumerChange(before, after, request) {
   const target = resolvedCopy(after, request.consumer, request.name);
   if (target === undefined) return undefined;
-  const wanted = { name: request.name, pkg: target.pkg, to: target.version };
+  const wanted = { name: request.name, pkg: target.pkg, path: target.path, to: target.version };
   const broke = request.priors
     .map((prior) => priorBreak(before, prior, wanted))
     .find((result) => result !== undefined);
@@ -596,7 +613,10 @@ function relocatedMajors(before, after) {
  * installed there: an `npm:` alias by the package it installs, a workspace
  * folder by its path. So a dependant that swaps a dependency for an alias of
  * the same package, or back, is compared across the swap, unless it already
- * loaded the new major under another name. A brand-new package has nothing
+ * loaded the new major under another name. A dependant that swaps a
+ * workspace for a registry copy under the same name, or back, is listed
+ * whatever the versions: a workspace's version is never a release of the
+ * registry package. A brand-new package has nothing
  * to break from and is not listed; neither is a removal. Each path is listed
  * once.
  */
