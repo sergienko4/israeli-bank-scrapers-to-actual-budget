@@ -11,7 +11,7 @@
 import { APP_SESSION_LIST, APP_SESSION_PARAMS, GRANTED_TOKENS } from '../Contract/AppAuth.js';
 import { ERROR_BODY, INVALID_CONFIG_BODY, OK_BODY } from '../Contract/Common.js';
 import { BANK_PARAMS, CONFIG_BODY, VALIDATION_REPORT } from '../Contract/Config.js';
-import { DEVICE_BODY } from '../Contract/Devices.js';
+import { DEVICE_BODY, DEVICE_LIST, DEVICE_PARAMS } from '../Contract/Devices.js';
 import { OTP_SETTINGS, OTP_SUBMIT_BODY, OTP_SUBMIT_PARAMS, PENDING_OTP_BODY } from '../Contract/Otp.js';
 import { STATUS_BODY } from '../Contract/Status.js';
 
@@ -49,6 +49,15 @@ export const BANK_REMOVE_ROUTE = {
 export const DEVICE_ROUTE = {
   schema: { body: DEVICE_BODY, response: SIMPLE_RESPONSES },
   config: { invalidMessage: 'Invalid Expo push token' },
+};
+
+/** GET /api/devices. */
+export const DEVICE_LIST_SCHEMA = { response: { 200: DEVICE_LIST, 500: ERROR_BODY } };
+
+/** DELETE /api/devices/:id. */
+export const DEVICE_REMOVE_SCHEMA = {
+  params: DEVICE_PARAMS,
+  response: { 200: OK_BODY, 400: ERROR_BODY, 404: ERROR_BODY, 500: ERROR_BODY },
 };
 
 /** POST /api/validate. */

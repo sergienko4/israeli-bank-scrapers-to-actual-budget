@@ -11,12 +11,14 @@
  * Always runs — never skipped. The browser is the product's own Camoufox build.
  */
 
+import { createHash } from 'node:crypto';
 import { readFileSync, rmSync } from 'node:fs';
 
 import type { Browser, BrowserContext, Locator, Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { fakeBankConfig, fakeBankTarget, fakeImporterConfig } from '../helpers/factories.js';
+import openDeviceTokenStore from '../../src/Services/Notifications/DeviceTokenStoreWiring.js';
 import type { IImporterConfig } from '../../src/Types/Index.js';
 import { addBank, gotoBanks, removeBank, selectBank } from './helpers/banksPom.js';
 import {
@@ -27,6 +29,8 @@ const DISCOUNT_PASSWORD = 'discount-secret-xyz';
 const DISCOUNT_TARGET_ID = '11111111-1111-4111-8111-111111111111';
 const NEW_TARGET_ID = '22222222-2222-4222-8222-222222222222';
 const LEUMI_TARGET_ID = '33333333-3333-4333-8333-333333333333';
+const PHONE_TOKEN = 'ExponentPushToken[e2ePortalUiPhone]';
+const PHONE_ID = createHash('sha256').update(PHONE_TOKEN).digest('hex').slice(0, 12);
 
 /** Minimal typed view of the split config/credentials files on disk. */
 interface ISplitFile {
@@ -347,6 +351,33 @@ describe('Portal UI E2E', () => {
       const cfg = readSplit(server.configPath);
       expect(cfg.banks?.hapoalim).toBeUndefined();
       expect(cfg.banks?.discount).toBeDefined();
+    } finally {
+      await teardown(server, context);
+    }
+  }, 120_000);
+
+  it('lists a registered phone under Portal and removes it from the registry', async () => {
+    let server: IPortalServer | undefined;
+    let context: BrowserContext | undefined;
+    try {
+      server = await startSeededPortal(seedConfig());
+      const opened = await openLogin(server);
+      context = opened.context;
+      const { page } = opened;
+      await loginOk(page, PORTAL_PASSWORD);
+      const registered = await page.request.post(`${server.baseUrl}/api/devices`, {
+        data: { token: PHONE_TOKEN },
+      });
+      expect(registered.status()).toBe(200);
+      // The importer pushes to exactly what this registry lists.
+      expect(openDeviceTokenStore().list()).toContain(PHONE_TOKEN);
+
+      await gotoSection(page, 'portal');
+      const row = page.locator(`[data-device="${PHONE_ID}"]`);
+      await row.getByRole('button', { name: `Remove push device ${PHONE_ID}` }).click();
+      await row.waitFor({ state: 'detached' });
+
+      expect(openDeviceTokenStore().list()).not.toContain(PHONE_TOKEN);
     } finally {
       await teardown(server, context);
     }

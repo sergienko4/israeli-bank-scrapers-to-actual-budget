@@ -626,6 +626,63 @@ via Expo Push. The portal writes the device list and the importer reads it, at
 volume). If you set it, set the same path on both services. Keep
 `notifications.enabled: true`.
 
+#### List and remove push devices
+
+`GET /api/devices` lists the registered devices in the order they registered,
+oldest first:
+
+```bash
+curl -s http://127.0.0.1:8080/api/devices -H "authorization: Bearer $TOKEN"
+# → [{"id":"3f9a0c51b2d4","familyId":"…","registeredAt":1767312000000}]
+```
+
+- `id` is the first 12 hex digits of the SHA-256 of the device's push token.
+  The list never shows the token itself.
+- `familyId` names the app sign-in that registered the device. It is `null`
+  when no app sign-in did, as for a browser session or a `/auth/token` bearer.
+- `registeredAt` is when the device registered, by the host clock, in epoch
+  milliseconds. It is `0` for a device that an older release registered. A
+  device that registers again gets a new time and moves to the end of the
+  list. The list keeps registration order even if the clock was set back
+  between registrations, so the times may not ascend.
+
+`DELETE /api/devices/<id>` removes the device with that id. It answers `200`
+with `{"ok":true}`, `404` when no device has that id, and `400` when the id is
+not 12 lowercase hex digits. The web UI shows the same list under
+**Push devices** in the **Portal** section, with a **Remove** button on each
+device.
+
+Both routes answer `500` when the device file cannot be read or is damaged
+(for example, not valid JSON, a symlink, or a `tokens` entry that is not a
+list), instead of an empty list or a `404`. The portal log names the cause.
+
+A removed phone gets no notifications until the app registers it again. To
+stop a phone for good, sign it out of the app: ending its app sign-in removes
+its devices at once, or at the next check when the device file cannot be
+changed then (see
+[When a device is dropped](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/configuration/portal.md#when-a-device-is-dropped)).
+
+#### When a device is dropped
+
+The portal drops a device on its own:
+
+- **At once** when the app sign-in that registered it ends: the phone signs
+  out, or the sign-in is revoked, as after a refresh-token replay. If the
+  device file cannot be changed then, the sign-in still ends, and the device
+  is dropped at the next check instead.
+- **At the next check** when the portal's sign-in settings changed after the
+  device registered (the password, the Google allow-list, the auth mode, or
+  `portal.sessionSecret`, which applies only at a restart), or when the app
+  sign-in that registered it expired. The portal checks at startup, after
+  each config save through the portal, and before an authorized API request
+  when the last check started 15 minutes ago or more, or when no check has
+  completed under the current sign-in settings.
+
+Until that check runs, imports still notify the phone, so with no API traffic
+it is notified until the portal restarts or saves its config. Sign-in settings changed by hand in the config files take effect only
+when the portal restarts, and a device registered under the old settings is
+dropped at that start.
+
 ### Upgrade both services together
 
 Run the same release on the importer and the portal, and do not roll back.

@@ -22,7 +22,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { CONFIG_BODY } from '../../src/Contract/Config.js';
-import { DEVICE_BODY } from '../../src/Contract/Devices.js';
+import { DEVICE_BODY, DEVICE_LIST, DEVICE_PARAMS } from '../../src/Contract/Devices.js';
 import { MANIFEST_BODY } from '../../src/Contract/Manifest.js';
 import { OTP_SETTINGS, OTP_SUBMIT_BODY, OTP_SUBMIT_PARAMS, PENDING_OTP_BODY } from '../../src/Contract/Otp.js';
 import { STATUS_BODY, type RunEntry } from '../../src/Contract/Status.js';
@@ -36,7 +36,7 @@ let dir: string;
 let cookie: string;
 let seed: { dir: string; path: string };
 
-const ENV_KEYS = ['AUDIT_LOG_PATH', 'OTP_REQUESTS_PATH', 'OTP_SETTINGS_PATH'] as const;
+const ENV_KEYS = ['AUDIT_LOG_PATH', 'OTP_REQUESTS_PATH', 'OTP_SETTINGS_PATH', 'DEVICE_TOKENS_PATH'] as const;
 const originalEnv = new Map<string, string | undefined>();
 
 /** A run whose success rate is a percentage, as the contract requires. */
@@ -100,6 +100,7 @@ describe('portal contract conformance', () => {
     process.env.AUDIT_LOG_PATH = join(dir, 'audit-log.json');
     process.env.OTP_REQUESTS_PATH = join(dir, 'otp-requests.json');
     process.env.OTP_SETTINGS_PATH = join(dir, 'otp-settings.json');
+    process.env.DEVICE_TOKENS_PATH = join(dir, 'devices.json');
     writeFileSync(process.env.AUDIT_LOG_PATH, JSON.stringify(AUDIT_FIXTURE));
     seed = seedConfigDir();
     app = await buildPortal(fakePortalRuntime(), new PortalConfigStore(seed.path));
@@ -161,6 +162,14 @@ describe('portal contract conformance', () => {
     await expectConforms('/api/otp/settings', OTP_SETTINGS);
   });
 
+  it('serves the push devices matching the contract', async () => {
+    const registered = await postJson('/api/devices', { token: 'ExponentPushToken[contract]' });
+    expect(registered.statusCode).toBe(200);
+    const devices = await expectConforms('/api/devices', DEVICE_LIST);
+    // An empty list satisfies the schema too; one registered device makes the check bite.
+    expect(devices).toHaveLength(1);
+  });
+
   it('rejects a success rate outside 0-100', () => {
     // The range cannot catch a fraction: 1 is a legitimate one percent. What it
     // rejects is a value that could only come from a unit mistake downstream.
@@ -178,6 +187,13 @@ describe('portal contract conformance', () => {
     expect(OTP_SUBMIT_PARAMS.properties.id.pattern).toBe(UUID_PATTERN.source);
     expect(Value.Check(OTP_SUBMIT_PARAMS, { id: '0f0e0d0c-0b0a-4908-8706-050403020100' })).toBe(true);
     expect(Value.Check(OTP_SUBMIT_PARAMS, { id: 'req-1' })).toBe(false);
+  });
+
+  it('accepts as a device id only the 12 lowercase hex digits the list shows', () => {
+    expect(Value.Check(DEVICE_PARAMS, { id: '0123456789ab' })).toBe(true);
+    expect(Value.Check(DEVICE_PARAMS, { id: '0123456789AB' })).toBe(false);
+    expect(Value.Check(DEVICE_PARAMS, { id: '0123456789a' })).toBe(false);
+    expect(Value.Check(DEVICE_PARAMS, { id: '0123456789abc' })).toBe(false);
   });
 
   it('keeps line breaks out of a code and a push token', () => {

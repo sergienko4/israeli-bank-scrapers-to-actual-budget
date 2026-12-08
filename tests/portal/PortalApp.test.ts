@@ -61,6 +61,12 @@ interface FailSpec {
   throwJson: boolean;
 }
 
+interface DeviceDef {
+  id: string;
+  familyId: string | null;
+  registeredAt: number;
+}
+
 interface PortalState {
   statusOk: boolean;
   status: Record<string, unknown>;
@@ -72,6 +78,9 @@ interface PortalState {
   saveOk: boolean;
   saveFail: FailSpec;
   logoutOk: boolean;
+  devicesOk: boolean;
+  devices: DeviceDef[];
+  removeDeviceOk: boolean;
 }
 
 interface FakeResponse {
@@ -267,6 +276,20 @@ function makeResponse(status: number, body: unknown, throwJson = false): FakeRes
 }
 
 /**
+ * Answers DELETE /api/devices/:id like the portal: drops the device from the
+ * harness list, or answers 404 when no listed device has that id.
+ * @param id - The device id from the path.
+ * @returns The fake response for the removal.
+ */
+function removeDeviceResponse(id: string): FakeResponse {
+  if (!state.removeDeviceOk) return makeResponse(500, { error: 'Internal server error' });
+  const remaining = state.devices.filter((device) => device.id !== id);
+  if (remaining.length === state.devices.length) return makeResponse(404, { error: 'Unknown device' });
+  state.devices = remaining;
+  return makeResponse(200, { ok: true });
+}
+
+/**
  * Routes a portal request to a canned response based on the harness state.
  * @param path - Request path.
  * @param method - HTTP method.
@@ -293,6 +316,12 @@ function route(path: string, method: string): FakeResponse {
       ? makeResponse(204, {})
       : makeResponse(503, { error: 'Logout could not be recorded' });
   }
+  if (path === '/api/devices') {
+    return state.devicesOk ? makeResponse(200, state.devices) : makeResponse(500, { error: 'Internal server error' });
+  }
+  if (path.startsWith('/api/devices/') && method === 'DELETE') {
+    return removeDeviceResponse(path.slice('/api/devices/'.length));
+  }
   return makeResponse(404, { error: 'not found' });
 }
 
@@ -313,6 +342,9 @@ function installHarness(): void {
     saveOk: true,
     saveFail: { status: 500, body: { error: 'Disk full' }, throwJson: false },
     logoutOk: true,
+    devicesOk: true,
+    devices: [],
+    removeDeviceOk: true,
   };
   document.body.innerHTML = BODY_HTML;
   mediaChange = undefined;
@@ -1677,5 +1709,255 @@ describe('PortalApp post-save invalid highlighting (#14 WCAG 3.3.1)', () => {
     expect(pw.getAttribute('aria-invalid')).toBe('true');
     expect(pw.getAttribute('aria-describedby')).toBe('status');
     expect(document.activeElement).toBe(pw);
+  });
+});
+
+describe('PortalApp push devices', () => {
+  const PHONE: DeviceDef = { id: '0123456789ab', familyId: 'family-1', registeredAt: Date.UTC(2026, 0, 2) };
+  const BROWSER: DeviceDef = { id: 'ba9876543210', familyId: null, registeredAt: Date.UTC(2026, 0, 3) };
+  const TABLET: DeviceDef = { id: 'c0ffee000001', familyId: null, registeredAt: Date.UTC(2026, 0, 4) };
+  const LAPTOP: DeviceDef = { id: 'c0ffee000002', familyId: null, registeredAt: Date.UTC(2026, 0, 5) };
+
+  /**
+   * Holds every reload of the device list until the test answers it.
+   * @returns The answers of the held reloads, oldest first.
+   */
+  function holdDeviceReloads(): Array<() => void> {
+    const held: Array<() => void> = [];
+    fetchMock.mockImplementation((input: string, init: FetchInit = {}) => {
+      const reply = route(input, init.method ?? 'GET');
+      if (input !== '/api/devices') return Promise.resolve(reply);
+      return new Promise((resolve) => { held.push(() => resolve(reply)); });
+    });
+    return held;
+  }
+
+  /**
+   * Adds the Portal section the push-device panel belongs to, boots, and opens it.
+   * @returns Resolves once the device list has loaded.
+   */
+  async function openPortalSection(): Promise<void> {
+    state.manifest.sections.push({ key: 'portal', label: 'Portal', kind: 'object', fields: [] });
+    await boot();
+    clickNav('portal');
+    await settle();
+  }
+
+  /**
+   * Whether the SPA asked the portal to remove a device.
+   * @returns True when a DELETE /api/devices/:id was sent.
+   */
+  function sentRemoval(): boolean {
+    const calls = fetchMock.mock.calls as Array<[string, FetchInit | undefined]>;
+    return calls.some((call) => call[0].startsWith('/api/devices/') && call[1]?.method === 'DELETE');
+  }
+
+  it('lists each registered phone with how it registered', async () => {
+    state.devices = [PHONE, BROWSER];
+    await openPortalSection();
+    expect(query(`[data-device="${PHONE.id}"]`).textContent).toContain('through an app sign-in');
+    expect(query(`[data-device="${BROWSER.id}"]`).textContent).toContain('without an app sign-in');
+  });
+
+  it('says so when no phone is registered', async () => {
+    await openPortalSection();
+    expect(byId('device-list').textContent).toBe('No phones registered.');
+  });
+
+  it('says why the list could not load', async () => {
+    state.devicesOk = false;
+    await openPortalSection();
+    expect(byId('device-list').textContent).toBe('Could not load push devices: Internal server error');
+  });
+
+  it('shows the panel only under the Portal section', async () => {
+    state.manifest.sections.push({ key: 'portal', label: 'Portal', kind: 'object', fields: [] });
+    await boot();
+    expect(maybe('#device-list')).toBeNull();
+    expect(fetchMock.mock.calls.some((call) => call[0] === '/api/devices')).toBe(false);
+  });
+
+  it('removes a phone once confirmed, and drops only its row', async () => {
+    state.devices = [PHONE, BROWSER];
+    await openPortalSection();
+    vi.useFakeTimers();
+    query(`[data-device="${PHONE.id}"] button`).click();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(byId('toast').textContent).toContain('Push device removed');
+    expect(maybe(`[data-device="${PHONE.id}"]`)).toBeNull();
+    expect(maybe(`[data-device="${BROWSER.id}"]`)).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(3000);
+    vi.useRealTimers();
+  });
+
+  it('keeps a phone whose removal is dismissed', async () => {
+    window.confirm = vi.fn(() => false) as unknown as typeof window.confirm;
+    state.devices = [PHONE];
+    await openPortalSection();
+    query(`[data-device="${PHONE.id}"] button`).click();
+    await settle();
+    expect(sentRemoval()).toBe(false);
+    expect(maybe(`[data-device="${PHONE.id}"]`)).not.toBeNull();
+  });
+
+  it('says why a removal failed and keeps the phone listed', async () => {
+    state.devices = [PHONE];
+    state.removeDeviceOk = false;
+    await openPortalSection();
+    vi.useFakeTimers();
+    query(`[data-device="${PHONE.id}"] button`).click();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(sentRemoval()).toBe(true);
+    expect(byId('toast').querySelector('.toast.err')?.textContent)
+      .toBe('Could not remove the push device: Internal server error');
+    const remove = query(`[data-device="${PHONE.id}"] button`) as HTMLButtonElement;
+    expect(remove.disabled).toBe(false);
+    await vi.advanceTimersByTimeAsync(3000);
+    vi.useRealTimers();
+  });
+
+  it('drops the row of a phone another session already removed', async () => {
+    state.devices = [PHONE];
+    await openPortalSection();
+    state.devices = [];
+    vi.useFakeTimers();
+    query(`[data-device="${PHONE.id}"] button`).click();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(byId('toast').querySelector('.toast.err')?.textContent)
+      .toBe('Could not remove the push device: Unknown device');
+    expect(byId('device-list').textContent).toBe('No phones registered.');
+    await vi.advanceTimersByTimeAsync(3000);
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ['the same phone, when the removal fails', [PHONE, BROWSER], false, PHONE.id],
+    ['a remaining phone, when the removal succeeds', [PHONE, BROWSER], true, BROWSER.id],
+    ['the panel heading, when no phone is left', [PHONE], true, null],
+  ] as const)('keeps keyboard focus in the panel: on %s', async (_case, devices, isRemoved, focusedId) => {
+    state.devices = [...devices];
+    state.removeDeviceOk = isRemoved;
+    await openPortalSection();
+    vi.useFakeTimers();
+    const remove = query(`[data-device="${PHONE.id}"] button`) as HTMLButtonElement;
+    remove.focus();
+    remove.click();
+    await vi.advanceTimersByTimeAsync(50);
+    const expected = focusedId === null ? byId('device-title') : query(`[data-device="${focusedId}"] button`);
+    expect(document.activeElement).toBe(expected);
+    await vi.advanceTimersByTimeAsync(3000);
+    vi.useRealTimers();
+  });
+
+  it('leaves keyboard focus where the user moved it while a removal ran', async () => {
+    state.devices = [PHONE, BROWSER];
+    await openPortalSection();
+    vi.useFakeTimers();
+    const remove = query(`[data-device="${PHONE.id}"] button`) as HTMLButtonElement;
+    remove.focus();
+    remove.click();
+    byId('save').focus();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(document.activeElement).toBe(byId('save'));
+    await vi.advanceTimersByTimeAsync(3000);
+    vi.useRealTimers();
+  });
+
+  it('puts keyboard focus on a remaining phone when two removals overlap', async () => {
+    state.devices = [PHONE, BROWSER, TABLET];
+    await openPortalSection();
+    const heldReloads = holdDeviceReloads();
+    vi.useFakeTimers();
+    const removePhone = query(`[data-device="${PHONE.id}"] button`) as HTMLButtonElement;
+    removePhone.focus();
+    removePhone.click();
+    const removeBrowser = query(`[data-device="${BROWSER.id}"] button`) as HTMLButtonElement;
+    removeBrowser.focus();
+    removeBrowser.click();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(heldReloads).toHaveLength(2);
+    heldReloads.shift()?.();
+    await vi.advanceTimersByTimeAsync(50);
+    heldReloads.shift()?.();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(document.activeElement).toBe(query(`[data-device="${TABLET.id}"] button`));
+    await vi.advanceTimersByTimeAsync(3000);
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ['one removal', [PHONE]],
+    ['two overlapping removals', [PHONE, BROWSER]],
+  ])('keeps keyboard focus on the phone the user moved to during %s', async (_case, removed) => {
+    state.devices = [PHONE, BROWSER, TABLET, LAPTOP];
+    await openPortalSection();
+    const heldReloads = holdDeviceReloads();
+    vi.useFakeTimers();
+    for (const device of removed) {
+      const remove = query(`[data-device="${device.id}"] button`) as HTMLButtonElement;
+      remove.focus();
+      remove.click();
+    }
+    (query(`[data-device="${LAPTOP.id}"] button`) as HTMLButtonElement).focus();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(heldReloads).toHaveLength(removed.length);
+    heldReloads.shift()?.();
+    await vi.advanceTimersByTimeAsync(50);
+    heldReloads.shift()?.();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(document.activeElement).toBe(query(`[data-device="${LAPTOP.id}"] button`));
+    await vi.advanceTimersByTimeAsync(3000);
+    vi.useRealTimers();
+  });
+
+  it('keeps a removed phone out when an older reload answers last', async () => {
+    state.devices = [PHONE, BROWSER];
+    await openPortalSection();
+    let applyLateRemoval = (): void => undefined;
+    let answerFirstReload = (): void => undefined;
+    let isFirstReloadHeld = false;
+    fetchMock.mockImplementation((input: string, init: FetchInit = {}) => {
+      const method = init.method ?? 'GET';
+      if (input === `/api/devices/${BROWSER.id}`) {
+        return new Promise((resolve) => { applyLateRemoval = () => resolve(route(input, method)); });
+      }
+      const reply = route(input, method);
+      if (input !== '/api/devices' || isFirstReloadHeld) return Promise.resolve(reply);
+      isFirstReloadHeld = true;
+      return new Promise((resolve) => { answerFirstReload = () => resolve(reply); });
+    });
+    vi.useFakeTimers();
+    query(`[data-device="${PHONE.id}"] button`).click();
+    query(`[data-device="${BROWSER.id}"] button`).click();
+    await vi.advanceTimersByTimeAsync(50);
+    applyLateRemoval();
+    await vi.advanceTimersByTimeAsync(50);
+    answerFirstReload();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(byId('device-list').textContent).toBe('No phones registered.');
+    await vi.advanceTimersByTimeAsync(3000);
+    vi.useRealTimers();
+  });
+
+  it('reloads the shown list when a removal ends after leaving Portal and coming back', async () => {
+    state.devices = [PHONE];
+    await openPortalSection();
+    let finishRemoval = (): void => undefined;
+    fetchMock.mockImplementation((input: string, init: FetchInit = {}) => {
+      const method = init.method ?? 'GET';
+      if (method !== 'DELETE') return Promise.resolve(route(input, method));
+      return new Promise((resolve) => { finishRemoval = () => resolve(route(input, method)); });
+    });
+    vi.useFakeTimers();
+    query(`[data-device="${PHONE.id}"] button`).click();
+    clickNav('general');
+    clickNav('portal');
+    await vi.advanceTimersByTimeAsync(50);
+    expect(byId('device-list').textContent).toContain(PHONE.id);
+    finishRemoval();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(byId('device-list').textContent).toBe('No phones registered.');
+    await vi.advanceTimersByTimeAsync(3000);
+    vi.useRealTimers();
   });
 });
