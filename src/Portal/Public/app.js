@@ -1224,20 +1224,19 @@ async function loadDevices(list) {
   const load = (deviceLoads.get(list) ?? 0) + 1;
   deviceLoads.set(list, load);
   list.replaceChildren(el('li', 'muted', 'Loading…'));
-  const rows = await deviceRows(list);
+  const rows = await deviceRows();
   if (deviceLoads.get(list) === load) list.replaceChildren(...rows);
 }
 
 /**
  * Builds the push-device rows from the portal's list, or one row saying why it could not.
- * @param {HTMLUListElement} list the list a row reloads after a removal
  * @returns {Promise<HTMLLIElement[]>} the rows
  */
-async function deviceRows(list) {
+async function deviceRows() {
   try {
     const devices = await api('/api/devices');
     if (!devices.length) return [el('li', 'muted', 'No phones registered.')];
-    return devices.map((d) => deviceItem(d, list));
+    return devices.map((d) => deviceItem(d));
   } catch (err) {
     return [el('li', 'err', `Could not load push devices: ${err.message}`)];
   }
@@ -1246,10 +1245,9 @@ async function deviceRows(list) {
 /**
  * Builds one push-device row: its id, how and when it registered, and a Remove button.
  * @param {{id: string, familyId: ?string, registeredAt: number}} device the listed device
- * @param {HTMLUListElement} list the list to reload after a removal
  * @returns {HTMLLIElement} the row
  */
-function deviceItem(device, list) {
+function deviceItem(device) {
   const item = el('li', 'device');
   item.dataset.device = device.id;
   const info = el('div', 'device-info');
@@ -1260,20 +1258,21 @@ function deviceItem(device, list) {
   item.appendChild(info);
   const del = button('Remove', 'btn danger');
   del.setAttribute('aria-label', `Remove push device ${device.id}`);
-  del.onclick = () => void removeDevice(device.id, del, list);
+  del.onclick = () => void removeDevice(device.id, del);
   item.appendChild(del);
   return item;
 }
 
 /**
  * Removes one push device once confirmed, then reloads the list whatever the
- * outcome, so a row another session already removed is dropped too.
+ * outcome, so a row another session already removed is dropped too. It
+ * reloads the list shown when the request ends: the user may have left
+ * Portal, or left and come back, while it ran.
  * @param {string} id the device id
  * @param {HTMLButtonElement} btn the Remove button, disabled while the request runs
- * @param {HTMLUListElement} list the list to reload
  * @returns {Promise<void>} resolves once the outcome is shown
  */
-async function removeDevice(id, btn, list) {
+async function removeDevice(id, btn) {
   const question = `Remove push device ${id}? It gets no notifications until the app registers it again.`;
   if (!confirm(question)) return;
   btn.disabled = true;
@@ -1283,7 +1282,8 @@ async function removeDevice(id, btn, list) {
   } catch (err) {
     toast(`Could not remove the push device: ${err.message}`, 'err');
   }
-  await loadDevices(list);
+  const shown = $('device-list');
+  if (shown) await loadDevices(shown);
 }
 
 // ---------- banks (bankMap) ----------

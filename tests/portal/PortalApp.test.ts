@@ -1842,4 +1842,26 @@ describe('PortalApp push devices', () => {
     await vi.advanceTimersByTimeAsync(3000);
     vi.useRealTimers();
   });
+
+  it('reloads the shown list when a removal ends after leaving Portal and coming back', async () => {
+    state.devices = [PHONE];
+    await openPortalSection();
+    let finishRemoval = (): void => undefined;
+    fetchMock.mockImplementation((input: string, init: FetchInit = {}) => {
+      const method = init.method ?? 'GET';
+      if (method !== 'DELETE') return Promise.resolve(route(input, method));
+      return new Promise((resolve) => { finishRemoval = () => resolve(route(input, method)); });
+    });
+    vi.useFakeTimers();
+    query(`[data-device="${PHONE.id}"] button`).click();
+    clickNav('general');
+    clickNav('portal');
+    await vi.advanceTimersByTimeAsync(50);
+    expect(byId('device-list').textContent).toContain(PHONE.id);
+    finishRemoval();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(byId('device-list').textContent).toBe('No phones registered.');
+    await vi.advanceTimersByTimeAsync(3000);
+    vi.useRealTimers();
+  });
 });
