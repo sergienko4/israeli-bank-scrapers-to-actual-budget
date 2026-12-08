@@ -1167,6 +1167,28 @@ describe('findLoweredPins', () => {
     expect(findLoweredPins(before, after, ['c'])).toEqual([{ path: 'node_modules/c', from: 'latest', to: '1.0.0' }]);
   });
 
+  it.each([
+    ['first', 'latest', '1.0.0'],
+    ['last', '1.0.0', 'latest'],
+  ])('reports a held pin a new dependant loads once a lost release that does not parse, listed %s, sits beside a lower one', (_order, underA, underB) => {
+    const before = lockfile({
+      '': { name: 'root', dependencies: { a: '^1.0.0', b: '^1.0.0' } },
+      'node_modules/a': { version: '1.0.0', dependencies: { c: '*' } },
+      'node_modules/a/node_modules/c': { version: underA },
+      'node_modules/b': { version: '1.0.0', dependencies: { c: '*' } },
+      'node_modules/b/node_modules/c': { version: underB },
+    });
+    const after = lockfile({
+      '': { name: 'root', dependencies: { a: '^1.0.0', b: '^1.0.0' } },
+      'node_modules/a': { version: '1.1.0', dependencies: { w: '^1.0.0' } },
+      'node_modules/b': { version: '1.1.0' },
+      'node_modules/c': { version: '2.0.0' },
+      'node_modules/w': { version: '1.0.0', dependencies: { c: '^2.0.0' } },
+    });
+
+    expect(findLoweredPins(before, after, ['c'])).toEqual([{ path: 'node_modules/c', from: 'latest', to: '2.0.0' }]);
+  });
+
   it('reports a held pin its last dependant dropped for a new package that pins it lower while a link of the held name is removed', () => {
     const before = lockfile({
       '': { name: 'root', dependencies: { a: '^1.0.0' } },

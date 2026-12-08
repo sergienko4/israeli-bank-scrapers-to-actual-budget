@@ -751,12 +751,17 @@ function lostReleases(before, after, held) {
     .filter(({ name, version }) => typeof version === 'string' && left.get(name)?.has(version) !== true);
 }
 
-/** Maps each package among `releases` to its highest release. */
+/**
+ * Maps each package among `releases` to its highest release. A release that
+ * does not parse outranks every other, so the check fails closed whatever
+ * order the lockfile lists the releases in.
+ */
 function highestPerName(releases) {
   const tops = new Map();
   for (const { name, version } of releases) {
     const top = tops.get(name);
-    if (top === undefined || isLower({ from: version, to: top })) tops.set(name, version);
+    const outranks = top === undefined || (SEMVER_PARTS.test(top) && isLower({ from: version, to: top }));
+    if (outranks) tops.set(name, version);
   }
   return tops;
 }
