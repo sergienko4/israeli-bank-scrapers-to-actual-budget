@@ -140,6 +140,27 @@ function packageNameFromPath(entryPath) {
 }
 
 /**
+ * Names the package installed at a lockfile path: its folder name or, for an
+ * `npm:` alias, the package recorded on its entry. A path outside
+ * `node_modules`, such as a workspace folder, is named by its path: its
+ * version is the project's own, never a release of a registry package that
+ * shares its name.
+ */
+function installedPackage(entryPath, entry) {
+  const isAlias = entryPath.includes('node_modules/') && typeof entry?.name === 'string';
+  return isAlias ? entry.name : packageNameFromPath(entryPath);
+}
+
+/**
+ * Whether two lockfile entries at the same path, either possibly missing,
+ * install the same package, so the path still holds one package's copy.
+ */
+function samePackage(entryPath, earlier, later) {
+  if (earlier === undefined || later === undefined) return false;
+  return installedPackage(entryPath, earlier) === installedPackage(entryPath, later);
+}
+
+/**
  * Builds the public-registry URL for a package's tarball.
  *
  * The name is taken from the lockfile entry path rather than parsed out of
@@ -367,12 +388,14 @@ function followLink(entries, path) {
  * Finds the copy of `name` that a consumer at `consumerPath` loads, or
  * `undefined` when nothing on its lookup chain provides it. A link is
  * reported as the folder it points at, which carries the real version.
+ * `pkg` names the package installed there, as `installedPackage` does.
  */
 function resolvedCopy(index, consumerPath, name) {
   const found = resolvePath(index.entries, consumerPath, name);
   if (found === undefined) return undefined;
   const path = followLink(index.entries, found) ?? found;
-  return { path, version: index.entries.get(path)?.version };
+  const entry = index.entries.get(path);
+  return { path, version: entry?.version, pkg: installedPackage(path, entry) };
 }
 
 /**
@@ -389,44 +412,81 @@ function sameLineCopies(copies, version) {
 }
 
 /**
- * Lists the paths a consumer occupied before the refresh.
- *
- * A path present on both sides is the consumer itself. Otherwise npm moved
- * the consumer — hoisted it or nested it anew — so its earlier copies are
- * matched by package name: the same version first, then the same major
- * line, any version after that. A different major line is a different
- * release whose dependencies say nothing about this one, so it is consulted
- * only when nothing closer exists. A package absent before the refresh has
- * no earlier copy and yields none.
+ * Picks the earlier copies closest to `version`: the same version first,
+ * then the same major line, any version after that. A different major line
+ * is a different release whose dependencies say nothing about this one, so
+ * it is consulted only when nothing closer exists.
  */
-function priorConsumers(before, consumer, afterEntry) {
-  if (before.entries.has(consumer)) return [consumer];
-  const copies = before.byName.get(packageNameFromPath(consumer));
-  if (copies === undefined) return [];
-  const same = copies.get(afterEntry.version);
+function closestCopies(copies, version) {
+  const same = copies.get(version);
   if (same !== undefined) return same;
-  const line = sameLineCopies(copies, afterEntry.version);
+  const line = sameLineCopies(copies, version);
   return line.length > 0 ? line : [...copies.values()].flat();
 }
 
+/** Keeps the earlier copies installed under the folder name `folder`. */
+function copiesInFolder(copies, folder) {
+  const kept = new Map();
+  for (const [version, paths] of copies) {
+    const inFolder = paths.filter((path) => packageNameFromPath(path) === folder);
+    if (inFolder.length > 0) kept.set(version, inFolder);
+  }
+  return kept;
+}
+
 /**
- * Lists the versions of `name` that earlier copies of a consumer loaded.
+ * Lists the paths a consumer occupied before the refresh.
  *
- * Only copies that declared `name` count: a dependency the refresh added has
- * nothing to break from, so it is never compared against an unrelated copy
- * that happened to sit on the old lookup chain.
+ * A path that held the same package on both sides is the consumer itself.
+ * Otherwise npm moved the consumer — hoisted it, nested it anew or put it
+ * where another package was — so its earlier copies are the copies of the
+ * package installed there, closest version first. Those under the same
+ * folder name come first, as before; an `npm:` alias of the package under
+ * another name belongs to another dependant, so it counts only when no such
+ * copy exists. A package absent before the refresh has no earlier copy and
+ * yields none.
  */
-function priorVersions(before, priors, name) {
-  return priors
-    .filter((prior) => declaredNames(before.entries.get(prior)).includes(name))
-    .map((prior) => resolvedCopy(before, prior, name))
-    .filter((copy) => copy !== undefined)
+function priorConsumers(before, consumer, afterEntry) {
+  if (samePackage(consumer, before.entries.get(consumer), afterEntry)) return [consumer];
+  const copies = before.byName.get(installedPackage(consumer, afterEntry));
+  if (copies === undefined) return [];
+  const inFolder = copiesInFolder(copies, packageNameFromPath(consumer));
+  return closestCopies(inFolder.size > 0 ? inFolder : copies, afterEntry.version);
+}
+
+/** Whether moving from version `from` to `to` crosses a breaking boundary. */
+function breaksFrom(from, to) {
+  return from !== to && crossesBreakingBoundary({ from, to });
+}
+
+/**
+ * Finds the version one earlier copy of a consumer broke from, for the
+ * dependency it now loads as `wanted.name`: package `wanted.pkg` at
+ * `wanted.to`. Only what the copy declared counts: a dependency the refresh
+ * added has nothing to break from, so it is never compared against an
+ * unrelated copy that happened to sit on the old lookup chain.
+ *
+ * A dependency declared under the same name is compared as is. Unless it
+ * loaded the same package, every dependency the copy declared on that
+ * package is consulted too, because a consumer can swap a dependency for an
+ * `npm:` alias of it, or back. Those break only together: a major the copy
+ * already loaded through another name is not new to it.
+ */
+function priorBreak(before, prior, wanted) {
+  const declared = declaredNames(before.entries.get(prior));
+  const bound = declared.includes(wanted.name) ? resolvedCopy(before, prior, wanted.name) : undefined;
+  if (bound !== undefined && breaksFrom(bound.version, wanted.to)) return bound.version;
+  if (bound?.pkg === wanted.pkg) return undefined;
+  const kin = declared
+    .map((name) => resolvedCopy(before, prior, name))
+    .filter((copy) => copy?.pkg === wanted.pkg)
     .map((copy) => copy.version);
+  return kin.length > 0 && kin.every((from) => breaksFrom(from, wanted.to)) ? kin[0] : undefined;
 }
 
 /**
  * Describes a consumer's copy of `name` when it crossed a breaking boundary
- * against any version an earlier copy of that consumer loaded.
+ * against what an earlier copy of that consumer loaded.
  *
  * A moved consumer can have several earlier copies that loaded different
  * majors, and nothing in the lockfile says which one npm kept. The check
@@ -436,16 +496,16 @@ function priorVersions(before, priors, name) {
 function consumerChange(before, after, request) {
   const target = resolvedCopy(after, request.consumer, request.name);
   if (target === undefined) return undefined;
-  const to = target.version;
-  const from = priorVersions(before, request.priors, request.name).find(
-    (prior) => prior !== to && crossesBreakingBoundary({ from: prior, to }),
-  );
-  return from === undefined ? undefined : { path: target.path, from, to };
+  const wanted = { name: request.name, pkg: target.pkg, to: target.version };
+  const from = request.priors
+    .map((prior) => priorBreak(before, prior, wanted))
+    .find((version) => version !== undefined);
+  return from === undefined ? undefined : { path: target.path, from, to: target.version };
 }
 
 /** Lists majors that a consumer present before the refresh now loads. */
 function consumerMajors(before, after) {
-  const prior = { ...before, byName: versionsByName(before.versions) };
+  const prior = { ...before, byName: versionsByName(before) };
   const changes = [];
   for (const [consumer, afterEntry] of after.entries) {
     const priors = priorConsumers(prior, consumer, afterEntry);
@@ -464,11 +524,14 @@ function uniqueByPath(changes) {
   return [...byPath.values()];
 }
 
-/** Groups the paths in a path→version index by package name and version. */
-function versionsByName(paths) {
+/**
+ * Groups the non-root paths of a lockfile index by the package installed
+ * there and by version, so an `npm:` alias joins the package it installs.
+ */
+function versionsByName(index) {
   const byName = new Map();
-  for (const [path, version] of paths) {
-    const name = packageNameFromPath(path);
+  for (const [path, version] of index.versions) {
+    const name = installedPackage(path, index.entries.get(path));
     const versions = byName.get(name) ?? new Map();
     versions.set(version, [...(versions.get(version) ?? []), path]);
     byName.set(name, versions);
@@ -503,33 +566,38 @@ function relocatedMajors(before, after) {
  * withholds auto-merge whenever this list is non-empty. A version that does
  * not parse counts as breaking: an unknown jump is never treated as safe.
  *
- * Three shapes are caught. A path present on both sides that re-pins across
- * a boundary is the plain case. A version that npm installs at a new path — a
- * hoisted copy kept while a nested one lands next to it, or a hoisted copy
- * moved under its parent — is caught by name: a version the package never
- * had before is listed when it is breaking relative to every version the
- * package had. The last shape is per consumer: a dependant whose resolved
- * copy of a package crosses a boundary is listed even when that version
- * already sat elsewhere in the tree, because the dependant itself now loads
- * a new major. A dependant npm moved is compared through its earlier copies,
- * matched by name — preferring the same version, then the same major line —
- * and only for a package it declared on both sides; when those copies loaded
- * different majors, breaking from any one of them is enough, because the
- * lockfile cannot say which copy npm kept. The
- * dependant's copy is found the way node finds it — through every ancestor
- * folder, so a nested workspace reaches its parent's copies — and an npm
- * `link` is followed to the folder it points at, so a workspace or `file:`
- * dependency is judged by the version it actually installs. A brand-new
- * package has nothing to break from and is not listed; neither is a
- * removal. Each path is listed once.
+ * Three shapes are caught. A path that holds the same package on both sides
+ * and re-pins across a boundary is the plain case. A version that npm
+ * installs at a new path — a hoisted copy kept while a nested one lands next
+ * to it, or a hoisted copy moved under its parent — is caught by package: a
+ * version the package never had before is listed when it is breaking
+ * relative to every version the package had. The last shape is per
+ * consumer: a dependant whose resolved copy of a package crosses a boundary
+ * is listed even when that version already sat elsewhere in the tree,
+ * because the dependant itself now loads a new major. A dependant npm moved
+ * is compared through its earlier copies of the same package — under the
+ * same folder name first, preferring the same version, then the same major
+ * line — and only for a package it loaded on both sides; when those copies
+ * loaded different majors, breaking from any one of them is enough, because
+ * the lockfile cannot say which copy npm kept. The dependant's copy is found
+ * the way node finds it — through every ancestor folder, so a nested
+ * workspace reaches its parent's copies — and an npm `link` is followed to
+ * the folder it points at, so a workspace or `file:` dependency is judged by
+ * the version it actually installs. A copy is identified by the package
+ * installed there: an `npm:` alias by the package it installs, a workspace
+ * folder by its path. So a dependant that swaps a dependency for an alias of
+ * the same package, or back, is compared across the swap, unless it already
+ * loaded the new major under another name. A brand-new package has nothing
+ * to break from and is not listed; neither is a removal. Each path is listed
+ * once.
  */
 export function findMajorBumps(beforeText, afterText) {
   const before = lockIndex(beforeText);
   const after = lockIndex(afterText);
   const repinned = diffVersions(before.versions, after.versions)
-    .filter((change) => before.versions.has(change.path) && after.versions.has(change.path))
+    .filter(({ path }) => samePackage(path, before.entries.get(path), after.entries.get(path)))
     .filter(crossesBreakingBoundary);
-  const relocated = relocatedMajors(before.versions, after.versions);
+  const relocated = relocatedMajors(before, after);
   const consumer = consumerMajors(before, after);
   return uniqueByPath([...repinned, ...relocated, ...consumer]).sort((a, b) =>
     a.path.localeCompare(b.path),
