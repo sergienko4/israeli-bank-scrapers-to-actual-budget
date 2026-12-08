@@ -129,8 +129,8 @@ export function planPinRefresh(agedText: string, currentText: string, exempt: re
 
 /**
  * Lists the held pins a regeneration moved back: one per copy a dependant now
- * loads at a lower release, or at a release new to the lockfile below a held
- * copy it removed or lowered.
+ * loads at a lower release, or newly loads on a release line whose highest
+ * release fell.
  */
 export function findLoweredPins(beforeText: string, afterText: string, held: readonly string[]): IVersionChange[];
 

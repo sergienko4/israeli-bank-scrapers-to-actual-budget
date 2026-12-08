@@ -503,20 +503,25 @@ function consumerChange(before, after, request) {
 }
 
 /**
+ * Lists every dependency the entries of `after` declare, once per name: the
+ * consumer, the paths its earlier copies occupied and the declared name.
+ */
+function dependencyEdges(before, after) {
+  const prior = { ...before, byName: versionsByName(before.versions) };
+  return [...after.entries].flatMap(([consumer, afterEntry]) => {
+    const priors = priorConsumers(prior, consumer, afterEntry);
+    return [...new Set(declaredNames(afterEntry))].map((name) => ({ consumer, priors, name }));
+  });
+}
+
+/**
  * Lists the copies that consumers present before the refresh now load, where
  * `isChange` holds against a copy an earlier copy of the consumer loaded.
  */
 function consumerChanges(before, after, isChange) {
-  const prior = { ...before, byName: versionsByName(before.versions) };
-  const changes = [];
-  for (const [consumer, afterEntry] of after.entries) {
-    const priors = priorConsumers(prior, consumer, afterEntry);
-    for (const name of new Set(declaredNames(afterEntry))) {
-      const change = consumerChange(prior, after, { consumer, priors, name, isChange });
-      if (change !== undefined) changes.push(change);
-    }
-  }
-  return changes;
+  return dependencyEdges(before, after)
+    .map((edge) => consumerChange(before, after, { ...edge, isChange }))
+    .filter((change) => change !== undefined);
 }
 
 /** Keeps the first change recorded for each path. */
@@ -648,48 +653,77 @@ export function planPinRefresh(agedText, currentText, exempt) {
   return { update: [...names].filter((name) => !held.has(name)).sort(), held: [...held].sort() };
 }
 
-/** Lists the held copies a regeneration removed, or replaced in their folder with a lower release. */
-function displacedCopies(before, after, held) {
-  return [...before.versions].filter(([path, from]) => {
-    if (!held.includes(packageNameFromPath(path))) return false;
-    if (!after.versions.has(path)) return true;
-    const to = after.versions.get(path);
-    return to !== from && isLower({ from, to });
-  });
+/** Names the release line of a copy as `name@line`, or `undefined` for a version with no line. */
+function lineKey(path, version) {
+  const line = breakingKey(version);
+  return line === undefined ? undefined : `${packageNameFromPath(path)}@${line}`;
 }
 
 /**
- * Lists each copy of a held package at a release new to the lockfile and
- * lower than a held copy the regeneration displaced, as moved back from that copy.
+ * Maps each release line of the held packages to its highest locked release.
+ * A link, or any version that does not parse, has no line and is skipped.
+ */
+function lineTops(versions, held) {
+  const tops = new Map();
+  for (const [path, version] of versions) {
+    const key = lineKey(path, version);
+    if (key === undefined || !held.includes(packageNameFromPath(path))) continue;
+    const top = tops.get(key);
+    if (top === undefined || isLower({ from: version, to: top })) tops.set(key, version);
+  }
+  return tops;
+}
+
+/** Maps each release line of a held package whose highest release fell to that earlier release. */
+function fallenTops(before, after, held) {
+  const now = lineTops(after.versions, held);
+  return new Map(
+    [...lineTops(before.versions, held)].filter(([key, top]) => now.has(key) && isLower({ from: top, to: now.get(key) })),
+  );
+}
+
+/** Lists the folders dependants load through a dependency no earlier copy of them loaded. */
+function newEdgeTargets(before, after) {
+  const fresh = dependencyEdges(before, after).filter(
+    ({ priors, name }) => priorVersions(before, priors, name).length === 0,
+  );
+  return new Set(fresh.flatMap(({ consumer, name }) => resolvedCopy(after, consumer, name)?.path ?? []));
+}
+
+/**
+ * Lists each copy of a held package that a dependant newly loads on a release
+ * line whose highest release fell, as moved back from that release: every
+ * copy left on such a line is below it.
  */
 function supplantingCopies(before, after, held) {
-  const displaced = displacedCopies(before, after, held);
-  if (displaced.length === 0) return [];
-  const releases = versionsByName(before.versions);
+  const fallen = fallenTops(before, after, held);
+  if (fallen.size === 0) return [];
+  const targets = newEdgeTargets(before, after);
   return [...after.versions].flatMap(([path, to]) => {
-    const name = packageNameFromPath(path);
-    if (releases.get(name)?.has(to) === true) return [];
-    const gone = displaced.find(([prior, from]) => packageNameFromPath(prior) === name && isLower({ from, to }));
-    return gone === undefined ? [] : [{ path, from: gone[1], to }];
+    const from = fallen.get(lineKey(path, to));
+    return from === undefined || !targets.has(path) ? [] : [{ path, from, to }];
   });
 }
 
 /**
  * Lists the held pins a regeneration moved back: each copy of a held package
  * that a dependant present before it now loads at a lower release than an
- * earlier copy of that dependant loaded, and each copy at a release new to
- * the lockfile that is lower than a held copy the regeneration removed, or
- * lowered in its folder.
+ * earlier copy of that dependant loaded, and each copy a dependant newly
+ * loads on a release line whose highest release fell.
  *
  * `npm update <name>` re-resolves what the named package loads, so a parent's
  * new release can pin a held package, which no command named, below the
  * release it is held at: in place, or as an older copy nested under the
- * parent. It can also drop the held package and load a new one that pins it
- * lower, and no dependant present before loads that copy. Dependants are
- * compared as `findMajorBumps` compares them, so an older copy the lockfile
- * already held is not reported when it takes the folder of a held copy
- * nothing loads any more. A version that does not parse counts as lower.
- * Each path is listed once, sorted.
+ * parent. It can also drop the held package for a new one that pins it
+ * lower, which no dependant present before loads, so such a copy is judged
+ * by its release line — the major, or the minor or patch of a `0.x` release:
+ * it is reported only when the line's highest release fell. A line that kept
+ * or raised it, or that no copy is left on, moved nothing back, so an older
+ * copy a new package nests beside the held one, a held copy npm moved to
+ * another folder and a copy a dependant present before raised are not
+ * reported. A move to another line is left to the dependants present before.
+ * Dependants are compared as `findMajorBumps` compares them. A version that
+ * does not parse counts as lower. Each path is listed once, sorted.
  *
  * @param {string} beforeText The lockfile before the regeneration.
  * @param {string} afterText The regenerated lockfile.
