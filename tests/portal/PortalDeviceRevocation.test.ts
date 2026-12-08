@@ -4,14 +4,15 @@
  * the portal password or tightening the auth mode stops the importer pushing
  * to the phone; a restart or a re-registration does not.
  */
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { AppTokenStore } from '../../src/Portal/AppTokenStore.js';
+import { AppTokenStore, DEFAULT_REFRESH_TTL_DAYS } from '../../src/Portal/AppTokenStore.js';
+import { DEVICE_RECHECK_MS } from '../../src/Portal/DeviceReconciler.js';
 import PortalConfigStore from '../../src/Portal/PortalConfigStore.js';
 import { buildPortal } from '../../src/Portal/PortalServer.js';
 import openSessionEpochStore from '../../src/Portal/SessionEpochWiring.js';
@@ -43,6 +44,7 @@ const PHONE = 'ExponentPushToken[revokedPhone123]';
 const LEGACY_PHONE = 'ExponentPushToken[legacyPhone456]';
 const ROTATED_PASSWORD = `${PORTAL_TEST_PASSWORD}-rotated`;
 const CREDENTIAL_TAG = /^[0-9a-f]{64}$/;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const ENV_KEYS = ['DEVICE_TOKENS_PATH', 'APP_TOKENS_PATH'] as const;
 const PORTAL: IPortalConfig = fakePortalConfig({
   app: { enabled: true, redirectUris: [REDIRECT] },
@@ -125,7 +127,8 @@ async function signInApp(cookie: string): Promise<IAppSignIn> {
  */
 async function registerPush(auth: IRegistrationAuth): Promise<number> {
   const headers = auth.bearer === undefined ? {} : { authorization: `Bearer ${auth.bearer}` };
-  const cookies = auth.cookie === undefined ? {} : { portal_session: auth.cookie };
+  const cookies: Record<string, string> =
+    auth.cookie === undefined ? {} : { portal_session: auth.cookie };
   const res = await app.inject({
     method: 'POST', url: '/api/devices', headers, cookies, payload: { token: PHONE },
   });
@@ -250,6 +253,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   await app.close();
   vi.unstubAllGlobals();
   restoreSessionStores();
@@ -426,6 +430,51 @@ describe('device clean-up that cannot complete', () => {
     expect(saved).toBe(200);
     expect(await pushRecipients()).toContain(PHONE);
     expect(await cookieStatus(await loginCookie(ROTATED_PASSWORD))).toBe(200);
+    expect(await pushRecipients()).not.toContain(PHONE);
+  });
+});
+
+describe('devices re-checked while the portal keeps running', () => {
+  it('drops a device whose sign-in expired, at the first authorized request once a re-check is due', async () => {
+    const signIn = await signInApp(await loginCookie());
+    await registerPush({ bearer: signIn.accessToken });
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + ((DEFAULT_REFRESH_TTL_DAYS + 1) * DAY_MS) });
+    expect(familyOf(signIn)).toBeUndefined();
+    expect(await cookieStatus(await loginCookie())).toBe(200);
+    expect(await pushRecipients()).not.toContain(PHONE);
+  });
+
+  it('drops a device whose removal failed at revoke, once a re-check is due and not before', async () => {
+    const cookie = await loginCookie();
+    const signIn = await signInApp(cookie);
+    await registerPush({ bearer: signIn.accessToken });
+    const restore = breakDeviceStore();
+    await app.inject({ method: 'DELETE', url: `/api/app/sessions/${signIn.sessionId}`, cookies: { portal_session: cookie } });
+    restore();
+    expect(await cookieStatus(cookie)).toBe(200);
+    expect(await pushRecipients()).toContain(PHONE);
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + DEVICE_RECHECK_MS });
+    expect(await cookieStatus(cookie)).toBe(200);
+    expect(await pushRecipients()).not.toContain(PHONE);
+  });
+
+  it('drops a device kept while its sign-in could not be checked, at the next re-check', async () => {
+    const cookie = await loginCookie();
+    const signIn = await signInApp(cookie);
+    await registerPush({ bearer: signIn.accessToken });
+    const tokensPath = join(storeDir, 'app-tokens.json');
+    rawAppTokens().revokeFamily(familyOf(signIn) ?? '');
+    const revoked = readFileSync(tokensPath);
+    writeFileSync(tokensPath, 'not-json');
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + DEVICE_RECHECK_MS });
+    expect(await cookieStatus(cookie)).toBe(200);
+    expect(await pushRecipients()).toContain(PHONE);
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      expect.any(String), expect.objectContaining({ event: 'device-reconcile-skipped' }),
+    );
+    writeFileSync(tokensPath, revoked);
+    vi.setSystemTime(Date.now() + DEVICE_RECHECK_MS);
+    expect(await cookieStatus(cookie)).toBe(200);
     expect(await pushRecipients()).not.toContain(PHONE);
   });
 });

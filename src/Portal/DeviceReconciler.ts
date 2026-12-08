@@ -17,6 +17,9 @@ import FamilyCheck from './FamilyCheck.js';
 import { credentialFingerprint, type IPortalRuntime } from './PortalRuntime.js';
 import type { FamilyStatus } from './PortalTokenAuth.js';
 
+/** How long after a pass starts an authorized API request runs the next one. */
+export const DEVICE_RECHECK_MS = 15 * 60 * 1000;
+
 /**
  * Tags a device registration with the portal's sign-in settings: the
  * credentials and the auth mode. The tag is keyed with the session secret, so
@@ -70,11 +73,15 @@ export interface IDeviceReconcilerDeps {
 
 /**
  * Drops the devices that outlived their sign-in. The portal runs it at boot
- * and after every config save, and before any authorized API request made
- * under settings it has not yet reconciled, so a pass that failed is retried.
+ * and after every config save, and before an authorized API request once a
+ * pass is due: the settings changed since the last pass that completed, or
+ * the last pass started {@link DEVICE_RECHECK_MS} ago. The re-check catches
+ * sign-ins that expired, a removal that failed at revoke, and devices kept
+ * while their sign-in could not be checked.
  */
 export default class DeviceReconciler {
   private _lastTag: string | null = null;
+  private _lastPassAt = 0;
 
   /**
    * Binds the reconciler to the device registry and the family checker.
@@ -84,13 +91,15 @@ export default class DeviceReconciler {
 
   /**
    * Drops every device registered under other sign-in settings or by an
-   * ended sign-in. Never throws: a failure is logged, and the next request
-   * made under these settings tries again.
+   * ended sign-in. Never throws: a failure is logged, and a later request
+   * tries again, the next one when the settings changed and otherwise once
+   * the next re-check is due.
    * @param rt - The live runtime.
    * @returns How many devices were dropped, or the logged failure.
    */
   public reconcile(rt: IPortalRuntime): Procedure<{ removed: number }> {
     const tag = deviceCredentialTag(rt);
+    this._lastPassAt = Date.now();
     try {
       const outcome = this.sweep(tag);
       this._lastTag = tag;
@@ -103,12 +112,14 @@ export default class DeviceReconciler {
   }
 
   /**
-   * Reconciles only when the settings changed since the last pass that completed.
+   * Reconciles when a pass is due: the settings changed since the last pass
+   * that completed, or the last pass started {@link DEVICE_RECHECK_MS} ago.
    * @param rt - The live runtime.
    * @returns Nothing.
    */
-  public syncIfChanged(rt: IPortalRuntime): void {
-    if (deviceCredentialTag(rt) !== this._lastTag) this.reconcile(rt);
+  public syncIfDue(rt: IPortalRuntime): void {
+    const isRecheckDue = Date.now() - this._lastPassAt >= DEVICE_RECHECK_MS;
+    if (isRecheckDue || deviceCredentialTag(rt) !== this._lastTag) this.reconcile(rt);
   }
 
   /**

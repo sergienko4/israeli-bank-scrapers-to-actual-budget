@@ -50,7 +50,9 @@ export interface IPortalStores {
 /**
  * Removes the push devices registered under a sign-in that was just ended, so
  * a signed-out phone stops getting notifications. A failure is logged, and the
- * portal's next device reconcile removes them instead.
+ * portal's device re-check removes them instead, at the first authorized API
+ * request once the re-check interval has passed, or sooner at a restart or a
+ * config save.
  * @param familyId - The ended sign-in family.
  * @returns Success once the devices are gone, or the logged failure.
  */
