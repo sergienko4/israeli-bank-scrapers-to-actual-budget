@@ -207,6 +207,7 @@ describe('the contract of the routes whose store can fail', () => {
     ['POST /auth/app/revoke', schemas.APP_REVOKE_SCHEMA.response],
     ['DELETE /api/app/sessions/:id', schemas.APP_SESSION_REVOKE_SCHEMA.response],
     ['POST and DELETE /api/devices', schemas.DEVICE_ROUTE.schema.response],
+    ['GET /api/devices', schemas.DEVICE_LIST_SCHEMA.response],
     ['DELETE /api/devices/:id', schemas.DEVICE_REMOVE_SCHEMA.response],
     ['POST /api/otp/:id', schemas.OTP_SUBMIT_SCHEMA.response],
     ['PUT /api/otp/settings', schemas.OTP_SETTINGS_WRITE_SCHEMA.response],

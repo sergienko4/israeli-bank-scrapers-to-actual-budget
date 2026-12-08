@@ -52,6 +52,20 @@ export default class DeviceTokenStore {
   }
 
   /**
+   * Lists the registrations for a caller that must not show an unreadable
+   * file as an empty one.
+   * @returns The stored registrations, or none when the file is absent.
+   * @throws StorageError when the file cannot be read.
+   */
+  public readRecords(): IDeviceRecord[] {
+    const loaded = this.load();
+    if (!loaded.success) {
+      throw new StorageError(`Could not read the device tokens: ${loaded.message}`);
+    }
+    return loaded.data.records;
+  }
+
+  /**
    * Registers a device, replacing any earlier registration of its token.
    * @param record - The registration to store.
    * @throws StorageError when the current file cannot be read or the new one saved.

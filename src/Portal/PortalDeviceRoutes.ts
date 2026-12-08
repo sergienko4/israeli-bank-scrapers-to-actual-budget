@@ -124,9 +124,11 @@ function deviceIdOf(token: string): string {
  * @param reply - Fastify reply.
  * @param stores - Factories for the runtime stores the routes serve.
  * @returns The reply after sending the list.
+ * @throws StorageError when the device store cannot be read, so an
+ *   unreadable store answers 500 instead of an empty list.
  */
 function handleList(reply: FastifyReply, stores: IPortalStores): FastifyReply {
-  const records = stores.devices().listRecords();
+  const records = stores.devices().readRecords();
   const views = records.map(({ token, familyId, registeredAt }) => ({
     id: deviceIdOf(token), familyId, registeredAt,
   }));

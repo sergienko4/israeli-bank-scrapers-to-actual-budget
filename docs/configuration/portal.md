@@ -657,12 +657,13 @@ The portal drops a device on its own:
 
 - **At once** when the app sign-in that registered it ends: the phone signs
   out, or the sign-in is revoked, as after a refresh-token replay.
-- **At the next check** when the portal's sign-in settings (the password, the
-  Google allow-list, or the auth mode) changed after the device registered, or
-  when the app sign-in that registered it expired. The portal checks at
-  startup, after each config save through the portal, and before an
-  authorized API request when the last check started 15 minutes ago or more,
-  or when no check has completed under the current sign-in settings.
+- **At the next check** when the portal's sign-in settings changed after the
+  device registered (the password, the Google allow-list, the auth mode, or
+  `portal.sessionSecret`, which applies only at a restart), or when the app
+  sign-in that registered it expired. The portal checks at startup, after
+  each config save through the portal, and before an authorized API request
+  when the last check started 15 minutes ago or more, or when no check has
+  completed under the current sign-in settings.
 
 Until that check runs, imports still notify the phone, so with no API traffic
 an expired sign-in's phone is notified until the portal restarts or saves its

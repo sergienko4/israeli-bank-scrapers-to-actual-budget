@@ -52,7 +52,7 @@ export const DEVICE_ROUTE = {
 };
 
 /** GET /api/devices. */
-export const DEVICE_LIST_SCHEMA = { response: { 200: DEVICE_LIST } };
+export const DEVICE_LIST_SCHEMA = { response: { 200: DEVICE_LIST, 500: ERROR_BODY } };
 
 /** DELETE /api/devices/:id. */
 export const DEVICE_REMOVE_SCHEMA = {

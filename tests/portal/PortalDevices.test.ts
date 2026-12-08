@@ -180,14 +180,15 @@ describe('Portal /api/devices', () => {
       expect(res.json()).toEqual({ error: 'Invalid device id' });
     });
 
-    it('answers the generic 500 when the device store cannot be read', async () => {
+    it.each([
+      ['GET', '/api/devices'],
+      ['DELETE', `/api/devices/${UNKNOWN_ID}`],
+    ] as const)('answers %s %s with the generic 500 when the device store cannot be read', async (method, url) => {
       const cookie = await loginCookie();
       const blocker = join(dir, 'not-a-directory');
       writeFileSync(blocker, '');
       process.env.DEVICE_TOKENS_PATH = join(blocker, 'devices.json');
-      const res = await app.inject({
-        method: 'DELETE', url: `/api/devices/${idOf(TOKEN)}`, cookies: { portal_session: cookie },
-      });
+      const res = await app.inject({ method, url, cookies: { portal_session: cookie } });
       expect(res.statusCode).toBe(500);
       expect(res.json()).toEqual({ error: 'Internal server error' });
     });
