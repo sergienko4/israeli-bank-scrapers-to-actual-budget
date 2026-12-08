@@ -24,6 +24,9 @@ const MASK = '********';
 // Google, which returns to `/` with no query string.
 const NEXT_KEY = 'portal.app.next';
 
+// The manifest section the push-device panel is shown under.
+const DEVICES_SECTION = 'portal';
+
 let manifest = { sections: [], banks: [], bankRequirements: {} };
 let config = {};
 let current = '';
@@ -674,6 +677,7 @@ function render() {
   } else {
     renderObject(sec, view);
   }
+  if (sec.key === DEVICES_SECTION) renderDevices(view);
 }
 
 /**
@@ -1183,6 +1187,86 @@ function listCard(sec, arr, idx) {
     card.appendChild(fieldNode(f, arr[idx], `${sec.key}.${idx}`)),
   );
   return card;
+}
+
+// ---------- push devices ----------
+
+/**
+ * Appends the panel listing the phones registered for push notifications.
+ * Removing one takes effect at once, without the config Save.
+ * @param {HTMLElement} view container
+ * @returns {void}
+ */
+function renderDevices(view) {
+  const card = el('div', 'card');
+  const head = el('div', 'card-head');
+  head.appendChild(el('h3', null, 'Push devices'));
+  card.appendChild(head);
+  card.appendChild(el('p', 'muted', 'Phones registered for push notifications. Removing one takes effect at once.'));
+  const list = el('ul', 'device-list');
+  list.id = 'device-list';
+  card.appendChild(list);
+  view.appendChild(card);
+  void loadDevices(list);
+}
+
+/**
+ * Fills the push-device list from the portal, or says why it could not.
+ * @param {HTMLUListElement} list the list to fill
+ * @returns {Promise<void>} resolves once the list shows the outcome
+ */
+async function loadDevices(list) {
+  list.replaceChildren(el('li', 'muted', 'Loading…'));
+  try {
+    const devices = await api('/api/devices');
+    const empty = el('li', 'muted', 'No phones registered.');
+    list.replaceChildren(...(devices.length ? devices.map((d) => deviceItem(d, list)) : [empty]));
+  } catch (err) {
+    list.replaceChildren(el('li', 'err', `Could not load push devices: ${err.message}`));
+  }
+}
+
+/**
+ * Builds one push-device row: its id, how and when it registered, and a Remove button.
+ * @param {{id: string, familyId: ?string, registeredAt: number}} device the listed device
+ * @param {HTMLUListElement} list the list to reload after a removal
+ * @returns {HTMLLIElement} the row
+ */
+function deviceItem(device, list) {
+  const item = el('li', 'device');
+  item.dataset.device = device.id;
+  const info = el('div', 'device-info');
+  info.appendChild(el('code', null, device.id));
+  const via = device.familyId ? 'through an app sign-in' : 'without an app sign-in';
+  const when = new Date(device.registeredAt).toLocaleString();
+  info.appendChild(el('span', 'muted', `Registered ${via} · ${when}`));
+  item.appendChild(info);
+  const del = button('Remove', 'btn danger');
+  del.setAttribute('aria-label', `Remove push device ${device.id}`);
+  del.onclick = () => void removeDevice(device.id, del, list);
+  item.appendChild(del);
+  return item;
+}
+
+/**
+ * Removes one push device once confirmed, then reloads the list whatever the
+ * outcome, so a row another session already removed is dropped too.
+ * @param {string} id the device id
+ * @param {HTMLButtonElement} btn the Remove button, disabled while the request runs
+ * @param {HTMLUListElement} list the list to reload
+ * @returns {Promise<void>} resolves once the outcome is shown
+ */
+async function removeDevice(id, btn, list) {
+  const question = `Remove push device ${id}? It gets no notifications until the app registers it again.`;
+  if (!confirm(question)) return;
+  btn.disabled = true;
+  try {
+    await api(`/api/devices/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    toast('Push device removed', 'ok');
+  } catch (err) {
+    toast(`Could not remove the push device: ${err.message}`, 'err');
+  }
+  await loadDevices(list);
 }
 
 // ---------- banks (bankMap) ----------

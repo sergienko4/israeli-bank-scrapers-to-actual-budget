@@ -626,6 +626,50 @@ via Expo Push. The portal writes the device list and the importer reads it, at
 volume). If you set it, set the same path on both services. Keep
 `notifications.enabled: true`.
 
+#### List and remove push devices
+
+`GET /api/devices` lists the registered devices, oldest registration first:
+
+```bash
+curl -s http://127.0.0.1:8080/api/devices -H "authorization: Bearer $TOKEN"
+# → [{"id":"3f9a0c51b2d4","familyId":"…","registeredAt":1767312000000}]
+```
+
+- `id` is the first 12 hex digits of the SHA-256 of the device's push token.
+  The list never shows the token itself.
+- `familyId` names the app sign-in that registered the device. It is `null`
+  when no app sign-in did, as for a browser session or a `/auth/token` bearer.
+- `registeredAt` is when the device registered, in epoch milliseconds.
+
+`DELETE /api/devices/<id>` removes the device with that id. It answers `200`
+with `{"ok":true}`, `404` when no device has that id, and `400` when the id is
+not 12 lowercase hex digits. The web UI shows the same list under
+**Push devices** in the **Portal** section, with a **Remove** button on each
+device.
+
+A removed phone gets no notifications until the app registers it again. To
+stop a phone for good, sign it out of the app: ending its app sign-in removes
+its devices at once.
+
+#### When a device is dropped
+
+The portal drops a device on its own:
+
+- **At once** when the app sign-in that registered it ends: the phone signs
+  out, or the sign-in is revoked, as after a refresh-token replay.
+- **At the next check** when the portal's sign-in settings (the password, the
+  Google allow-list, or the auth mode) changed after the device registered, or
+  when the app sign-in that registered it expired. The portal checks at
+  startup, after each config save through the portal, and before an
+  authorized API request when the last check started 15 minutes ago or more,
+  or when no check has completed under the current sign-in settings.
+
+Until that check runs, imports still notify the phone, so with no API traffic
+an expired sign-in's phone is notified until the portal restarts or saves its
+config. Sign-in settings changed by hand in the config files take effect only
+when the portal restarts, and a device registered under the old settings is
+dropped at that start.
+
 ### Upgrade both services together
 
 Run the same release on the importer and the portal, and do not roll back.
