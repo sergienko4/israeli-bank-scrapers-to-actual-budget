@@ -527,11 +527,15 @@ function uniqueByPath(changes) {
 /**
  * Groups the non-root paths of a lockfile index by the package installed
  * there and by version, so an `npm:` alias joins the package it installs.
+ * A link installs nothing itself: the folder it reaches is filed under its
+ * own path, so the link is skipped.
  */
 function versionsByName(index) {
   const byName = new Map();
   for (const [path, version] of index.versions) {
-    const name = installedPackage(path, index.entries.get(path));
+    const entry = index.entries.get(path);
+    if (entry.link === true) continue;
+    const name = installedPackage(path, entry);
     const versions = byName.get(name) ?? new Map();
     versions.set(version, [...(versions.get(version) ?? []), path]);
     byName.set(name, versions);

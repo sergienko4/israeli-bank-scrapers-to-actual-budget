@@ -1521,6 +1521,36 @@ describe('findMajorBumps', () => {
     ]);
   });
 
+  it.each([
+    [
+      'an npm: alias of it',
+      { vendor: 'npm:c@^2.0.0' },
+      { 'node_modules/vendor': { name: 'c', version: '2.0.0' } },
+    ],
+    [
+      'a nested copy of it',
+      { n: '^1.0.0' },
+      {
+        'node_modules/n': { version: '1.0.0', dependencies: { c: '^2.0.0' } },
+        'node_modules/n/node_modules/c': { version: '2.0.0' },
+      },
+    ],
+  ])('does not flag a package new to the tree beside a link of its name: %s', (_case, deps, added) => {
+    // The link at node_modules/c installs workspace other, not a release of c.
+    const kept = {
+      'node_modules/c': { link: true, resolved: 'packages/other' },
+      'packages/other': { name: 'other', version: '1.0.0' },
+    };
+    const linked = { c: 'file:packages/other' };
+    const before = lockfile({ '': { name: 'root', dependencies: linked }, ...kept });
+    const after = lockfile({
+      '': { name: 'root', dependencies: { ...linked, ...deps } },
+      ...kept,
+      ...added,
+    });
+    expect(findMajorBumps(before, after)).toEqual([]);
+  });
+
   it.each(['c', 'c-fork'])(
     'flags a new major once a link to workspace %s replaces the npm: alias of c a dependant loaded',
     (name) => {
