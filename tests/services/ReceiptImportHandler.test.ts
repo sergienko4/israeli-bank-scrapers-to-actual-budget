@@ -241,7 +241,10 @@ describe('ReceiptImportHandler', () => {
       );
     });
 
-    it('leaves a flow that was reset while its menu was being sent idle, as when its timeout fires', async () => {
+    it.each<{ event: string; next: IReceiptState }>([
+      { event: 'its timeout fires', next: { phase: 'idle', flowId: 0 } },
+      { event: 'a new /import_receipt starts', next: { phase: 'awaiting_photo', flowId: 8 } },
+    ])('leaves the flow that replaced it alone when it is replaced while its menu is being sent, as when $event', async ({ next }) => {
       vi.spyOn(mockOcr, 'recognize').mockResolvedValue(
         succeed({ text: `Super-Pharm\n${TODAY}\n₪50` })
       );
@@ -255,7 +258,7 @@ describe('ReceiptImportHandler', () => {
         telegramNotifier: mockTgNotifier as unknown as TelegramNotifier, api: mockApi,
       }, ctx);
       mockTgNotifier.sendInlineMenu.mockImplementationOnce(() => {
-        ctx.reset();
+        state = { ...next };
         return Promise.resolve(succeed({ status: 'menu-sent' }));
       });
 
@@ -264,7 +267,7 @@ describe('ReceiptImportHandler', () => {
       expect(mockTgNotifier.sendInlineMenu).toHaveBeenCalledWith(
         expect.stringContaining('Select account'), expect.any(Array)
       );
-      expect(state).toEqual({ phase: 'idle', flowId: 0 });
+      expect(state).toEqual(next);
     });
 
     it('reports OCR failure', async () => {
