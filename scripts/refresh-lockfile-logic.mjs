@@ -515,7 +515,9 @@ function priorVersions(before, edge, pkg) {
 
 /**
  * Describes a consumer's copy of `name` when `request.isChange` holds between
- * any version an earlier copy of that consumer loaded and the one it loads now.
+ * any version an earlier copy of that consumer loaded and the one it loads
+ * now. `isChange` also receives `pkg`, the package loaded under `name`, judged
+ * before any link is followed.
  *
  * A moved consumer can have several earlier copies that loaded different
  * versions, and nothing in the lockfile says which one npm kept. The check
@@ -525,9 +527,9 @@ function priorVersions(before, edge, pkg) {
 function consumerChange(before, after, request) {
   const target = resolvedCopy(after, request.consumer, request.name);
   if (target === undefined) return undefined;
-  const to = target.version;
-  const from = priorVersions(before, request, target.pkg).find(
-    (prior) => prior !== to && request.isChange({ from: prior, to }),
+  const { version: to, pkg } = target;
+  const from = priorVersions(before, request, pkg).find(
+    (prior) => prior !== to && request.isChange({ from: prior, to, pkg }),
   );
   return from === undefined ? undefined : { path: target.path, from, to };
 }
@@ -603,19 +605,19 @@ function relocatedMajors(before, after) {
  * withholds auto-merge whenever this list is non-empty. A version that does
  * not parse counts as breaking: an unknown jump is never treated as safe.
  *
- * Three shapes are caught. A path present on both sides that re-pins across
- * a boundary is the plain case. A version that npm installs at a new path — a
- * hoisted copy kept while a nested one lands next to it, or a hoisted copy
- * moved under its parent — is caught by name: a version the package never
- * had before is listed when it is breaking relative to every version the
- * package had. The last shape is per consumer: a dependant whose resolved
- * copy of a package crosses a boundary is listed even when that version
- * already sat elsewhere in the tree, because the dependant itself now loads
- * a new major. A dependant npm moved is compared through its earlier copies,
- * matched by name — preferring the same version, then the same major line —
- * and only for a package it declared on both sides; when those copies loaded
- * different majors, breaking from any one of them is enough, because the
- * lockfile cannot say which copy npm kept. The
+ * Three shapes are caught. A path that installs the same package on both
+ * sides and re-pins across a boundary is the plain case. A version that npm
+ * installs at a new path — a hoisted copy kept while a nested one lands next
+ * to it, or a hoisted copy moved under its parent — is caught by name: a
+ * version the package never had before is listed when it is breaking
+ * relative to every version the package had. The last shape is per consumer:
+ * a dependant whose resolved copy of a package crosses a boundary is listed
+ * even when that version already sat elsewhere in the tree, because the
+ * dependant itself now loads a new major. A dependant npm moved is compared
+ * through its earlier copies, matched by name — preferring the same version,
+ * then the same major line — and only for a package it declared on both
+ * sides; when those copies loaded different majors, breaking from any one of
+ * them is enough, because the lockfile cannot say which copy npm kept. The
  * dependant's copy is found the way node finds it — through every ancestor
  * folder, so a nested workspace reaches its parent's copies — and an npm
  * `link` is followed to the folder it points at, so a workspace or `file:`
@@ -630,7 +632,8 @@ export function findMajorBumps(beforeText, afterText) {
   const before = lockIndex(beforeText);
   const after = lockIndex(afterText);
   const repinned = diffVersions(before.versions, after.versions)
-    .filter((change) => before.versions.has(change.path) && after.versions.has(change.path))
+    .filter((change) => after.versions.has(change.path))
+    .filter((change) => installsSame(before, change.path, after.entries.get(change.path)))
     .filter(crossesBreakingBoundary);
   const relocated = relocatedMajors(before, after);
   const consumer = consumerChanges(before, after, crossesBreakingBoundary);
@@ -688,12 +691,6 @@ export function planPinRefresh(agedText, currentText, exempt) {
   return { update: [...names].filter((name) => !held.has(name)).sort(), held: [...held].sort() };
 }
 
-/** Names the release line of a package version as `name@line`, or `undefined` for a version with no line. */
-function lineKey(name, version) {
-  const line = breakingKey(version);
-  return line === undefined ? undefined : `${name}@${line}`;
-}
-
 /** Indexes a regeneration so that each consumer can be matched to its earlier copies. */
 function copyIndex(before, after) {
   return { before: { ...before, byName: versionsByName(before) }, after, left: versionsByName(after) };
@@ -724,30 +721,34 @@ function movedFrom(index, consumer) {
 
 /**
  * Sorts what dependants load of the held packages into the copies they load
- * through a dependency no earlier copy of them declared, and the releases an
- * earlier copy loaded that they still load or moved up from, as `name@version`.
+ * through a dependency no earlier copy of them declared, each with its version
+ * and the package loaded there, and the releases an earlier copy loaded that
+ * they still load or moved up from, as `name@version`.
  */
 function heldEdges(before, after, held) {
   const index = copyIndex(before, after);
-  const fresh = new Set();
+  const fresh = [];
   const kept = new Set();
   for (const edge of dependencyEdges(after, (path) => movedFrom(index, path))) {
     const now = resolvedCopy(after, edge.consumer, edge.name);
     if (now === undefined || !held.has(now.pkg)) continue;
     const was = priorVersions(before, edge, now.pkg);
-    if (was.length === 0) fresh.add(now.path);
+    if (was.length === 0) fresh.push(now);
     for (const from of was) if (!isLower({ from, to: now.version })) kept.add(`${now.pkg}@${from}`);
   }
   return { fresh, kept };
 }
 
-/** Lists the releases on a release line that copies of a held package held before and none holds after. */
+/**
+ * Lists the releases that copies of a held package held before and none holds
+ * after. A link records no version, so it holds no release.
+ */
 function lostReleases(before, after, held) {
   const left = versionsByName(after);
   return [...versionsByName(before)]
     .filter(([name]) => held.has(name))
     .flatMap(([name, versions]) => [...versions.keys()].map((version) => ({ name, version })))
-    .filter(({ name, version }) => lineKey(name, version) !== undefined && left.get(name)?.has(version) !== true);
+    .filter(({ name, version }) => typeof version === 'string' && left.get(name)?.has(version) !== true);
 }
 
 /** Maps each package among `releases` to its highest release. */
@@ -772,24 +773,23 @@ function supplantingCopies(before, after, held) {
   if (lost.length === 0) return [];
   const { fresh, kept } = heldEdges(before, after, held);
   const abandoned = highestPerName(lost.filter(({ name, version }) => !kept.has(`${name}@${version}`)));
-  return [...fresh].flatMap((path) => {
-    const to = after.versions.get(path);
-    const from = abandoned.get(installedName(path, after.entries.get(path)));
+  return fresh.flatMap(({ path, version: to, pkg }) => {
+    const from = abandoned.get(pkg);
     return from !== undefined && isLower({ from, to }) ? [{ path, from, to }] : [];
   });
 }
 
 /**
- * Lists the packages the held folder names stand for: each name itself and
- * the package each copy in such a folder installs, which an `npm:` alias
- * names apart from the folder.
+ * Lists the packages the held folder names stand for: the package each copy
+ * in such a folder installs, which an `npm:` alias names apart from the
+ * folder.
  */
 function heldPackages(index, held) {
   const names = new Set(held);
   const installed = [...index.versions.keys()]
-    .filter((path) => names.has(packageNameFromPath(path)))
+    .filter((path) => path.includes('node_modules/') && names.has(packageNameFromPath(path)))
     .map((path) => installedName(path, index.entries.get(path)));
-  return new Set([...names, ...installed]);
+  return new Set(installed);
 }
 
 /**
@@ -819,8 +819,10 @@ function heldPackages(index, held) {
  * fails closed. Copies are told apart by the package installed there, as
  * `findMajorBumps` tells them apart, and a held folder stands for the package
  * its copies install, so an `npm:` alias cannot hide a held package that a
- * dependant now loads lower under another name. A version that does not parse
- * counts as lower. Each path is listed once, sorted.
+ * dependant now loads lower under another name. A dependant that reaches a
+ * held package through an npm `link` is judged by the name it loads it under,
+ * so a link to a workspace or `file:` folder is compared too. A version that
+ * does not parse counts as lower. Each path is listed once, sorted.
  *
  * @param {string} beforeText The lockfile before the regeneration.
  * @param {string} afterText The regenerated lockfile.
@@ -831,10 +833,9 @@ export function findLoweredPins(beforeText, afterText, held) {
   const before = lockIndex(beforeText);
   const after = lockIndex(afterText);
   const packages = heldPackages(before, held);
-  const lowered = [...consumerChanges(before, after, isLower), ...supplantingCopies(before, after, packages)];
-  return uniqueByPath(lowered)
-    .filter((change) => packages.has(installedName(change.path, after.entries.get(change.path))))
-    .sort((a, b) => a.path.localeCompare(b.path));
+  const lowersHeld = (change) => packages.has(change.pkg) && isLower(change);
+  const lowered = [...consumerChanges(before, after, lowersHeld), ...supplantingCopies(before, after, packages)];
+  return uniqueByPath(lowered).sort((a, b) => a.path.localeCompare(b.path));
 }
 
 /** Describes one pin movement in a form a reviewer can scan without the diff. */

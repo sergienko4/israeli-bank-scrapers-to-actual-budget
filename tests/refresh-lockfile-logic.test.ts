@@ -1094,12 +1094,95 @@ describe('findLoweredPins', () => {
       ['c'],
       'node_modules/z/node_modules/c',
     ],
+    [
+      'that a dependant now loads lower through a link',
+      {
+        'node_modules/p': { version: '1.0.0', dependencies: { c: '^1.0.1' } },
+        'node_modules/p/node_modules/c': { version: '1.0.1' },
+        'node_modules/c': { link: true, resolved: 'packages/c' },
+        'packages/c': { name: 'c', version: '1.0.0' },
+      },
+      {
+        'node_modules/p': { version: '1.1.0', dependencies: { c: '^1.0.0' } },
+        'node_modules/c': { link: true, resolved: 'packages/c' },
+        'packages/c': { name: 'c', version: '1.0.0' },
+      },
+      ['c'],
+      'packages/c',
+    ],
+    [
+      'that a new dependant loads lower through a link',
+      {
+        'node_modules/p': { version: '1.0.0', dependencies: { c: '^1.0.1' } },
+        'node_modules/p/node_modules/c': { version: '1.0.1' },
+        'node_modules/c': { link: true, resolved: 'packages/c' },
+        'packages/c': { name: 'c', version: '1.0.0' },
+      },
+      {
+        'node_modules/p': { version: '1.1.0', dependencies: { n: '^1.0.0' } },
+        'node_modules/n': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+        'node_modules/c': { link: true, resolved: 'packages/c' },
+        'packages/c': { name: 'c', version: '1.0.0' },
+      },
+      ['c'],
+      'packages/c',
+    ],
+    [
+      'that a dependant now loads lower through a link it also loads another lowered package through',
+      {
+        'node_modules/p': { version: '1.0.0', dependencies: { a: '^2.0.0', c: '^1.0.1' } },
+        'node_modules/a': { version: '2.0.0' },
+        'node_modules/c': { version: '1.0.1' },
+      },
+      {
+        'node_modules/p': { version: '1.1.0', dependencies: { a: 'file:packages/shared', c: 'file:packages/shared' } },
+        'node_modules/a': { link: true, resolved: 'packages/shared' },
+        'node_modules/c': { link: true, resolved: 'packages/shared' },
+        'packages/shared': { name: 'shared', version: '1.0.0' },
+      },
+      ['c'],
+      'packages/shared',
+    ],
   ])('reports a held pin %s', (_case, before, after, held, path) => {
     const root = { '': { name: 'root', dependencies: { p: '^1.0.0' } } };
 
     expect(findLoweredPins(lockfile({ ...root, ...before }), lockfile({ ...root, ...after }), held)).toEqual([
       { path, from: '1.0.1', to: '1.0.0' },
     ]);
+  });
+
+  it('reports a held pin at a version that does not parse once a new dependant loads it', () => {
+    const before = lockfile({
+      '': { name: 'root', dependencies: { p: '^1.0.0' } },
+      'node_modules/p': { version: '1.0.0', dependencies: { c: '*' } },
+      'node_modules/c': { version: 'latest' },
+    });
+    const after = lockfile({
+      '': { name: 'root', dependencies: { p: '^1.0.0' } },
+      'node_modules/p': { version: '1.1.0', dependencies: { w: '^1.0.0' } },
+      'node_modules/w': { version: '1.0.0', dependencies: { c: '1.0.0' } },
+      'node_modules/c': { version: '1.0.0' },
+    });
+
+    expect(findLoweredPins(before, after, ['c'])).toEqual([{ path: 'node_modules/c', from: 'latest', to: '1.0.0' }]);
+  });
+
+  it('reports a held pin its last dependant dropped for a new package that pins it lower while a link of the held name is removed', () => {
+    const before = lockfile({
+      '': { name: 'root', dependencies: { a: '^1.0.0' } },
+      'node_modules/a': { version: '1.0.0', dependencies: { c: '^1.0.1' } },
+      'node_modules/a/node_modules/c': { version: '1.0.1' },
+      'node_modules/c': { link: true, resolved: 'packages/c' },
+      'packages/c': { version: '0.1.0' },
+    });
+    const after = lockfile({
+      '': { name: 'root', dependencies: { a: '^1.0.0' } },
+      'node_modules/a': { version: '1.1.0', dependencies: { w: '^1.0.0' } },
+      'node_modules/c': { version: '1.0.0' },
+      'node_modules/w': { version: '1.0.0', dependencies: { c: '1.0.0' } },
+    });
+
+    expect(findLoweredPins(before, after, ['c'])).toEqual([{ path: 'node_modules/c', from: '1.0.1', to: '1.0.0' }]);
   });
 
   it.each([
@@ -1328,6 +1411,21 @@ describe('findLoweredPins', () => {
         'node_modules/x/node_modules/c': { version: '1.0.0' },
         'node_modules/q': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
         'node_modules/c': { version: '1.0.1' },
+      },
+    ],
+    [
+      'a copy of the package a held folder is named after when that folder installs another package',
+      {
+        '': { name: 'root', dependencies: { p: '^1.0.0', c: 'npm:impostor@^1.0.0' } },
+        'node_modules/p': { version: '1.0.0', dependencies: { fork: 'npm:c@^1.0.0' } },
+        'node_modules/fork': { name: 'c', version: '1.0.1' },
+        'node_modules/c': { name: 'impostor', version: '1.0.1' },
+      },
+      {
+        '': { name: 'root', dependencies: { p: '^1.0.0', c: 'npm:impostor@^1.0.0' } },
+        'node_modules/p': { version: '1.1.0', dependencies: { fork: 'npm:c@1.0.0' } },
+        'node_modules/fork': { name: 'c', version: '1.0.0' },
+        'node_modules/c': { name: 'impostor', version: '1.0.1' },
       },
     ],
   ])('ignores %s', (_case, before, after) => {
@@ -1879,6 +1977,20 @@ describe('findMajorBumps', () => {
         'node_modules/q/node_modules/c': { version: '2.0.0' },
       },
       'node_modules/legacy',
+    ],
+    [
+      'an npm: alias folder now installs in place of another package',
+      {
+        'node_modules/p': { version: '1.0.0', dependencies: { x: 'npm:a@^5.0.0', c: '^1.0.0' } },
+        'node_modules/x': { name: 'a', version: '5.0.0' },
+        'node_modules/c': { version: '1.0.0' },
+      },
+      {
+        'node_modules/p': { version: '1.1.0', dependencies: { x: 'npm:c@^2.0.0', c: '^1.0.0' } },
+        'node_modules/x': { name: 'c', version: '2.0.0' },
+        'node_modules/c': { version: '1.0.0' },
+      },
+      'node_modules/x',
     ],
   ])('flags a new major that %s', (_case, before, after, path) => {
     const root = { '': { name: 'root', dependencies: { p: '^1.0.0' } } };
