@@ -200,6 +200,9 @@ describe('Portal /api/devices', () => {
         writeFileSync(target, JSON.stringify({ tokens: [TOKEN] }), { mode: 0o600 });
         symlinkSync(target, devicesPath);
       },
+      'not a list of tokens': () => {
+        writeFileSync(devicesPath, JSON.stringify({ tokens: { 0: TOKEN } }), { mode: 0o600 });
+      },
     };
 
     it.each([
@@ -207,6 +210,8 @@ describe('Portal /api/devices', () => {
       ['DELETE', `/api/devices/${idOf(TOKEN)}`, 'not JSON'],
       ['GET', '/api/devices', 'a symlink'],
       ['DELETE', `/api/devices/${idOf(TOKEN)}`, 'a symlink'],
+      ['GET', '/api/devices', 'not a list of tokens'],
+      ['DELETE', `/api/devices/${idOf(TOKEN)}`, 'not a list of tokens'],
     ] as const)('answers %s %s with the generic 500 when the device file is %s', async (method, url, damage) => {
       const cookie = await loginCookie();
       DAMAGE[damage]();

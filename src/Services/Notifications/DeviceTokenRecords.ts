@@ -118,3 +118,18 @@ export default function loadDevices(snapshot: IStoreSnapshot): ILoadedDevices {
   const records = list.flatMap((entry) => toRecords(entry));
   return { records, isIntact: isIntactSnapshot(snapshot, records) };
 }
+
+/**
+ * Says why a snapshot cannot stand for the registered devices: the file is
+ * damaged, or its tokens entry is not a list, so either would read as none.
+ * An absent entry holds none, and a list with some unusable entries still
+ * holds the usable ones.
+ * @param snapshot - The store's snapshot.
+ * @returns Why it cannot, or an empty string when it can.
+ */
+export function listDamage(snapshot: IStoreSnapshot): string {
+  if (snapshot.state === 'damaged') return snapshot.summary;
+  const stored: unknown = snapshot.records[TOKENS_RECORD];
+  if (stored === undefined || Array.isArray(stored)) return '';
+  return `The ${TOKENS_RECORD} entry is not a list`;
+}

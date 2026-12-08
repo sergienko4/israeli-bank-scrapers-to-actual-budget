@@ -19,7 +19,7 @@ import type { ISweepReport } from '../../Storage/StoreTypes.js';
 import type { Procedure } from '../../Types/Index.js';
 import { succeed } from '../../Types/ProcedureHelpers.js';
 import type { IDeviceRecord, ILoadedDevices } from './DeviceTokenRecords.js';
-import loadDevices, { TOKENS_RECORD } from './DeviceTokenRecords.js';
+import loadDevices, { listDamage, TOKENS_RECORD } from './DeviceTokenRecords.js';
 
 /** Persists Expo push device registrations to a JSON file on a shared volume. */
 export default class DeviceTokenStore {
@@ -140,8 +140,8 @@ export default class DeviceTokenStore {
 
   /**
    * Reads the file for a caller that shows or acts on what it holds. A damaged
-   * file reads as holding nothing, so it is refused rather than taken for an
-   * empty one.
+   * file, or one whose tokens entry is not a list, reads as holding nothing,
+   * so it is refused rather than taken for an empty one.
    * @returns The loaded registrations, or none when the file is absent.
    * @throws StorageError when the file cannot be read or is damaged.
    */
@@ -150,9 +150,8 @@ export default class DeviceTokenStore {
     if (!snapshot.success) {
       throw new StorageError(`Could not read the device tokens: ${snapshot.message}`);
     }
-    if (snapshot.data.state === 'damaged') {
-      throw new StorageError(`The device tokens file is damaged: ${snapshot.data.summary}`);
-    }
+    const damage = listDamage(snapshot.data);
+    if (damage !== '') throw new StorageError(`The device tokens file is damaged: ${damage}`);
     return loadDevices(snapshot.data);
   }
 
