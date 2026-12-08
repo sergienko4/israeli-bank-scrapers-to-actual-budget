@@ -113,9 +113,9 @@ export default function registerDeviceRoutes(
 
 /**
  * Registers the global preHandler that reconciles the device registry before
- * an API request once a pass is due: the sign-in settings changed, or the
- * re-check interval passed. It must be registered after the auth guard, so
- * only an authorized request can trigger a pass.
+ * an API request once a pass is due (see `DeviceReconciler.syncIfDue`). It
+ * must be registered after the auth guard, so only an authorized request can
+ * trigger a pass.
  * @param app - Fastify instance.
  * @param deps - The live auth view and the reconciler.
  * @returns Confirmation that the hook is registered.

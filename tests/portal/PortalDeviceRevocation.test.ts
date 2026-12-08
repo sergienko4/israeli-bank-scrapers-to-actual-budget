@@ -477,4 +477,23 @@ describe('devices re-checked while the portal keeps running', () => {
     expect(await cookieStatus(cookie)).toBe(200);
     expect(await pushRecipients()).not.toContain(PHONE);
   });
+
+  it('retries a re-check that could not open the device store at the next re-check, not on every request', async () => {
+    const cookie = await loginCookie();
+    const signIn = await signInApp(cookie);
+    await registerPush({ bearer: signIn.accessToken });
+    rawAppTokens().revokeFamily(familyOf(signIn) ?? '');
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + DEVICE_RECHECK_MS });
+    const restore = breakDeviceStore();
+    expect(await cookieStatus(cookie)).toBe(200);
+    expect(await cookieStatus(cookie)).toBe(200);
+    restore();
+    const failedPasses = mockLogger.error.mock.calls
+      .filter(([, context]) => context?.event === 'device-reconcile-failed');
+    expect(failedPasses).toHaveLength(1);
+    expect(await pushRecipients()).toContain(PHONE);
+    vi.setSystemTime(Date.now() + DEVICE_RECHECK_MS);
+    expect(await cookieStatus(cookie)).toBe(200);
+    expect(await pushRecipients()).not.toContain(PHONE);
+  });
 });

@@ -74,10 +74,10 @@ export interface IDeviceReconcilerDeps {
 /**
  * Drops the devices that outlived their sign-in. The portal runs it at boot
  * and after every config save, and before an authorized API request once a
- * pass is due: the settings changed since the last pass that completed, or
- * the last pass started {@link DEVICE_RECHECK_MS} ago. The re-check catches
- * sign-ins that expired, a removal that failed at revoke, and devices kept
- * while their sign-in could not be checked.
+ * pass is due: no pass has completed, or the last one to complete ran under
+ * other settings, or the last pass started {@link DEVICE_RECHECK_MS} ago.
+ * The re-check catches sign-ins that expired, a removal that failed at
+ * revoke, and devices kept while their sign-in could not be checked.
  */
 export default class DeviceReconciler {
   private _lastTag: string | null = null;
@@ -91,9 +91,8 @@ export default class DeviceReconciler {
 
   /**
    * Drops every device registered under other sign-in settings or by an
-   * ended sign-in. Never throws: a failure is logged, and a later request
-   * tries again, the next one when the settings changed and otherwise once
-   * the next re-check is due.
+   * ended sign-in. Never throws: a failure is logged, and the pass runs
+   * again at the next request that finds one due (see `syncIfDue`).
    * @param rt - The live runtime.
    * @returns How many devices were dropped, or the logged failure.
    */
@@ -112,8 +111,9 @@ export default class DeviceReconciler {
   }
 
   /**
-   * Reconciles when a pass is due: the settings changed since the last pass
-   * that completed, or the last pass started {@link DEVICE_RECHECK_MS} ago.
+   * Reconciles when a pass is due: no pass has completed, or the last one to
+   * complete ran under other settings, or the last pass started
+   * {@link DEVICE_RECHECK_MS} ago.
    * @param rt - The live runtime.
    * @returns Nothing.
    */
