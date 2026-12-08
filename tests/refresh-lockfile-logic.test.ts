@@ -960,6 +960,70 @@ describe('findLoweredPins', () => {
 
   it.each([
     [
+      'a higher release on its line stays',
+      {
+        '': { name: 'root', dependencies: { p: '^1.0.0', q: '^1.0.0' } },
+        'node_modules/p': { version: '1.0.0', dependencies: { c: '^1.2.0' } },
+        'node_modules/c': { version: '1.2.0' },
+        'node_modules/q': { version: '1.0.0', dependencies: { c: '~1.0.0' } },
+        'node_modules/q/node_modules/c': { version: '1.0.1' },
+      },
+      {
+        '': { name: 'root', dependencies: { p: '^1.0.0', q: '^1.0.0' } },
+        'node_modules/p': { version: '1.0.0', dependencies: { c: '^1.2.0' } },
+        'node_modules/c': { version: '1.2.0' },
+        'node_modules/q': { version: '1.1.0', dependencies: { w: '^1.0.0' } },
+        'node_modules/w': { version: '1.0.0', dependencies: { c: '~1.0.0' } },
+        'node_modules/w/node_modules/c': { version: '1.0.0' },
+      },
+    ],
+    [
+      'another dependant raises its copy above it',
+      {
+        '': { name: 'root', dependencies: { a: '^1.0.0', p: '^1.0.0' } },
+        'node_modules/a': { version: '1.0.0', dependencies: { c: '1.0.0' } },
+        'node_modules/a/node_modules/c': { version: '1.0.0' },
+        'node_modules/p': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+        'node_modules/c': { version: '1.0.1' },
+      },
+      {
+        '': { name: 'root', dependencies: { a: '^1.0.0', p: '^1.0.0' } },
+        'node_modules/a': { version: '1.1.0', dependencies: { c: '1.1.0' } },
+        'node_modules/c': { version: '1.1.0' },
+        'node_modules/p': { version: '1.1.0', dependencies: { w: '^1.0.0' } },
+        'node_modules/w': { version: '1.0.0', dependencies: { c: '1.0.0' } },
+        'node_modules/w/node_modules/c': { version: '1.0.0' },
+      },
+    ],
+  ])('reports a held release its last dependant dropped for a new package that pins it lower while %s', (_case, before, after) => {
+    expect(findLoweredPins(lockfile(before), lockfile(after), ['c'])).toEqual([
+      { path: 'node_modules/w/node_modules/c', from: '1.0.1', to: '1.0.0' },
+    ]);
+  });
+
+  it('reports a held pin its last dependant dropped for a new major of a package the tree already held that loads an older release', () => {
+    const before = lockfile({
+      '': { name: 'root', dependencies: { p: '^1.0.0', x: '^1.0.0' } },
+      'node_modules/p': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+      'node_modules/c': { version: '1.0.1' },
+      'node_modules/x': { version: '1.0.0', dependencies: { w: '^1.0.0' } },
+      'node_modules/w': { version: '1.0.0', dependencies: { c: '1.0.0' } },
+      'node_modules/w/node_modules/c': { version: '1.0.0' },
+    });
+    const after = lockfile({
+      '': { name: 'root', dependencies: { p: '^1.0.0', x: '^1.0.0' } },
+      'node_modules/p': { version: '1.1.0', dependencies: { w: '^2.0.0' } },
+      'node_modules/p/node_modules/w': { version: '2.0.0', dependencies: { c: '^1.0.0' } },
+      'node_modules/c': { version: '1.0.0' },
+      'node_modules/x': { version: '1.0.0', dependencies: { w: '^1.0.0' } },
+      'node_modules/w': { version: '1.0.0', dependencies: { c: '1.0.0' } },
+    });
+
+    expect(findLoweredPins(before, after, ['c'])).toEqual([{ path: 'node_modules/c', from: '1.0.1', to: '1.0.0' }]);
+  });
+
+  it.each([
+    [
       'a held copy moved under its dependant while another release line rises into its folder',
       {
         '': { name: 'root', dependencies: { a: '^1.0.0', x: '^1.0.0' } },
@@ -1039,6 +1103,25 @@ describe('findLoweredPins', () => {
         'node_modules/a': { version: '1.1.0', dependencies: { c: '1.0.3' } },
         'node_modules/c': { version: '1.0.3' },
         'node_modules/p': { version: '1.1.0' },
+      },
+    ],
+    [
+      'a dependant npm moved into the folder another major of it left, which loads the release it loaded before',
+      {
+        '': { name: 'root', dependencies: { p: '^1.0.0', y: '^1.0.0' } },
+        'node_modules/p': { version: '1.0.0', dependencies: { c: '^1.0.0', x: '^2.0.0' } },
+        'node_modules/c': { version: '1.0.1' },
+        'node_modules/x': { version: '2.0.0' },
+        'node_modules/y': { version: '1.0.0', dependencies: { x: '^1.0.0' } },
+        'node_modules/y/node_modules/x': { version: '1.0.0', dependencies: { c: '1.0.0' } },
+        'node_modules/y/node_modules/x/node_modules/c': { version: '1.0.0' },
+      },
+      {
+        '': { name: 'root', dependencies: { p: '^1.0.0', y: '^1.0.0' } },
+        'node_modules/p': { version: '1.1.0' },
+        'node_modules/c': { version: '1.0.0' },
+        'node_modules/x': { version: '1.0.0', dependencies: { c: '1.0.0' } },
+        'node_modules/y': { version: '1.0.0', dependencies: { x: '^1.0.0' } },
       },
     ],
   ])('ignores %s', (_case, before, after) => {
