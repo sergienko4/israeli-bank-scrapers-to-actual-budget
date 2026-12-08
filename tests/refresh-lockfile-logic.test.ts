@@ -1217,6 +1217,481 @@ describe('findMajorBumps', () => {
     ]);
   });
 
+  it.each([
+    [
+      'a new package installs through an npm: alias',
+      {
+        'node_modules/p': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+        'node_modules/c': { version: '1.0.0' },
+      },
+      {
+        'node_modules/p': { version: '1.1.0', dependencies: { c: '^1.0.0', n: '^1.0.0' } },
+        'node_modules/c': { version: '1.0.0' },
+        'node_modules/n': { version: '1.0.0', dependencies: { legacy: 'npm:c@^2.0.0' } },
+        'node_modules/legacy': { name: 'c', version: '2.0.0' },
+      },
+      'node_modules/legacy',
+    ],
+    [
+      'a dependant now loads through an npm: alias though the tree already held it',
+      {
+        'node_modules/p': { version: '1.0.0', dependencies: { c: '^1.0.0', q: '^1.0.0' } },
+        'node_modules/c': { version: '1.0.0' },
+        'node_modules/q': { version: '1.0.0', dependencies: { c: '^2.0.0' } },
+        'node_modules/q/node_modules/c': { version: '2.0.0' },
+      },
+      {
+        'node_modules/p': { version: '1.1.0', dependencies: { legacy: 'npm:c@^2.0.0', q: '^1.0.0' } },
+        'node_modules/legacy': { name: 'c', version: '2.0.0' },
+        'node_modules/q': { version: '1.0.0', dependencies: { c: '^2.0.0' } },
+        'node_modules/q/node_modules/c': { version: '2.0.0' },
+      },
+      'node_modules/legacy',
+    ],
+    [
+      'a dependant reinstalled through an npm: alias now loads',
+      {
+        'node_modules/p': { version: '1.0.0', dependencies: { c: '^1.0.0', q: '^1.0.0' } },
+        'node_modules/c': { version: '1.0.0', dependencies: { d: '*' } },
+        'node_modules/c/node_modules/d': { version: '1.0.0' },
+        'node_modules/q': { version: '1.0.0', dependencies: { d: '^2.0.0' } },
+        'node_modules/d': { version: '2.0.0' },
+      },
+      {
+        'node_modules/p': { version: '1.1.0', dependencies: { legacy: 'npm:c@^1.0.0', q: '^1.0.0' } },
+        'node_modules/legacy': { name: 'c', version: '1.0.0', dependencies: { d: '*' } },
+        'node_modules/q': { version: '1.0.0', dependencies: { d: '^2.0.0' } },
+        'node_modules/d': { version: '2.0.0' },
+      },
+      'node_modules/d',
+    ],
+    [
+      "an npm: alias's dependency loads though an unrelated package shares the alias's name",
+      {
+        'node_modules/p': { version: '1.0.0', dependencies: { c: '^1.0.0', q: '^1.0.0', r: '^1.0.0' } },
+        'node_modules/c': { version: '1.0.0', dependencies: { d: '*' } },
+        'node_modules/c/node_modules/d': { version: '1.0.0' },
+        'node_modules/d': { version: '2.0.0' },
+        'node_modules/helper': { version: '1.1.0' },
+        'node_modules/q': { version: '1.0.0', dependencies: { d: '^2.0.0' } },
+        'node_modules/r': { version: '1.0.0', dependencies: { helper: '^1.1.0' } },
+      },
+      {
+        'node_modules/p': { version: '1.1.0', dependencies: { helper: 'npm:c@^1.1.0', q: '^1.0.0', r: '^1.0.0' } },
+        'node_modules/p/node_modules/helper': { name: 'c', version: '1.1.0', dependencies: { d: '*' } },
+        'node_modules/d': { version: '2.0.0' },
+        'node_modules/helper': { version: '1.1.0' },
+        'node_modules/q': { version: '1.0.0', dependencies: { d: '^2.0.0' } },
+        'node_modules/r': { version: '1.0.0', dependencies: { helper: '^1.1.0' } },
+      },
+      'node_modules/d',
+    ],
+    [
+      'a dependant now loads through an npm: alias that used to install another package',
+      {
+        'node_modules/p': {
+          version: '1.0.0',
+          dependencies: { legacy: 'npm:other@^2.0.0', c: '^1.0.0', q: '^1.0.0' },
+        },
+        'node_modules/legacy': { name: 'other', version: '2.0.0' },
+        'node_modules/c': { version: '1.0.0' },
+        'node_modules/q': { version: '1.0.0', dependencies: { c: '^2.0.0' } },
+        'node_modules/q/node_modules/c': { version: '2.0.0' },
+      },
+      {
+        'node_modules/p': { version: '1.1.0', dependencies: { legacy: 'npm:c@^2.0.0', q: '^1.0.0' } },
+        'node_modules/legacy': { name: 'c', version: '2.0.0' },
+        'node_modules/q': { version: '1.0.0', dependencies: { c: '^2.0.0' } },
+        'node_modules/q/node_modules/c': { version: '2.0.0' },
+      },
+      'node_modules/legacy',
+    ],
+    [
+      "a new npm: alias installs though an alias of another package holds the package's name",
+      {
+        'node_modules/p': { version: '1.0.0', dependencies: { a: 'npm:b@^2.0.0', q: '^1.0.0' } },
+        'node_modules/a': { name: 'b', version: '2.0.0' },
+        'node_modules/q': { version: '1.0.0', dependencies: { a: '^1.0.0' } },
+        'node_modules/q/node_modules/a': { version: '1.0.0' },
+      },
+      {
+        'node_modules/p': { version: '1.1.0', dependencies: { a: 'npm:b@^2.0.0', n: '^1.0.0', q: '^1.0.0' } },
+        'node_modules/a': { name: 'b', version: '2.0.0' },
+        'node_modules/a2': { name: 'a', version: '2.0.0' },
+        'node_modules/n': { version: '1.0.0', dependencies: { a2: 'npm:a@^2.0.0' } },
+        'node_modules/q': { version: '1.0.0', dependencies: { a: '^1.0.0' } },
+        'node_modules/q/node_modules/a': { version: '1.0.0' },
+      },
+      'node_modules/a2',
+    ],
+    [
+      'a hoisted dependant loads though an unchanged npm: alias of it has its version',
+      {
+        'node_modules/p': { version: '1.0.0', dependencies: { f: '^1.0.0', y: '^1.0.0', z: '^1.0.0' } },
+        'node_modules/p/node_modules/f': { version: '1.0.0', dependencies: { d: '*' } },
+        'node_modules/p/node_modules/d': { version: '1.0.0' },
+        'node_modules/y': { version: '1.0.0', dependencies: { 'f-alias': 'npm:f@^1.1.0' } },
+        'node_modules/f-alias': { name: 'f', version: '1.1.0', dependencies: { d: '*' } },
+        'node_modules/z': { version: '1.0.0', dependencies: { d: '^2.0.0' } },
+        'node_modules/d': { version: '2.0.0' },
+      },
+      {
+        'node_modules/p': { version: '1.0.0', dependencies: { f: '^1.0.0', y: '^1.0.0', z: '^1.0.0' } },
+        'node_modules/f': { version: '1.1.0', dependencies: { d: '*' } },
+        'node_modules/y': { version: '1.0.0', dependencies: { 'f-alias': 'npm:f@^1.1.0' } },
+        'node_modules/f-alias': { name: 'f', version: '1.1.0', dependencies: { d: '*' } },
+        'node_modules/z': { version: '1.0.0', dependencies: { d: '^2.0.0' } },
+        'node_modules/d': { version: '2.0.0' },
+      },
+      'node_modules/d',
+    ],
+    [
+      'an npm: alias loads once hoisted into a folder another package left',
+      {
+        'node_modules/p': { version: '1.0.0', dependencies: { a: '^1.0.0', b: '^1.0.0', x: '^1.0.0' } },
+        'node_modules/a': { version: '1.0.0', dependencies: { helper: 'npm:c@^1.0.0' } },
+        'node_modules/a/node_modules/helper': { name: 'c', version: '1.0.0', dependencies: { d: '*' } },
+        'node_modules/a/node_modules/d': { version: '1.0.0' },
+        'node_modules/b': { version: '1.0.0', dependencies: { helper: '^1.0.0' } },
+        'node_modules/helper': { version: '1.0.0' },
+        'node_modules/x': { version: '1.0.0', dependencies: { d: '^2.0.0' } },
+        'node_modules/d': { version: '2.0.0' },
+      },
+      {
+        'node_modules/p': { version: '1.0.0', dependencies: { a: '^1.0.0', b: '^1.0.0', x: '^1.0.0' } },
+        'node_modules/a': { version: '1.0.0', dependencies: { helper: 'npm:c@^1.0.0' } },
+        'node_modules/b': { version: '1.1.0' },
+        'node_modules/helper': { name: 'c', version: '1.0.0', dependencies: { d: '*' } },
+        'node_modules/x': { version: '1.0.0', dependencies: { d: '^2.0.0' } },
+        'node_modules/d': { version: '2.0.0' },
+      },
+      'node_modules/d',
+    ],
+  ])('flags a new major that %s', (_case, before, after, path) => {
+    const root = { '': { name: 'root', dependencies: { p: '^1.0.0' } } };
+    expect(findMajorBumps(lockfile({ ...root, ...before }), lockfile({ ...root, ...after }))).toEqual([
+      { path, from: '1.0.0', to: '2.0.0' },
+    ]);
+  });
+
+  it.each([
+    [
+      'a dependant that keeps loading two majors of one package, one through an npm: alias',
+      {
+        'node_modules/p': { version: '1.0.0', dependencies: { c: '^1.0.0', legacy: 'npm:c@^2.0.0' } },
+        'node_modules/c': { version: '1.0.0' },
+        'node_modules/legacy': { name: 'c', version: '2.0.0' },
+      },
+      {
+        'node_modules/p': { version: '1.1.0', dependencies: { c: '^1.0.0', legacy: 'npm:c@^2.0.0' } },
+        'node_modules/c': { version: '1.0.0' },
+        'node_modules/legacy': { name: 'c', version: '2.0.0' },
+      },
+    ],
+    [
+      'an npm: alias a dependant adds beside an unrelated dependency',
+      {
+        'node_modules/p': { version: '1.0.0', dependencies: { z: '^1.0.0' } },
+        'node_modules/z': { version: '1.0.0' },
+      },
+      {
+        'node_modules/p': { version: '1.1.0', dependencies: { z: '^1.0.0', legacy: 'npm:c@^2.0.0' } },
+        'node_modules/z': { version: '1.0.0' },
+        'node_modules/legacy': { name: 'c', version: '2.0.0' },
+      },
+    ],
+    [
+      'a dependant that un-aliases one of two majors it already loaded',
+      {
+        'node_modules/p': { version: '1.0.0', dependencies: { 'c-v1': 'npm:c@^1.0.0', 'c-v2': 'npm:c@^2.0.0' } },
+        'node_modules/c-v1': { name: 'c', version: '1.0.0' },
+        'node_modules/c-v2': { name: 'c', version: '2.0.0' },
+      },
+      {
+        'node_modules/p': { version: '1.1.0', dependencies: { 'c-v1': 'npm:c@^1.0.0', c: '^2.0.0' } },
+        'node_modules/c-v1': { name: 'c', version: '1.0.0' },
+        'node_modules/c': { version: '2.0.0' },
+      },
+    ],
+    [
+      'a brand-new package that an npm: alias of another package is named after',
+      {
+        'node_modules/p': { version: '1.0.0', dependencies: { a: 'npm:b@^1.0.0' } },
+        'node_modules/a': { name: 'b', version: '1.0.0' },
+      },
+      {
+        'node_modules/p': { version: '1.1.0', dependencies: { a: 'npm:b@^1.0.0', c: 'npm:a@^2.0.0' } },
+        'node_modules/a': { name: 'b', version: '1.0.0' },
+        'node_modules/c': { name: 'a', version: '2.0.0' },
+      },
+    ],
+    [
+      'an npm: alias of a package that a link to another package is named after',
+      {
+        'node_modules/p': { version: '1.0.0', dependencies: { c: 'file:packages/internal', q: '^1.0.0' } },
+        'node_modules/c': { link: true, resolved: 'packages/internal' },
+        'node_modules/q': { version: '1.0.0', dependencies: { c: '^2.0.0' } },
+        'node_modules/q/node_modules/c': { version: '2.0.0' },
+        'packages/internal': { name: '@myorg/internal', version: '1.0.0' },
+      },
+      {
+        'node_modules/p': {
+          version: '1.1.0',
+          dependencies: { c: 'file:packages/internal', q: '^1.0.0', vendor: 'npm:c@^2.0.0' },
+        },
+        'node_modules/c': { link: true, resolved: 'packages/internal' },
+        'node_modules/q': { version: '1.0.0', dependencies: { c: '^2.0.0' } },
+        'node_modules/q/node_modules/c': { version: '2.0.0' },
+        'node_modules/vendor': { name: 'c', version: '2.0.0' },
+        'packages/internal': { name: '@myorg/internal', version: '1.0.0' },
+      },
+    ],
+    [
+      'a dependant that swaps a package for a link to a workspace of that name',
+      {
+        'node_modules/p': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+        'node_modules/c': { version: '1.0.0' },
+      },
+      {
+        'node_modules/p': { version: '1.1.0', dependencies: { fork: 'file:packages/c' } },
+        'node_modules/fork': { link: true, resolved: 'packages/c' },
+        'packages/c': { name: 'c', version: '2.0.0' },
+      },
+    ],
+    [
+      'a brand-new package installed in a folder an npm: alias of another package left',
+      {
+        'node_modules/p': { version: '1.0.0', dependencies: { a: '^1.0.0', x: '^1.0.0' } },
+        'node_modules/a': { version: '1.0.0', dependencies: { helper: 'npm:foo@^1.0.0' } },
+        'node_modules/helper': { name: 'foo', version: '1.0.0', dependencies: { d: '*' } },
+        'node_modules/helper/node_modules/d': { version: '1.0.0' },
+        'node_modules/x': { version: '1.0.0', dependencies: { d: '^2.0.0' } },
+        'node_modules/d': { version: '2.0.0' },
+      },
+      {
+        'node_modules/p': { version: '1.0.0', dependencies: { a: '^1.0.0', x: '^1.0.0' } },
+        'node_modules/a': { version: '1.1.0', dependencies: { helper: '^1.0.0' } },
+        'node_modules/helper': { version: '1.0.0', dependencies: { d: '*' } },
+        'node_modules/x': { version: '1.0.0', dependencies: { d: '^2.0.0' } },
+        'node_modules/d': { version: '2.0.0' },
+      },
+    ],
+    [
+      'a package hoisted into a folder an npm: alias of another package left',
+      {
+        'node_modules/p': { version: '1.0.0', dependencies: { a: '^1.0.0', b: '^1.0.0' } },
+        'node_modules/a': { version: '1.0.0', dependencies: { helper: 'npm:foo@^1.0.0' } },
+        'node_modules/helper': { name: 'foo', version: '1.0.0' },
+        'node_modules/b': { version: '1.0.0', dependencies: { helper: '^2.0.0' } },
+        'node_modules/b/node_modules/helper': { version: '2.0.0' },
+      },
+      {
+        'node_modules/p': { version: '1.0.0', dependencies: { a: '^1.0.0', b: '^1.0.0' } },
+        'node_modules/a': { version: '1.1.0' },
+        'node_modules/b': { version: '1.0.0', dependencies: { helper: '^2.0.0' } },
+        'node_modules/helper': { version: '2.0.0' },
+      },
+    ],
+  ])('does not flag %s', (_case, before, after) => {
+    const root = { '': { name: 'root', dependencies: { p: '^1.0.0' } } };
+    expect(findMajorBumps(lockfile({ ...root, ...before }), lockfile({ ...root, ...after }))).toEqual([]);
+  });
+
+  it('flags a registry major that only a workspace of that name had before', () => {
+    // npm links workspace c at node_modules/c, so registry copies of c nest.
+    // The workspace's version is the project's own, not a release of c.
+    const kept = {
+      '': { name: 'root', dependencies: { p: '^1.0.0' } },
+      'node_modules/c': { link: true, resolved: 'packages/c' },
+      'node_modules/p/node_modules/c': { version: '1.0.0' },
+      'packages/c': { name: 'c', version: '2.1.0' },
+    };
+    const before = lockfile({
+      ...kept,
+      'node_modules/p': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+    });
+    const after = lockfile({
+      ...kept,
+      'node_modules/n': { version: '1.0.0', dependencies: { c: '~2.0.0' } },
+      'node_modules/n/node_modules/c': { version: '2.0.0' },
+      'node_modules/p': { version: '1.1.0', dependencies: { c: '^1.0.0', n: '^1.0.0' } },
+    });
+    expect(findMajorBumps(before, after).map((bump) => bump.path)).toEqual([
+      'node_modules/n/node_modules/c',
+    ]);
+  });
+
+  it.each([
+    [
+      'a major the workspace version would hide is flagged',
+      {
+        c: { name: 'c', version: '2.1.0' },
+        'node_modules/p': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+        'node_modules/p/node_modules/c': { version: '1.0.0' },
+      },
+      {
+        c: { name: 'c', version: '2.1.0' },
+        'node_modules/n': { version: '1.0.0', dependencies: { vendor: 'npm:c@~2.0.0' } },
+        'node_modules/p': { version: '1.1.0', dependencies: { c: '^1.0.0', n: '^1.0.0' } },
+        'node_modules/p/node_modules/c': { version: '1.0.0' },
+        'node_modules/vendor': { name: 'c', version: '2.0.0' },
+      },
+      [{ path: 'node_modules/vendor', from: '1.0.0', to: '2.0.0' }],
+    ],
+    [
+      'a registry copy new to the tree is not compared with it',
+      {
+        c: { name: 'c', version: '1.0.0' },
+        'node_modules/p': { version: '1.0.0' },
+      },
+      {
+        c: { name: 'c', version: '1.0.0' },
+        'node_modules/n': { version: '1.0.0', dependencies: { c: '^2.0.0' } },
+        'node_modules/n/node_modules/c': { version: '2.0.0' },
+        'node_modules/p': { version: '1.1.0', dependencies: { n: '^1.0.0' } },
+      },
+      [],
+    ],
+    [
+      'a registry dependant new to the tree is not compared with it',
+      {
+        c: { name: 'c', version: '1.0.0', dependencies: { d: '^1.0.0' } },
+        'node_modules/d': { version: '1.0.0' },
+        'node_modules/p': { version: '1.0.0', dependencies: { d: '^2.0.0' } },
+        'node_modules/p/node_modules/d': { version: '2.0.0' },
+      },
+      {
+        c: { name: 'c', version: '1.0.0', dependencies: { d: '^1.0.0' } },
+        'node_modules/d': { version: '1.0.0' },
+        'node_modules/n': { version: '1.0.0', dependencies: { c: '^1.2.0' } },
+        'node_modules/n/node_modules/c': { version: '1.2.0', dependencies: { d: '^2.0.0' } },
+        'node_modules/n/node_modules/d': { version: '2.0.0' },
+        'node_modules/p': { version: '1.1.0', dependencies: { d: '^2.0.0', n: '^1.0.0' } },
+        'node_modules/p/node_modules/d': { version: '2.0.0' },
+      },
+      [],
+    ],
+  ])('keeps workspace c at path c apart from registry package c: %s', (_case, before, after, bumps) => {
+    // A workspace in root-level folder c is recorded at path c, the name
+    // registry package c goes by. Its version is the project's own.
+    const kept = {
+      '': { name: 'root', dependencies: { p: '^1.0.0' } },
+      'node_modules/c': { link: true, resolved: 'c' },
+    };
+    expect(findMajorBumps(lockfile({ ...kept, ...before }), lockfile({ ...kept, ...after }))).toEqual(
+      bumps,
+    );
+  });
+
+  it.each([
+    [
+      'an npm: alias of it',
+      { vendor: 'npm:c@^2.0.0' },
+      { 'node_modules/vendor': { name: 'c', version: '2.0.0' } },
+    ],
+    [
+      'a nested copy of it',
+      { n: '^1.0.0' },
+      {
+        'node_modules/n': { version: '1.0.0', dependencies: { c: '^2.0.0' } },
+        'node_modules/n/node_modules/c': { version: '2.0.0' },
+      },
+    ],
+  ])('does not flag a package new to the tree beside a link of its name: %s', (_case, deps, added) => {
+    // The link at node_modules/c installs workspace other, not a release of c.
+    const kept = {
+      'node_modules/c': { link: true, resolved: 'packages/other' },
+      'packages/other': { name: 'other', version: '1.0.0' },
+    };
+    const linked = { c: 'file:packages/other' };
+    const before = lockfile({ '': { name: 'root', dependencies: linked }, ...kept });
+    const after = lockfile({
+      '': { name: 'root', dependencies: { ...linked, ...deps } },
+      ...kept,
+      ...added,
+    });
+    expect(findMajorBumps(before, after)).toEqual([]);
+  });
+
+  it.each([
+    ['an unversioned workspace', { 'packages/c': { name: 'c' } }],
+    ['a link whose folder is missing', {}],
+  ])('flags a registry major a dependant loads in place of %s', (_case, target) => {
+    // The link records no version, so the jump to c@2 is unknown and fails closed.
+    const kept = {
+      '': { name: 'root', dependencies: { p: '^1.0.0' } },
+      'node_modules/c': { link: true, resolved: 'packages/c' },
+      ...target,
+    };
+    const before = lockfile({
+      ...kept,
+      'node_modules/p': { version: '1.0.0', dependencies: { c: '*' } },
+    });
+    const after = lockfile({
+      ...kept,
+      'node_modules/p': { version: '1.1.0', dependencies: { c: '^2.0.0' } },
+      'node_modules/p/node_modules/c': { version: '2.0.0' },
+    });
+    expect(findMajorBumps(before, after)).toEqual([
+      { path: 'node_modules/p/node_modules/c', from: undefined, to: '2.0.0' },
+    ]);
+  });
+
+  it.each([
+    [
+      'to the registry',
+      { 'node_modules/p': { version: '1.0.0', dependencies: { c: '^2.0.0' } } },
+      {
+        'node_modules/p': { version: '1.1.0', dependencies: { c: '^2.5.0' } },
+        'node_modules/p/node_modules/c': { version: '2.5.0' },
+      },
+      { path: 'node_modules/p/node_modules/c', from: '2.0.0', to: '2.5.0' },
+    ],
+    [
+      'back to the workspace',
+      {
+        'node_modules/p': { version: '1.0.0', dependencies: { c: '~2.1.0' } },
+        'node_modules/p/node_modules/c': { version: '2.1.0' },
+      },
+      { 'node_modules/p': { version: '1.1.0', dependencies: { c: '^2.0.0' } } },
+      { path: 'packages/c', from: '2.1.0', to: '2.0.0' },
+    ],
+  ])('flags a same-line swap between workspace c and a registry copy of c: %s', (_case, before, after, bump) => {
+    // The workspace's version is the project's own, never a release of c.
+    const kept = {
+      '': { name: 'root', dependencies: { p: '^1.0.0' } },
+      'node_modules/c': { link: true, resolved: 'packages/c' },
+      'packages/c': { name: 'c', version: '2.0.0' },
+    };
+    expect(findMajorBumps(lockfile({ ...kept, ...before }), lockfile({ ...kept, ...after }))).toEqual([
+      bump,
+    ]);
+  });
+
+  it.each(['c', 'c-fork'])(
+    'flags a new major once a link to workspace %s replaces the npm: alias of c a dependant loaded',
+    (name) => {
+      // The dependency keeps its name, so it is compared across the swap even
+      // when the workspace the link reaches records another package.
+      const tree = (p: Record<string, unknown>, nested: Record<string, unknown>): string =>
+        lockfile({
+          '': { name: 'root', dependencies: { p: '^1.0.0' } },
+          'node_modules/legacy': { link: true, resolved: 'packages/c' },
+          'node_modules/p': p,
+          ...nested,
+          'packages/c': { name, version: '2.0.0' },
+        });
+      const before = tree(
+        { version: '1.0.0', dependencies: { legacy: 'npm:c@^1.0.0' } },
+        { 'node_modules/p/node_modules/legacy': { name: 'c', version: '1.0.1' } },
+      );
+      const after = tree({ version: '1.1.0', dependencies: { legacy: 'file:packages/c' } }, {});
+      expect(findMajorBumps(before, after)).toEqual([
+        { path: 'packages/c', from: '1.0.1', to: '2.0.0' },
+      ]);
+    },
+  );
+
   it('ignores the root entry', () => {
     const before = lockfile({ '': { name: 'root', version: '1.0.0' } });
     const after = lockfile({ '': { name: 'root', version: '2.0.0' } });
