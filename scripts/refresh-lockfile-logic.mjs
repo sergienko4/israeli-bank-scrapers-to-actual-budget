@@ -468,21 +468,56 @@ function priorConsumers(before, consumer, afterEntry) {
   return line.length > 0 ? line : [...copies.values()].flat();
 }
 
+/** Maps each copy in `after` to the entries that load it, each with the name it declares for that copy. */
+function loadersByCopy(after) {
+  const loaders = new Map();
+  for (const [path, entry] of after.entries) {
+    for (const name of new Set(declaredNames(entry))) {
+      const copy = resolvedCopy(after, path, name);
+      if (copy === undefined) continue;
+      const list = loaders.get(copy.path) ?? [];
+      list.push({ path, name });
+      loaders.set(copy.path, list);
+    }
+  }
+  return loaders;
+}
+
+/**
+ * Lists the copies that the entries loading `consumer` loaded for it before
+ * the refresh: for each one at the same path then, declaring the same name,
+ * the copy node found for that name. An entry new to the lockfile, or one
+ * that newly asks for the name, has no earlier copy to offer.
+ */
+function loaderPriors(index, consumer) {
+  const priors = new Set();
+  for (const { path, name } of index.loaders.get(consumer) ?? []) {
+    const was = index.before.entries.get(path);
+    if (was === undefined || !declaredNames(was).includes(name)) continue;
+    const copy = resolvedCopy(index.before, path, name);
+    if (copy !== undefined) priors.add(copy.path);
+  }
+  return [...priors];
+}
+
 /**
  * Lists the earlier copies a consumer is compared with when checking held
- * pins: those `priorConsumers` matches, except that a folder which held
- * another release line gives way to the consumer's own earlier copies on its
- * line, the same version first. npm hoisted one of those into the folder that
- * line left, and the release that left says nothing about what this one
- * loads. With no earlier copy on its line, the folder's earlier occupant is
- * still the one compared, so a new major moved in place is not missed. The
- * copies it picks are among those `asksAnew` matches.
+ * pins: those `priorConsumers` matches, except in a folder that held another
+ * release line while copies on the consumer's own line sat elsewhere. npm
+ * either hoisted one of those into the folder or moved the folder to the new
+ * line in place, and only the entries that load the consumer tell which, so
+ * it stands for the copies they loaded for it before. With none of those, it
+ * stands for its earlier copies on its line, the same version first. With no
+ * earlier copy on its line, the folder's earlier occupant is the one
+ * compared, so a new major moved in place is not missed.
  */
-function loweringPriors(before, consumer, afterEntry) {
-  const copies = before.byName.get(packageNameFromPath(consumer)) ?? new Map();
+function loweringPriors(index, consumer, afterEntry) {
+  const copies = index.before.byName.get(packageNameFromPath(consumer)) ?? new Map();
   const onLine = sameLineCopies(copies, afterEntry.version);
-  const lineLeft = before.entries.has(consumer) && onLine.length > 0 && !onLine.includes(consumer);
-  return lineLeft ? (copies.get(afterEntry.version) ?? onLine) : priorConsumers(before, consumer, afterEntry);
+  const lineLeft = index.before.entries.has(consumer) && onLine.length > 0 && !onLine.includes(consumer);
+  if (!lineLeft) return priorConsumers(index.before, consumer, afterEntry);
+  const lineage = loaderPriors(index, consumer);
+  return lineage.length > 0 ? lineage : (copies.get(afterEntry.version) ?? onLine);
 }
 
 /**
@@ -536,8 +571,7 @@ function dependencyEdges(after, priorsOf) {
  * consumer, as `policy.priorsOf` matches them, loaded.
  */
 function consumerChanges(before, after, policy) {
-  const prior = { ...before, byName: versionsByName(before.versions) };
-  return dependencyEdges(after, (consumer, afterEntry) => policy.priorsOf(prior, consumer, afterEntry))
+  return dependencyEdges(after, policy.priorsOf)
     .map((edge) => consumerChange(before, after, { ...edge, isChange: policy.isChange }))
     .filter((change) => change !== undefined);
 }
@@ -615,7 +649,11 @@ export function findMajorBumps(beforeText, afterText) {
     .filter((change) => before.versions.has(change.path) && after.versions.has(change.path))
     .filter(crossesBreakingBoundary);
   const relocated = relocatedMajors(before.versions, after.versions);
-  const consumer = consumerChanges(before, after, { isChange: crossesBreakingBoundary, priorsOf: priorConsumers });
+  const prior = { ...before, byName: versionsByName(before.versions) };
+  const consumer = consumerChanges(before, after, {
+    isChange: crossesBreakingBoundary,
+    priorsOf: (path, entry) => priorConsumers(prior, path, entry),
+  });
   return uniqueByPath([...repinned, ...relocated, ...consumer]).sort((a, b) =>
     a.path.localeCompare(b.path),
   );
@@ -677,9 +715,14 @@ function lineKey(name, version) {
   return line === undefined ? undefined : `${name}@${line}`;
 }
 
-/** Indexes a regeneration so that each consumer can be matched to its earlier copies. */
+/** Indexes a regeneration so that each consumer can be matched to its earlier copies and the entries that load it. */
 function copyIndex(before, after) {
-  return { before: { ...before, byName: versionsByName(before.versions) }, after, left: versionsByName(after.versions) };
+  return {
+    before: { ...before, byName: versionsByName(before.versions) },
+    after,
+    left: versionsByName(after.versions),
+    loaders: loadersByCopy(after),
+  };
 }
 
 /**
@@ -709,8 +752,8 @@ function movedFrom(index, consumer) {
  * through a dependency no earlier copy of them declared, and the releases an
  * earlier copy loaded that they still load or moved up from, as `name@version`.
  */
-function heldEdges(before, after, held) {
-  const index = copyIndex(before, after);
+function heldEdges(index, held) {
+  const { before, after } = index;
   const fresh = new Set();
   const kept = new Set();
   for (const { consumer, priors, name } of dependencyEdges(after, (path) => movedFrom(index, path))) {
@@ -749,10 +792,11 @@ function highestPerLine(releases) {
  * highest such release. A release is abandoned when no copy holds it any more
  * and no dependant that loaded it now loads it or a higher release.
  */
-function supplantingCopies(before, after, held) {
+function supplantingCopies(index, held) {
+  const { before, after } = index;
   const lost = lostReleases(before, after, held);
   if (lost.length === 0) return [];
-  const { fresh, kept } = heldEdges(before, after, held);
+  const { fresh, kept } = heldEdges(index, held);
   const abandoned = highestPerLine(lost.filter(({ name, version }) => !kept.has(`${name}@${version}`)));
   return [...fresh].flatMap((path) => {
     const to = after.versions.get(path);
@@ -781,10 +825,12 @@ function supplantingCopies(before, after, held) {
  * one that stays or rises, a held copy npm moved to another folder and a
  * release every dependant of which moved up are not reported. A move to
  * another line is left to the dependants present before. A dependant is
- * matched to its earlier copies as `findMajorBumps` matches it, except that
- * one in a folder another release line of it left is matched to its earlier
- * copies on its own line, when it has any. A version that does not parse
- * counts as lower. Each path is listed once, sorted.
+ * matched to its earlier copies as `findMajorBumps` matches it, except one
+ * in a folder another release line of it left while copies on its own line
+ * sat elsewhere: that one is matched to the copies the entries that load it
+ * loaded for it before or, with none, to its earlier copies on its line. A
+ * version that does not parse counts as lower. Each path is listed once,
+ * sorted.
  *
  * @param {string} beforeText The lockfile before the regeneration.
  * @param {string} afterText The regenerated lockfile.
@@ -792,11 +838,13 @@ function supplantingCopies(before, after, held) {
  * @returns {{ path: string, from: string | undefined, to: string | undefined }[]} One change per lowered copy.
  */
 export function findLoweredPins(beforeText, afterText, held) {
-  const before = lockIndex(beforeText);
-  const after = lockIndex(afterText);
+  const index = copyIndex(lockIndex(beforeText), lockIndex(afterText));
   const lowered = [
-    ...consumerChanges(before, after, { isChange: isLower, priorsOf: loweringPriors }),
-    ...supplantingCopies(before, after, held),
+    ...consumerChanges(index.before, index.after, {
+      isChange: isLower,
+      priorsOf: (path, entry) => loweringPriors(index, path, entry),
+    }),
+    ...supplantingCopies(index, held),
   ];
   return uniqueByPath(lowered)
     .filter((change) => held.includes(packageNameFromPath(change.path)))
@@ -819,16 +867,21 @@ function declaredRange(entry, name) {
 /**
  * Whether a changed entry declares `name` with a range no earlier copy of it
  * declared, so its new release changed what it accepts. A range is new when
- * it is new against the earlier copies `priorConsumers` matches or those
- * `movedFrom` matches, so every dependency `findLoweredPins` reads as new is
- * one the hold-back can follow. A package new to the lockfile has no earlier
- * copy, so any range it declares is new.
+ * it is new against the earlier copies `priorConsumers`, `movedFrom` or
+ * `loweringPriors` matches, so every dependency `findLoweredPins` reads as
+ * new is one the hold-back can follow. A package new to the lockfile has no
+ * earlier copy, so any range it declares is new.
  */
 function asksAnew(index, [path, entry], name) {
   const range = declaredRange(entry, name);
   if (range === undefined) return false;
   const declared = (prior) => declaredRange(index.before.entries.get(prior), name) === range;
-  return !priorConsumers(index.before, path, entry).some(declared) || !movedFrom(index, path).some(declared);
+  const newTo = (priors) => !priors.some(declared);
+  return (
+    newTo(priorConsumers(index.before, path, entry)) ||
+    newTo(movedFrom(index, path)) ||
+    newTo(loweringPriors(index, path, entry))
+  );
 }
 
 /** Adds to `names` each changed entry that asks anew for one of them, until none is added. */
@@ -850,7 +903,7 @@ function closeOverPullers(names, changed, index) {
 /**
  * Lists the packages an update named whose regeneration pulled a lowered
  * pin: each changed copy whose new release asks for the lowered package with
- * a range that none of its earlier copies declared, under either way
+ * a range that none of its earlier copies declared, under any way
  * `findLoweredPins` matches a dependant to its earlier copies, then each
  * changed copy that asks anew for one of those, and so on.
  *
