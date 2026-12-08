@@ -534,13 +534,15 @@ opens a PR when anything moved:
   every locked version `main`'s lockfile already held three days ago (the
   newest first-parent commit older than that, read from full history) and
   holds the rest where they are. A named package whose new release pins a
-  held one lower would still move it back, so the script compares every
-  held pin with the lockfile before the update. It runs the update once more
+  held one lower, directly or through a package it newly loads, would still
+  move it back, so the script compares every held pin with the lockfile
+  before the update. It runs the update once more
   without each named package whose new release asks for one with a range no
   earlier copy declared, directly or through another changed package, and
   fails if a held pin still moves. `--check` runs the same comparison after
   the gated audit fix, whose changes are discarded when a held pin moved,
-  and after the floors, which then wait for a maintainer. The run summary
+  and after the floors, which then wait for a maintainer, the PR body saying
+  why. The run summary
   names the aged commit, how many packages were regenerated, each held pin
   and each package held back. A failure, or a report missing a field, fails
   the run. When `config/check-audit.mjs` still exits 1 after

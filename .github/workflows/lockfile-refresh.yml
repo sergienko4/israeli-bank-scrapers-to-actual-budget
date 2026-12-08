@@ -515,8 +515,9 @@ jobs:
       # the floored packages can also move a pin the pins step held back to an
       # older release; the floors are kept, since each closes an advisory, but
       # `requires_review` is then true as well, as it is when that cannot be
-      # checked. Best effort like the audit-fix step: a failure restores both
-      # files and the refresh carries no floor. No token.
+      # checked, and `held_moved` tells the summary why. Best effort like the
+      # audit-fix step: a failure restores both files and the refresh carries
+      # no floor. No token.
       - name: Raise override floors for out-of-range advisories
         id: floors
         run: |
@@ -528,7 +529,7 @@ jobs:
                   and (.requiresReview | type == "boolean")' "${plan}" > /dev/null; then
             echo '::warning::The override-floor planner failed; both files were restored and this refresh carries no floor.'
             rm -f "${plan}"
-            { echo 'planned=false'; echo 'complete=false'; echo 'overrides_changed=false'; echo 'requires_review=false'; } >> "${GITHUB_OUTPUT}"
+            { echo 'planned=false'; echo 'complete=false'; echo 'overrides_changed=false'; echo 'requires_review=false'; echo 'held_moved=false'; } >> "${GITHUB_OUTPUT}"
             exit 0
           fi
           moved=false
@@ -541,6 +542,7 @@ jobs:
             echo "complete=$(jq '.rejections | length == 0' "${plan}")"
             echo "overrides_changed=$(jq '.floors | length > 0' "${plan}")"
             echo "requires_review=$(jq --argjson moved "${moved}" '.requiresReview or $moved' "${plan}")"
+            echo "held_moved=${moved}"
           } >> "${GITHUB_OUTPUT}"
           {
             jq -r '.floors[] | "- \(.package): \(.floor) (\(.kind)) for \(.ghsas | join(", "))"' "${plan}"
@@ -636,12 +638,14 @@ jobs:
       # plan and prune result are passed only when their steps left one, and
       # so is the list of withdrawn pins; an `overrides` change makes the title
       # `fix(deps)`, while a withdrawn pin only adds a section to the body, and
-      # so does an audit fix that took a release younger than the window.
+      # so do an audit fix that took a release younger than the window and a
+      # floor that moved a held pin back.
       - name: Summarise the refresh
         id: summary
         if: steps.diff.outputs.changed == 'true'
         env:
           UNGATED_FIX: ${{ steps.audit_fix.outputs.ungated_fix }}
+          HELD_MOVED: ${{ steps.floors.outputs.held_moved }}
         run: |
           set -euo pipefail
           summary="${RUNNER_TEMP}/summary.json"
@@ -650,6 +654,7 @@ jobs:
           [ ! -f "${RUNNER_TEMP}/prune.json" ] || args+=(--prune "${RUNNER_TEMP}/prune.json")
           [ ! -f "${RUNNER_TEMP}/orphans.json" ] || args+=(--orphans "${RUNNER_TEMP}/orphans.json")
           [ "${UNGATED_FIX:-}" != true ] || args+=(--ungated-fix)
+          [ "${HELD_MOVED:-}" != true ] || args+=(--held-moved)
           node scripts/summarize-refresh.mjs "${args[@]}" > "${summary}"
           if ! jq -e '(.title | type == "string" and length > 0)
                 and (.body | type == "string" and length > 0)

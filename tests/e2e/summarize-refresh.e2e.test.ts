@@ -131,6 +131,19 @@ describe('summarize-refresh CLI', () => {
     expect(JSON.parse(plain.stdout).body).not.toContain(heading);
   });
 
+  it('explains a held pin an override floor moved back only when --held-moved is given', () => {
+    const before = writeLockfile({ 'node_modules/sax': { version: '1.4.0' } });
+    const after = writeLockfile({ 'node_modules/sax': { version: '1.4.1' } });
+    const heading = '## Held pin moved back by an override floor';
+
+    const flagged = runCli([before, after, '--held-moved']);
+    const plain = runCli([before, after]);
+
+    expect(flagged.status).toBe(0);
+    expect(JSON.parse(flagged.stdout).body).toContain(heading);
+    expect(JSON.parse(plain.stdout).body).not.toContain(heading);
+  });
+
   it('fails without output when a lockfile cannot be read', () => {
     const before = writeLockfile({ 'node_modules/sax': { version: '1.4.0' } });
 

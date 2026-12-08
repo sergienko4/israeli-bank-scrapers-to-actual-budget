@@ -648,18 +648,48 @@ export function planPinRefresh(agedText, currentText, exempt) {
   return { update: [...names].filter((name) => !held.has(name)).sort(), held: [...held].sort() };
 }
 
+/** Lists the held copies a regeneration removed, or replaced in their folder with a lower release. */
+function displacedCopies(before, after, held) {
+  return [...before.versions].filter(([path, from]) => {
+    if (!held.includes(packageNameFromPath(path))) return false;
+    if (!after.versions.has(path)) return true;
+    const to = after.versions.get(path);
+    return to !== from && isLower({ from, to });
+  });
+}
+
+/**
+ * Lists each copy of a held package at a release new to the lockfile and
+ * lower than a held copy the regeneration displaced, as moved back from that copy.
+ */
+function supplantingCopies(before, after, held) {
+  const displaced = displacedCopies(before, after, held);
+  if (displaced.length === 0) return [];
+  const releases = versionsByName(before.versions);
+  return [...after.versions].flatMap(([path, to]) => {
+    const name = packageNameFromPath(path);
+    if (releases.get(name)?.has(to) === true) return [];
+    const gone = displaced.find(([prior, from]) => packageNameFromPath(prior) === name && isLower({ from, to }));
+    return gone === undefined ? [] : [{ path, from: gone[1], to }];
+  });
+}
+
 /**
  * Lists the held pins a regeneration moved back: each copy of a held package
  * that a dependant present before it now loads at a lower release than an
- * earlier copy of that dependant loaded.
+ * earlier copy of that dependant loaded, and each copy at a release new to
+ * the lockfile that is lower than a held copy the regeneration removed, or
+ * lowered in its folder.
  *
  * `npm update <name>` re-resolves what the named package loads, so a parent's
  * new release can pin a held package, which no command named, below the
  * release it is held at: in place, or as an older copy nested under the
- * parent. Dependants are compared as `findMajorBumps` compares them, so a
- * held copy nothing loads any more is not reported when an older copy takes
- * its folder. A version that does not parse counts as lower. Each path is
- * listed once, sorted.
+ * parent. It can also drop the held package and load a new one that pins it
+ * lower, and no dependant present before loads that copy. Dependants are
+ * compared as `findMajorBumps` compares them, so an older copy the lockfile
+ * already held is not reported when it takes the folder of a held copy
+ * nothing loads any more. A version that does not parse counts as lower.
+ * Each path is listed once, sorted.
  *
  * @param {string} beforeText The lockfile before the regeneration.
  * @param {string} afterText The regenerated lockfile.
@@ -667,7 +697,9 @@ export function planPinRefresh(agedText, currentText, exempt) {
  * @returns {{ path: string, from: string | undefined, to: string | undefined }[]} One change per lowered copy.
  */
 export function findLoweredPins(beforeText, afterText, held) {
-  const lowered = consumerChanges(lockIndex(beforeText), lockIndex(afterText), isLower);
+  const before = lockIndex(beforeText);
+  const after = lockIndex(afterText);
+  const lowered = [...consumerChanges(before, after, isLower), ...supplantingCopies(before, after, held)];
   return uniqueByPath(lowered)
     .filter((change) => held.includes(packageNameFromPath(change.path)))
     .sort((a, b) => a.path.localeCompare(b.path));
@@ -952,6 +984,27 @@ function ungatedFixSection(ungatedFix) {
 }
 
 /**
+ * Explains that raising the override floors moved a pin held inside the
+ * release-age window back, or could not be checked, and why the workflow
+ * left the pull request unarmed. Renders nothing when no held pin moved.
+ *
+ * @param {boolean | undefined} heldMoved Whether the check after the floors failed.
+ * @returns {string[]} The section lines.
+ */
+function heldMovedSection(heldMoved) {
+  if (heldMoved !== true) return [];
+  return [
+    '## Held pin moved back by an override floor',
+    '',
+    'Raising the override floors moved a pin first locked inside the release-age window back',
+    'to an older release, or that could not be checked; the run log names the pin. The floors',
+    'are kept, since each closes an advisory. Auto-merge is withheld and the PR is labelled',
+    '`needs-manual-review`: a maintainer must confirm the older release before it merges.',
+    '',
+  ];
+}
+
+/**
  * Lists every override removed as redundant. Renders nothing when none was.
  *
  * @param {readonly string[] | undefined} pruned The removed override keys.
@@ -994,10 +1047,10 @@ function withdrawnSection(withdrawn) {
 /**
  * States what was regenerated and whether package.json moved.
  *
- * @param {{ overridesChanged?: boolean, withdrawnPins?: readonly string[] }} summary What the refresh changed in package.json.
+ * @param {{ overridesChanged?: boolean, withdrawnPins?: readonly string[], heldMoved?: boolean }} summary What the refresh changed in package.json, and whether a floor moved a held pin back.
  * @returns {string[]} The opening paragraph.
  */
-function introLines({ overridesChanged, withdrawnPins }) {
+function introLines({ overridesChanged, withdrawnPins, heldMoved }) {
   const edits = [];
   if (overridesChanged === true) edits.push('inside `overrides`');
   if (withdrawnPins !== undefined && withdrawnPins.length > 0) edits.push('by withdrawing `allowScripts` approvals');
@@ -1007,7 +1060,9 @@ function introLines({ overridesChanged, withdrawnPins }) {
     'transitive dependencies inside the ranges their parents already allow, and take',
     `only releases at least ${MIN_RELEASE_AGE_DAYS} days old (\`--min-release-age=${MIN_RELEASE_AGE_DAYS}\`;`,
     `\`${ALWAYS_AGE_EXEMPT}\` is exempt). A pin first locked inside that window`,
-    'is held where it is, never moved back to an older release.',
+    heldMoved === true
+      ? 'is held where it is, unless an override floor moved it back, as below.'
+      : 'is held where it is, never moved back to an older release.',
     edits.length > 0
       ? `\`package.json\` changed only ${edits.join(' and ')}, as listed below; the workflow verified no other field moved.`
       : '`package.json` is untouched.',
@@ -1040,6 +1095,7 @@ export function formatRefreshBody(summary) {
     ...introLines(summary),
     ...majorSection(summary.majorBumps),
     ...floorSection(summary.floors),
+    ...heldMovedSection(summary.heldMoved),
     ...rejectionSection(summary.rejections),
     ...ungatedFixSection(summary.ungatedFix),
     ...prunedSection(summary.pruned),

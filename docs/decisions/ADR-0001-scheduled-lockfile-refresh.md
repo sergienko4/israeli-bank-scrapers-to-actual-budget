@@ -79,8 +79,9 @@ policy file at all. The advisory could only be cleared by moving the pin.
 > `npm update` would move a pin first locked inside it back to an older
 > release, so the refresh names only packages whose every locked version
 > `main`'s lockfile already held one window ago, and holds the rest where
-> they are. A named package whose new release pins a held one lower would
-> still move it back, so every held pin is compared after each gated
+> they are. A named package whose new release pins a held one lower,
+> directly or through a package it newly loads, would still move it back,
+> so every held pin is compared after each gated
 > regeneration. The update runs once more without the packages that pulled
 > one back, lists them as deferred, and fails if a held pin still moves; a
 > gated audit fix that moves one is discarded, and override floors that move

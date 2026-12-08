@@ -13,7 +13,7 @@
  * Usage:
  *   node scripts/summarize-refresh.mjs <before-lockfile> <after-lockfile>
  *     [--floors <plan.json>] [--prune <prune.json>] [--orphans <orphans.json>]
- *     [--ungated-fix]
+ *     [--ungated-fix] [--held-moved]
  *
  * `--floors` takes the plan `plan-override-floors.mjs --apply` printed and
  * `--prune` the result of its `--prune` mode; both are optional, and either
@@ -23,7 +23,9 @@
  * the body, because an `allowScripts` edit ships nothing.
  * `--ungated-fix` says the audit fix ran again without the release-age
  * window and changed the lockfile; it adds a section to the body that says
- * why the pull request waits for a maintainer.
+ * why the pull request waits for a maintainer. `--held-moved` says raising
+ * the override floors moved a pin held inside that window back, or that
+ * could not be checked, and adds such a section too.
  *
  * Prints one JSON object to stdout:
  *   { hasChanges, commitType, title, majorBumps, overridesChanged, body }.
@@ -43,7 +45,7 @@ import {
 } from './refresh-lockfile-logic.mjs';
 
 const USAGE =
-  'Usage: node scripts/summarize-refresh.mjs <before> <after> [--floors <plan.json>] [--prune <prune.json>] [--orphans <orphans.json>] [--ungated-fix]';
+  'Usage: node scripts/summarize-refresh.mjs <before> <after> [--floors <plan.json>] [--prune <prune.json>] [--orphans <orphans.json>] [--ungated-fix] [--held-moved]';
 
 /**
  * Stops the run with a message on stderr.
@@ -98,7 +100,7 @@ function readResult(path, lists) {
 /**
  * Parses the command line.
  *
- * @returns {{ positionals: string[], values: { floors?: string, prune?: string, orphans?: string, 'ungated-fix'?: boolean } }} The parsed arguments.
+ * @returns {{ positionals: string[], values: { floors?: string, prune?: string, orphans?: string, 'ungated-fix'?: boolean, 'held-moved'?: boolean } }} The parsed arguments.
  */
 function parseCommandLine() {
   try {
@@ -109,6 +111,7 @@ function parseCommandLine() {
         prune: { type: 'string' },
         orphans: { type: 'string' },
         'ungated-fix': { type: 'boolean' },
+        'held-moved': { type: 'boolean' },
       },
       strict: true,
     });
@@ -140,6 +143,11 @@ process.stdout.write(
     title: summary.title,
     majorBumps,
     overridesChanged: summary.overridesChanged,
-    body: formatRefreshBody({ ...summary, majorBumps, ungatedFix: values['ungated-fix'] === true }),
+    body: formatRefreshBody({
+      ...summary,
+      majorBumps,
+      ungatedFix: values['ungated-fix'] === true,
+      heldMoved: values['held-moved'] === true,
+    }),
   })}\n`,
 );

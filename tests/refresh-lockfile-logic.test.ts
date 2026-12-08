@@ -772,6 +772,26 @@ describe('formatRefreshBody with an audit fix younger than the release-age windo
   });
 });
 
+describe('formatRefreshBody with a held pin an override floor moved back', () => {
+  const lock = lockfile({ 'node_modules/vitest': { version: '3.0.0', dev: true } });
+  const base = summarizeRefresh(lock, lock);
+  const HEADING = '## Held pin moved back by an override floor';
+
+  it('explains why the pull request waits and no longer promises that held pins never move back', () => {
+    const body = formatRefreshBody({ ...base, heldMoved: true });
+    expect(body).toContain(HEADING);
+    expect(body).toContain('`needs-manual-review`');
+    expect(body).not.toContain('never moved back');
+  });
+
+  it('renders no such section, and keeps the promise, when no held pin moved', () => {
+    for (const body of [formatRefreshBody({ ...base, heldMoved: false }), formatRefreshBody(base)]) {
+      expect(body).not.toContain(HEADING);
+      expect(body).toContain('never moved back');
+    }
+  });
+});
+
 describe('planPinRefresh', () => {
   it('updates a package still locked at a version the aged lockfile held', () => {
     const lock = lockfile({ '': { name: 'root' }, 'node_modules/browserslist': { version: '4.28.2' } });
@@ -901,13 +921,46 @@ describe('findLoweredPins', () => {
   });
 
   it.each([
+    ['in its folder', 'node_modules/c'],
+    ['nested under it', 'node_modules/w/node_modules/c'],
+  ])('reports a held pin its last dependant dropped for a new package that pins an older release %s', (_case, path) => {
+    const before = lockfile({
+      '': { name: 'root', dependencies: { p: '^1.0.0' } },
+      'node_modules/p': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+      'node_modules/c': { version: '1.0.1' },
+    });
+    const after = lockfile({
+      '': { name: 'root', dependencies: { p: '^1.0.0' } },
+      'node_modules/p': { version: '1.1.0', dependencies: { w: '^1.0.0' } },
+      'node_modules/w': { version: '1.0.0', dependencies: { c: '1.0.0' } },
+      [path]: { version: '1.0.0' },
+    });
+
+    expect(findLoweredPins(before, after, ['c'])).toEqual([{ path, from: '1.0.1', to: '1.0.0' }]);
+  });
+
+  it.each([
+    ['stays', '1.0.1'],
+    ['rises', '1.0.2'],
+  ])('ignores an older copy a new package nests while the held pin %s', (_case, version) => {
+    const after = tree({
+      'node_modules/p': { version: '1.1.0', dependencies: { w: '^1.0.0' } },
+      'node_modules/w': { version: '1.0.0', dependencies: { c: '1.0.0' } },
+      'node_modules/w/node_modules/c': { version: '1.0.0' },
+      'node_modules/c': { version },
+    });
+
+    expect(findLoweredPins(tree(), after, ['c'])).toEqual([]);
+  });
+
+  it.each([
     ['stays', '1.0.1'],
     ['rises', '1.0.2'],
   ])('ignores a held pin that %s', (_case, version) => {
     expect(findLoweredPins(tree(), tree({ 'node_modules/c': { version } }), ['c'])).toEqual([]);
   });
 
-  it('ignores a held pin nothing loads any more, though an older copy took its folder', () => {
+  it('ignores a held pin nothing loads any more when an older copy the tree already held takes its folder', () => {
     const before = tree({
       '': { name: 'root', dependencies: { p: '^1.0.0', q: '^1.0.0', x: '^1.0.0' } },
       'node_modules/x': { version: '1.0.0', dependencies: { c: '1.0.0' } },

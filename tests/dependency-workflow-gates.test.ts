@@ -1153,16 +1153,16 @@ describe.skipIf(!CAN_RUN)('lockfile refresh override floors', () => {
     const run = runStep(step, { env: {}, nodeOutput });
 
     expect(run.status).toBe(0);
-    expect(run.outputs).toEqual({ planned: 'true', complete, overrides_changed: changed, requires_review: review });
+    expect(run.outputs).toEqual({ planned: 'true', complete, overrides_changed: changed, requires_review: review, held_moved: 'false' });
     expect(run.nodeCalls).toEqual(['scripts/plan-override-floors.mjs --apply', heldCheck(run, 'pre-floors.json')]);
     expect(existsSync(join(run.temp, 'floors.json'))).toBe(true);
   });
 
-  it('sends the floors to review when raising them moved a held pin back', () => {
+  it('sends the floors to review, and tells the summary why, when raising them moved a held pin back', () => {
     const run = runStep(step, { env: { FAKE_NODE_CHECK_STATUS: '1' }, nodeOutput: { floors: [floor], rejections: [], requiresReview: false } });
 
     expect(run.status).toBe(0);
-    expect(run.outputs).toEqual({ planned: 'true', complete: 'true', overrides_changed: 'true', requires_review: 'true' });
+    expect(run.outputs).toEqual({ planned: 'true', complete: 'true', overrides_changed: 'true', requires_review: 'true', held_moved: 'true' });
   });
 
   it.each([
@@ -1172,7 +1172,7 @@ describe.skipIf(!CAN_RUN)('lockfile refresh override floors', () => {
     const run = runStep(step, { env, nodeOutput });
 
     expect(run.status).toBe(0);
-    expect(run.outputs).toEqual({ planned: 'false', complete: 'false', overrides_changed: 'false', requires_review: 'false' });
+    expect(run.outputs).toEqual({ planned: 'false', complete: 'false', overrides_changed: 'false', requires_review: 'false', held_moved: 'false' });
     expect(existsSync(join(run.temp, 'floors.json'))).toBe(false);
   });
 
@@ -1400,6 +1400,12 @@ describe.skipIf(!CAN_RUN)('lockfile refresh summary inputs and commit', () => {
     const run = runStep(summary, { env: { UNGATED_FIX: 'true' }, nodeOutput });
 
     expect(run.nodeCalls).toEqual([`scripts/summarize-refresh.mjs ${run.temp}/before.json package-lock.json --ungated-fix`]);
+  });
+
+  it('tells the summary when raising a floor moved a held pin back', () => {
+    const run = runStep(summary, { env: { HELD_MOVED: 'true' }, nodeOutput });
+
+    expect(run.nodeCalls).toEqual([`scripts/summarize-refresh.mjs ${run.temp}/before.json package-lock.json --held-moved`]);
   });
 
   it('stages package.json alongside the lockfile', () => {

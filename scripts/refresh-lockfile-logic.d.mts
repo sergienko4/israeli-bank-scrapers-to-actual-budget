@@ -114,6 +114,7 @@ export function formatRefreshBody(
       majorBumps?: IVersionChange[];
       withdrawnPins?: readonly string[];
       ungatedFix?: boolean;
+      heldMoved?: boolean;
     },
 ): string;
 
@@ -126,7 +127,11 @@ export interface IPinRefreshPlan {
 /** Splits the current lockfile's packages into those to regenerate and those locked inside the release-age window. */
 export function planPinRefresh(agedText: string, currentText: string, exempt: readonly string[]): IPinRefreshPlan;
 
-/** Lists the held pins a regeneration moved back, one per copy a dependant now loads at a lower release. */
+/**
+ * Lists the held pins a regeneration moved back: one per copy a dependant now
+ * loads at a lower release, or at a release new to the lockfile below a held
+ * copy it removed or lowered.
+ */
 export function findLoweredPins(beforeText: string, afterText: string, held: readonly string[]): IVersionChange[];
 
 /** The packages a regeneration named, and the held pins it moved back. */
