@@ -9,11 +9,14 @@ import {
   CANONICAL_REGISTRY,
   canonicalizeRegistryUrls,
   findForeignRegistryEntries,
+  findLoweredPins,
   findMajorBumps,
   findWeakIntegrities,
   formatLockfileReport,
+  formatLoweredPins,
   formatRefreshBody,
   formatRepairSummary,
+  holdBackFor,
   planPinRefresh,
   summarizeRefresh,
 } from '../scripts/refresh-lockfile-logic.mjs';
@@ -862,6 +865,136 @@ describe('planPinRefresh', () => {
   it('refuses an aged lockfile that is not JSON', () => {
     const lock = lockfile({ 'node_modules/zod': { version: '3.0.0' } });
     expect(() => planPinRefresh('{', lock, [])).toThrow('not valid JSON');
+  });
+});
+
+describe('findLoweredPins', () => {
+  /** A tree in which `p` and `q` both load `c`, held at 1.0.1, with entries replaced as given. */
+  function tree(entries: Record<string, unknown> = {}): string {
+    return lockfile({
+      '': { name: 'root', dependencies: { p: '^1.0.0', q: '^1.0.0' } },
+      'node_modules/p': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+      'node_modules/q': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+      'node_modules/c': { version: '1.0.1' },
+      ...entries,
+    });
+  }
+
+  it('reports a held pin that a parent release moved back in place', () => {
+    const after = tree({
+      'node_modules/p': { version: '1.1.0', dependencies: { c: '1.0.0' } },
+      'node_modules/c': { version: '1.0.0' },
+    });
+
+    expect(findLoweredPins(tree(), after, ['c'])).toEqual([{ path: 'node_modules/c', from: '1.0.1', to: '1.0.0' }]);
+  });
+
+  it('reports a dependant that now loads an older nested copy while the held copy stays', () => {
+    const after = tree({
+      'node_modules/p': { version: '1.1.0', dependencies: { c: '1.0.0' } },
+      'node_modules/p/node_modules/c': { version: '1.0.0' },
+    });
+
+    expect(findLoweredPins(tree(), after, ['c'])).toEqual([
+      { path: 'node_modules/p/node_modules/c', from: '1.0.1', to: '1.0.0' },
+    ]);
+  });
+
+  it.each([
+    ['stays', '1.0.1'],
+    ['rises', '1.0.2'],
+  ])('ignores a held pin that %s', (_case, version) => {
+    expect(findLoweredPins(tree(), tree({ 'node_modules/c': { version } }), ['c'])).toEqual([]);
+  });
+
+  it('ignores a held pin nothing loads any more, though an older copy took its folder', () => {
+    const before = tree({
+      '': { name: 'root', dependencies: { p: '^1.0.0', q: '^1.0.0', x: '^1.0.0' } },
+      'node_modules/x': { version: '1.0.0', dependencies: { c: '1.0.0' } },
+      'node_modules/x/node_modules/c': { version: '1.0.0' },
+    });
+    const after = lockfile({
+      '': { name: 'root', dependencies: { p: '^1.0.0', q: '^1.0.0', x: '^1.0.0' } },
+      'node_modules/p': { version: '1.1.0' },
+      'node_modules/q': { version: '1.1.0' },
+      'node_modules/x': { version: '1.0.0', dependencies: { c: '1.0.0' } },
+      'node_modules/c': { version: '1.0.0' },
+    });
+
+    expect(findLoweredPins(before, after, ['c'])).toEqual([]);
+  });
+
+  it('ignores a pin that was not held', () => {
+    const after = tree({
+      'node_modules/p': { version: '1.1.0', dependencies: { c: '1.0.0' } },
+      'node_modules/c': { version: '1.0.0' },
+    });
+
+    expect(findLoweredPins(tree(), after, ['q'])).toEqual([]);
+  });
+
+  it.each([
+    ['a lower minor with a higher patch', '1.2.0', '1.1.9', true],
+    ['a higher major with a lower minor', '1.9.0', '2.0.0', false],
+    ['a prerelease of the held release', '1.0.1', '1.0.1-rc.1', true],
+    ['a lower numbered prerelease', '1.0.1-rc.10', '1.0.1-rc.2', true],
+    ['a higher numbered prerelease', '1.0.1-rc.2', '1.0.1-rc.10', false],
+    ['an earlier prerelease word', '1.0.1-beta', '1.0.1-alpha', true],
+    ['a numeric identifier, which ranks below a word', '1.0.1-alpha', '1.0.1-1', true],
+    ['a longer prerelease', '1.0.1-rc', '1.0.1-rc.1', false],
+    ['other build metadata', '1.0.1+build.1', '1.0.1+build.2', false],
+    ['an unparseable version, never read as safe', '1.0.1', 'latest', true],
+  ])('orders %s as semver does', (_case, from, to, lowered) => {
+    const before = tree({ 'node_modules/c': { version: from } });
+    const after = tree({ 'node_modules/c': { version: to } });
+
+    expect(findLoweredPins(before, after, ['c'])).toHaveLength(lowered ? 1 : 0);
+  });
+});
+
+describe('holdBackFor', () => {
+  // `a`'s new release needs `p`'s, `p`'s pins `c` below the held 1.0.1, and
+  // `v`'s brings in `n`, which does too. `q`'s still asks for `c` as before.
+  const before = lockfile({
+    '': { name: 'root', dependencies: { a: '^1.0.0', q: '^1.0.0', u: '^1.0.0', v: '^1.0.0' } },
+    'node_modules/a': { version: '1.0.0', dependencies: { p: '^1.0.0' } },
+    'node_modules/p': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+    'node_modules/q': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+    'node_modules/u': { version: '1.0.0' },
+    'node_modules/v': { version: '1.0.0' },
+    'node_modules/c': { version: '1.0.1' },
+  });
+  const after = lockfile({
+    '': { name: 'root', dependencies: { a: '^1.0.0', q: '^1.0.0', u: '^1.0.0', v: '^1.0.0' } },
+    'node_modules/a': { version: '1.1.0', dependencies: { p: '^1.1.0' } },
+    'node_modules/p': { version: '1.1.0', dependencies: { c: '1.0.0' } },
+    'node_modules/q': { version: '1.1.0', dependencies: { c: '^1.0.0' } },
+    'node_modules/u': { version: '1.0.1' },
+    'node_modules/v': { version: '1.1.0', dependencies: { n: '^1.0.0' } },
+    'node_modules/n': { version: '1.0.0', dependencies: { c: '1.0.0' } },
+    'node_modules/c': { version: '1.0.0' },
+  });
+  const lowered = [{ path: 'node_modules/c', from: '1.0.1', to: '1.0.0' }];
+
+  it('holds back each named package whose new release asks anew for the lowered pin, directly or through another, and no other', () => {
+    expect(holdBackFor(before, after, { update: ['u', 'q', 'p', 'a', 'v'], lowered })).toEqual(['a', 'p', 'v']);
+  });
+
+  it('holds back only packages the update named', () => {
+    expect(holdBackFor(before, after, { update: ['u'], lowered })).toEqual([]);
+  });
+});
+
+describe('formatLoweredPins', () => {
+  it('names each moved pin by package, move and folder, and never prints a missing version as text', () => {
+    const lowered = [
+      { path: 'node_modules/p/node_modules/@s/c', from: '1.0.1', to: '1.0.0' },
+      { path: 'node_modules/d', from: '2.0.1', to: undefined },
+    ];
+
+    expect(formatLoweredPins(lowered)).toBe(
+      '@s/c 1.0.1 → 1.0.0 at node_modules/p/node_modules/@s/c; d 2.0.1 → unversioned at node_modules/d',
+    );
   });
 });
 

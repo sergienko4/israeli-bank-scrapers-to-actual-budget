@@ -79,7 +79,13 @@ policy file at all. The advisory could only be cleared by moving the pin.
 > `npm update` would move a pin first locked inside it back to an older
 > release, so the refresh names only packages whose every locked version
 > `main`'s lockfile already held one window ago, and holds the rest where
-> they are. When the audit gate still fails after the gated `npm audit fix`,
+> they are. A named package whose new release pins a held one lower would
+> still move it back, so every held pin is compared after each gated
+> regeneration. The update runs once more without the packages that pulled
+> one back, lists them as deferred, and fails if a held pin still moves; a
+> gated audit fix that moves one is discarded, and override floors that move
+> one wait for a maintainer.
+> When the audit gate still fails after the gated `npm audit fix`,
 > the fix runs once more without the window: an advisory fix may need a
 > younger release. A lockfile that retry changed is labelled
 > `needs-manual-review` and never armed. `lockfile-sync.yml` stays ungated on

@@ -533,8 +533,17 @@ opens a PR when anything moved:
   release, so `scripts/refresh-transitive-pins.mjs` names only packages whose
   every locked version `main`'s lockfile already held three days ago (the
   newest first-parent commit older than that, read from full history) and
-  holds the rest where they are; the run summary lists each held pin. A
-  failure fails the run. When `config/check-audit.mjs` still exits 1 after
+  holds the rest where they are. A named package whose new release pins a
+  held one lower would still move it back, so the script compares every
+  held pin with the lockfile before the update. It runs the update once more
+  without each named package whose new release asks for one with a range no
+  earlier copy declared, directly or through another changed package, and
+  fails if a held pin still moves. `--check` runs the same comparison after
+  the gated audit fix, whose changes are discarded when a held pin moved,
+  and after the floors, which then wait for a maintainer. The run summary
+  names the aged commit, how many packages were regenerated, each held pin
+  and each package held back. A failure, or a report missing a field, fails
+  the run. When `config/check-audit.mjs` still exits 1 after
   the gated audit fix, the fix runs once more without the window. If that
   retry changed the lockfile, the PR body says so and the PR is labelled
   `needs-manual-review`, never armed.
@@ -572,7 +581,8 @@ opens a PR when anything moved:
   refresh that changes `overrides` is titled
   `fix(deps): raise override floors for <GHSAs>`, so it releases. It arms
   only when every floor is an aged same-line release that does not keep a
-  `>=` override and no advisory is left without one. Any other result is
+  `>=` override, no advisory is left without one and no held pin moved
+  back. Any other result is
   labelled `needs-manual-review`. An advisory still unfixed after this step
   fails the PR's own `npm run audit` gate.
 - **An orphaned `allowScripts` pin is dropped, never rotated.** When

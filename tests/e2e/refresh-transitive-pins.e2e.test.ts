@@ -22,10 +22,20 @@ const CLI = fileURLToPath(new URL('../../scripts/refresh-transitive-pins.mjs', i
 const DAY_MS = 86_400_000;
 const GATE = ['--package-lock-only', '--ignore-scripts', '--min-release-age=3', '--min-release-age-exclude=@sergienko4/israeli-bank-scrapers'];
 
-/** The npm stand-in: logs its arguments and exits FAKE_NPM_STATUS. */
+/**
+ * The npm stand-in: logs its arguments and exits FAKE_NPM_STATUS. When
+ * FAKE_NPM_LOWER_WITH names a package it was asked to update, or is `*`, it
+ * writes the lockfile at FAKE_NPM_LOWERED first, as a parent release that
+ * pins a held package lower would.
+ */
 const FAKE_NPM = `
 const fs = require('node:fs');
-fs.appendFileSync(process.env.FAKE_NPM_LOG, process.argv.slice(2).join(' ') + '\\n');
+const args = process.argv.slice(2);
+fs.appendFileSync(process.env.FAKE_NPM_LOG, args.join(' ') + '\\n');
+const trigger = process.env.FAKE_NPM_LOWER_WITH;
+if (trigger !== undefined && (trigger === '*' || args.includes(trigger))) {
+  fs.copyFileSync(process.env.FAKE_NPM_LOWERED, 'package-lock.json');
+}
 process.exit(Number(process.env.FAKE_NPM_STATUS ?? '0'));
 `;
 
@@ -34,6 +44,16 @@ interface ICliRun {
   status: number | null;
   stdout: string;
   stderr: string;
+}
+
+/** How one CLI run is set up. */
+interface ICliOptions {
+  /** The exit status the fake npm returns. */
+  npmStatus?: number;
+  /** Extra environment variables. */
+  env?: Record<string, string>;
+  /** The CLI's arguments. */
+  args?: string[];
 }
 
 let work = '';
@@ -51,6 +71,31 @@ function git(args: string[], env: Record<string, string> = {}): string {
 }
 
 /**
+ * Renders a lockfile from its package entries.
+ *
+ * @param packages The entries by path, the root included.
+ * @returns The lockfile text.
+ */
+function lockText(packages: Record<string, unknown>): string {
+  return `${JSON.stringify({ name: 'root', lockfileVersion: 3, packages }, null, 2)}\n`;
+}
+
+/**
+ * Commits a lockfile, dated some days ago.
+ *
+ * @param text The lockfile text.
+ * @param daysAgo How long ago the commit was made.
+ * @returns The commit's SHA.
+ */
+function commitText(text: string, daysAgo: number): string {
+  writeFileSync(join(repo, 'package-lock.json'), text);
+  const date = new Date(Date.now() - daysAgo * DAY_MS).toISOString();
+  git(['add', 'package-lock.json']);
+  git(['commit', '-q', '-m', `lock ${String(daysAgo)}`], { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date });
+  return git(['rev-parse', 'HEAD']).trim();
+}
+
+/**
  * Commits a lockfile holding the given versions, dated some days ago.
  *
  * @param versions Locked version per top-level package.
@@ -59,22 +104,24 @@ function git(args: string[], env: Record<string, string> = {}): string {
  */
 function commitLock(versions: Record<string, string>, daysAgo: number): string {
   const packages = Object.fromEntries(Object.entries(versions).map(([name, version]) => [`node_modules/${name}`, { version }]));
-  writeFileSync(join(repo, 'package-lock.json'), `${JSON.stringify({ name: 'root', lockfileVersion: 3, packages: { '': {}, ...packages } }, null, 2)}\n`);
-  const date = new Date(Date.now() - daysAgo * DAY_MS).toISOString();
-  git(['add', 'package-lock.json']);
-  git(['commit', '-q', '-m', `lock ${String(daysAgo)}`], { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date });
-  return git(['rev-parse', 'HEAD']).trim();
+  return commitText(lockText({ '': {}, ...packages }), daysAgo);
 }
 
 /**
  * Runs the CLI in the scratch repository.
  *
- * @param npmStatus The exit status the fake npm returns.
+ * @param options The fake npm's exit status, extra environment and CLI arguments.
  * @returns The exit status and both streams.
  */
-function runCli(npmStatus = 0): ICliRun {
-  const env = { ...process.env, npm_execpath: join(work, 'fake-npm.cjs'), FAKE_NPM_LOG: join(work, 'npm-calls.log'), FAKE_NPM_STATUS: String(npmStatus) };
-  const res = spawnSync(process.execPath, [CLI], { cwd: repo, env, encoding: 'utf8', timeout: 30_000 });
+function runCli(options: ICliOptions = {}): ICliRun {
+  const env = {
+    ...process.env,
+    npm_execpath: join(work, 'fake-npm.cjs'),
+    FAKE_NPM_LOG: join(work, 'npm-calls.log'),
+    FAKE_NPM_STATUS: String(options.npmStatus ?? 0),
+    ...options.env,
+  };
+  const res = spawnSync(process.execPath, [CLI, ...(options.args ?? [])], { cwd: repo, env, encoding: 'utf8', timeout: 30_000 });
   if (res.error) throw res.error;
   return { status: res.status, stdout: res.stdout, stderr: res.stderr };
 }
@@ -113,7 +160,7 @@ describe('refresh-transitive-pins CLI', () => {
 
     expect(run.status).toBe(0);
     expect(npmCalls()).toEqual([['update', 'browserslist', ...GATE].join(' ')]);
-    expect(JSON.parse(run.stdout)).toEqual({ aged, named: 1, held: ['katex', 'semver'] });
+    expect(JSON.parse(run.stdout)).toEqual({ aged, named: 1, held: ['katex', 'semver'], deferred: [] });
   });
 
   it('runs no npm when every pin was locked inside the window', () => {
@@ -124,7 +171,7 @@ describe('refresh-transitive-pins CLI', () => {
 
     expect(run.status).toBe(0);
     expect(npmCalls()).toEqual([]);
-    expect(JSON.parse(run.stdout)).toEqual({ aged, named: 0, held: ['semver'] });
+    expect(JSON.parse(run.stdout)).toEqual({ aged, named: 0, held: ['semver'], deferred: [] });
   });
 
   it('fails when no commit is older than the window, as in a shallow clone', () => {
@@ -141,10 +188,108 @@ describe('refresh-transitive-pins CLI', () => {
   it('fails when npm fails, so the run never reads as nothing to refresh', () => {
     commitLock({ semver: '7.7.1' }, 10);
 
-    const run = runCli(1);
+    const run = runCli({ npmStatus: 1 });
 
     expect(run.status).toBe(1);
     expect(run.stdout).toBe('');
     expect(npmCalls()).toEqual([['update', 'semver', ...GATE].join(' ')]);
+  });
+});
+
+/** `p` and `s` were locked before the window; `c` 1.0.1, which `p` loads, inside it. */
+const HELD: Record<string, unknown> = {
+  '': { dependencies: { p: '^1.0.0', s: '^1.0.0' } },
+  'node_modules/p': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+  'node_modules/s': { version: '1.0.0' },
+  'node_modules/c': { version: '1.0.1' },
+};
+
+/** What regenerating `p` writes: its new release pins `c` back at 1.0.0. */
+const LOWERED: Record<string, unknown> = {
+  ...HELD,
+  'node_modules/p': { version: '1.1.0', dependencies: { c: '1.0.0' } },
+  'node_modules/c': { version: '1.0.0' },
+};
+
+describe('refresh-transitive-pins CLI holding pins in place', () => {
+  /**
+   * Commits the aged and current lockfiles and stages what npm writes when it lowers `c`.
+   *
+   * @returns The aged commit and the current lockfile text.
+   */
+  function stageLowering(): { aged: string; current: string } {
+    const aged = commitText(lockText({ ...HELD, 'node_modules/c': { version: '1.0.0' } }), 10);
+    const current = lockText(HELD);
+    commitText(current, 1);
+    writeFileSync(join(work, 'lowered.json'), lockText(LOWERED));
+    return { aged, current };
+  }
+
+  it('holds back, once, a package whose new release would move a held pin back', () => {
+    const { aged, current } = stageLowering();
+
+    const run = runCli({ env: { FAKE_NPM_LOWER_WITH: 'p', FAKE_NPM_LOWERED: join(work, 'lowered.json') } });
+
+    expect(run.status).toBe(0);
+    expect(npmCalls()).toEqual([['update', 'p', 's', ...GATE].join(' '), ['update', 's', ...GATE].join(' ')]);
+    expect(JSON.parse(run.stdout)).toEqual({ aged, named: 1, held: ['c'], deferred: ['p'] });
+    expect(readFileSync(join(repo, 'package-lock.json'), 'utf8')).toBe(current);
+  });
+
+  it('fails with the lockfile put back when a held pin still moves back without them', () => {
+    const { current } = stageLowering();
+
+    const run = runCli({ env: { FAKE_NPM_LOWER_WITH: '*', FAKE_NPM_LOWERED: join(work, 'lowered.json') } });
+
+    expect(run.status).toBe(1);
+    expect(run.stdout).toBe('');
+    expect(run.stderr).toContain('c 1.0.1 → 1.0.0 at node_modules/c');
+    expect(npmCalls()).toHaveLength(2);
+    expect(readFileSync(join(repo, 'package-lock.json'), 'utf8')).toBe(current);
+  });
+});
+
+describe('refresh-transitive-pins --check', () => {
+  /**
+   * Runs the check over a regenerated lockfile, against HELD as it stood before.
+   *
+   * @param after The regenerated lockfile's entries.
+   * @param report The pins report the held names are read from.
+   * @returns The run.
+   */
+  function check(after: Record<string, unknown>, report: unknown): ICliRun {
+    writeFileSync(join(work, 'before.json'), lockText(HELD));
+    writeFileSync(join(work, 'pins.json'), JSON.stringify(report));
+    writeFileSync(join(repo, 'package-lock.json'), lockText(after));
+    return runCli({ args: ['--check', join(work, 'before.json'), join(work, 'pins.json')] });
+  }
+
+  it('fails a lockfile that moved a held pin back, naming it', () => {
+    const run = check(LOWERED, { held: ['c'] });
+
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('c 1.0.1 → 1.0.0 at node_modules/c');
+    expect(npmCalls()).toEqual([]);
+  });
+
+  it('passes a lockfile that kept every held pin', () => {
+    expect(check(HELD, { held: ['c'] }).status).toBe(0);
+  });
+
+  it('fails when the pins report lacks the held list', () => {
+    expect(check(HELD, {}).status).toBe(1);
+  });
+
+  it.each([
+    ['a check missing its pins report', ['--check', 'before.json']],
+    ['a mistyped check', ['--chek', 'before.json', 'pins.json']],
+  ])('refuses %s without regenerating anything', (_case, args) => {
+    commitLock({ semver: '7.7.1' }, 10);
+
+    const run = runCli({ args });
+
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('usage');
+    expect(npmCalls()).toEqual([]);
   });
 });

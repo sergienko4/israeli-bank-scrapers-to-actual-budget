@@ -126,11 +126,13 @@ exit 0
 /**
  * Logs every call and the directory it ran in, prints the staged output and
  * exits FAKE_NODE_STATUS. FAKE_NODE_MANIFEST, when set, first overwrites
- * package.json the way a script that half-wrote the manifest would.
+ * package.json the way a script that half-wrote the manifest would. The
+ * held-pin check exits FAKE_NODE_CHECK_STATUS instead, 0 by default.
  */
 const FAKE_NODE = `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "\${FAKE_DIR}/node-calls.log"
 printf '%s\\n' "\${PWD}" >> "\${FAKE_DIR}/node-cwd.log"
+case "$*" in 'scripts/refresh-transitive-pins.mjs --check '*) exit "\${FAKE_NODE_CHECK_STATUS:-0}" ;; esac
 [ -z "\${FAKE_NODE_MANIFEST:-}" ] || printf '%s' "\${FAKE_NODE_MANIFEST}" > package.json
 cat "\${FAKE_DIR}/node-output"
 exit "\${FAKE_NODE_STATUS:-0}"
@@ -140,7 +142,8 @@ exit "\${FAKE_NODE_STATUS:-0}"
  * Logs every call; `npm install -g npm@X` records X as installed, and
  * `npm --version` reports it unless FAKE_NPM_VERSION overrides the answer.
  * An `npm audit` without `--min-release-age=` writes FAKE_NPM_UNGATED_LOCK,
- * when set, over package-lock.json, as a fix that took a younger release would.
+ * when set, over package-lock.json, as a fix that took a younger release would;
+ * one with it writes FAKE_NPM_GATED_LOCK, when set.
  */
 const FAKE_NPM = `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "\${FAKE_DIR}/npm-calls.log"
@@ -149,7 +152,7 @@ case "$1" in
   --version) if [ -n "\${FAKE_NPM_VERSION:-}" ]; then echo "\${FAKE_NPM_VERSION}"; else cat "\${FAKE_DIR}/npm-installed"; fi ;;
   audit)
     case " $* " in
-      *' --min-release-age='*) ;;
+      *' --min-release-age='*) [ -z "\${FAKE_NPM_GATED_LOCK:-}" ] || printf '%s' "\${FAKE_NPM_GATED_LOCK}" > package-lock.json ;;
       *) [ -z "\${FAKE_NPM_UNGATED_LOCK:-}" ] || printf '%s' "\${FAKE_NPM_UNGATED_LOCK}" > package-lock.json ;;
     esac ;;
 esac
@@ -481,6 +484,16 @@ function runStep(step: IStep, options: IRunOptions): IStepRun {
 function callsLogged(fake: string): string[] {
   const log = join(work, `${fake}-calls.log`);
   return existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [];
+}
+
+/**
+ * The held-pin check a step runs against a lockfile it saved first.
+ * @param run - The step run.
+ * @param snapshot - The saved lockfile's name in RUNNER_TEMP.
+ * @returns The node call, as the fake logs it.
+ */
+function heldCheck(run: IStepRun, snapshot: string): string {
+  return `scripts/refresh-transitive-pins.mjs --check ${run.temp}/${snapshot} ${run.temp}/pins.json`;
 }
 
 /**
@@ -995,6 +1008,7 @@ describe.skipIf(!CAN_RUN)('lockfile refresh release-age window', () => {
   const ungatedFix = 'audit fix --package-lock-only --ignore-scripts';
   const LOCK = '{"lockfileVersion":3}';
   const YOUNGER = '{"lockfileVersion":3,"younger":true}';
+  const FIXED = '{"lockfileVersion":3,"fixed":true}';
 
   /**
    * Runs the audit-fix step over a fixture lockfile and manifest.
@@ -1014,20 +1028,29 @@ describe.skipIf(!CAN_RUN)('lockfile refresh release-age window', () => {
     expect(checkout?.with?.['fetch-depth']).toBe(0);
   });
 
-  it('refreshes the pins through the planner alone and lists each held pin', () => {
-    const run = runStep(pins, { env: {}, nodeOutput: { aged: HEAD_SHA, named: 2, held: ['katex', 'semver'] } });
+  it('refreshes the pins through the planner alone and reports what it regenerated, held and deferred', () => {
+    const run = runStep(pins, { env: {}, nodeOutput: { aged: HEAD_SHA, named: 2, held: ['katex', 'semver'], deferred: ['p'] } });
 
     expect(run.status).toBe(0);
     expect(run.nodeCalls).toEqual(['scripts/refresh-transitive-pins.mjs']);
     expect(callsLogged('npm')).toEqual([]);
     expect(run.stepSummary).toBe(
-      '- katex: held, locked inside the release-age window\n- semver: held, locked inside the release-age window\n',
+      [
+        `- 2 package(s) regenerated against the lockfile at ${HEAD_SHA}`,
+        '- katex: held, locked inside the release-age window',
+        '- semver: held, locked inside the release-age window',
+        '- p: not regenerated, its new release would move a held pin back',
+        '',
+      ].join('\n'),
     );
   });
 
   it.each([
-    ['the planner fails', { FAKE_NODE_STATUS: '1' }, { aged: HEAD_SHA, named: 0, held: [] }],
-    ['its report lacks the held list', {}, { aged: HEAD_SHA, named: 0 }],
+    ['the planner fails', { FAKE_NODE_STATUS: '1' }, { aged: HEAD_SHA, named: 0, held: [], deferred: [] }],
+    ['its report lacks the held list', {}, { aged: HEAD_SHA, named: 0, deferred: [] }],
+    ['its report lacks the deferred list', {}, { aged: HEAD_SHA, named: 0, held: [] }],
+    ['its report lacks the aged commit', {}, { named: 0, held: [], deferred: [] }],
+    ['its report lacks the regenerated count', {}, { aged: HEAD_SHA, held: [], deferred: [] }],
   ])('fails the run when %s', (_case, env, nodeOutput) => {
     expect(runStep(pins, { env, nodeOutput }).status).not.toBe(0);
   });
@@ -1057,7 +1080,23 @@ describe.skipIf(!CAN_RUN)('lockfile refresh release-age window', () => {
 
     expect(run.status).toBe(0);
     expect(callsLogged('npm')).toEqual([gatedFix]);
-    expect(run.nodeCalls).toEqual(['config/check-audit.mjs']);
+    expect(run.nodeCalls).toEqual([heldCheck(run, 'updated.json'), 'config/check-audit.mjs']);
+    expect(run.outputs).toEqual({ ungated_fix: 'false' });
+    expect(lock).toBe(LOCK);
+  });
+
+  it('keeps a gated fix that leaves every held pin in place', () => {
+    const { run, lock } = fixAudit({ FAKE_NPM_GATED_LOCK: FIXED });
+
+    expect(run.status).toBe(0);
+    expect(lock).toBe(FIXED);
+  });
+
+  it('discards a gated fix that moves a held pin back, before the audit gate judges the tree', () => {
+    const { run, lock } = fixAudit({ FAKE_NPM_GATED_LOCK: FIXED, FAKE_NODE_CHECK_STATUS: '1' });
+
+    expect(run.status).toBe(0);
+    expect(run.nodeCalls).toEqual([heldCheck(run, 'updated.json'), 'config/check-audit.mjs']);
     expect(run.outputs).toEqual({ ungated_fix: 'false' });
     expect(lock).toBe(LOCK);
   });
@@ -1101,6 +1140,10 @@ describe.skipIf(!CAN_RUN)('lockfile refresh override floors', () => {
   const step = stepOf(REFRESH, 'refresh', 'floors');
   const floor = { package: 're2js', floor: '^2.8.7', kind: 'in-line', ghsas: ['GHSA-gg6h-894w-4m9c'] };
 
+  beforeEach(() => {
+    writeFileSync(join(work, 'package-lock.json'), '{"lockfileVersion":3}');
+  });
+
   it.each([
     ['an in-line floor', { floors: [floor], rejections: [], requiresReview: false }, 'true', 'true', 'false'],
     ['a fresh floor', { floors: [{ ...floor, kind: 'fresh' }], rejections: [], requiresReview: true }, 'true', 'true', 'true'],
@@ -1111,8 +1154,15 @@ describe.skipIf(!CAN_RUN)('lockfile refresh override floors', () => {
 
     expect(run.status).toBe(0);
     expect(run.outputs).toEqual({ planned: 'true', complete, overrides_changed: changed, requires_review: review });
-    expect(run.nodeCalls).toEqual(['scripts/plan-override-floors.mjs --apply']);
+    expect(run.nodeCalls).toEqual(['scripts/plan-override-floors.mjs --apply', heldCheck(run, 'pre-floors.json')]);
     expect(existsSync(join(run.temp, 'floors.json'))).toBe(true);
+  });
+
+  it('sends the floors to review when raising them moved a held pin back', () => {
+    const run = runStep(step, { env: { FAKE_NODE_CHECK_STATUS: '1' }, nodeOutput: { floors: [floor], rejections: [], requiresReview: false } });
+
+    expect(run.status).toBe(0);
+    expect(run.outputs).toEqual({ planned: 'true', complete: 'true', overrides_changed: 'true', requires_review: 'true' });
   });
 
   it.each([

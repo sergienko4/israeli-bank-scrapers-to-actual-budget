@@ -379,16 +379,28 @@ jobs:
       # main's lockfile already held one window ago (the newest first-parent
       # commit older than it). Any other pin would move back to an older
       # release under the window, so it is held where it is and listed in the
-      # step summary. Its one npm call passes the floor CLI's allow-list. A
-      # failure fails the run: a skipped update would read as "nothing
-      # changed" and retire open refreshes main does not carry. No token.
+      # step summary. A named package whose new release pins a held one lower
+      # would still move it back, so the script compares the result with the
+      # lockfile before it: such packages are held back once and listed as
+      # deferred, and a held pin that still moves fails the run. The summary
+      # also names the aged commit and how many packages were regenerated. Its
+      # one npm call passes the floor CLI's allow-list. A failure, or a report
+      # missing any of those fields, fails the run: a skipped update would
+      # read as "nothing changed" and retire open refreshes main does not
+      # carry. No token.
       - name: Refresh transitive pins
         id: pins
         run: |
           set -euo pipefail
           report="${RUNNER_TEMP}/pins.json"
           node scripts/refresh-transitive-pins.mjs > "${report}"
-          jq -r '.held[] | "- \(.): held, locked inside the release-age window"' "${report}" >> "${GITHUB_STEP_SUMMARY}"
+          jq -e '(.aged | type == "string") and (.named | type == "number")
+                 and (.held | type == "array") and (.deferred | type == "array")' "${report}" > /dev/null
+          {
+            jq -r '"- \(.named) package(s) regenerated against the lockfile at \(.aged)"' "${report}"
+            jq -r '.held[] | "- \(.): held, locked inside the release-age window"' "${report}"
+            jq -r '.deferred[] | "- \(.): not regenerated, its new release would move a held pin back"' "${report}"
+          } >> "${GITHUB_STEP_SUMMARY}"
 
       # Dependabot security updates only open a pull request when it can raise
       # a range, so a vulnerable transitive pin whose fix sits inside its
@@ -409,6 +421,11 @@ jobs:
       # lockfile's root entry declaring ranges package.json does not.
       #
       # The first pass takes only releases older than the release-age window.
+      # Like the update above, it can move a pin that step held back to an
+      # older release when it regenerates a parent, so
+      # `scripts/refresh-transitive-pins.mjs --check` compares its result
+      # with the lockfile before it. A pass that moved one, or could not be
+      # checked, is discarded before the audit gate judges the tree.
       # When the audit gate still fails after it (config/check-audit.mjs exits
       # 1), the fix may need a younger release, so it runs once more without
       # the window, under the same package.json rule (back to the gated
@@ -427,6 +444,10 @@ jobs:
           if ! git diff --quiet -- package.json; then
             echo '::warning::The lockfile-only audit fix wanted to edit package.json; discarding its changes. Raising a declared range is a reviewed change.'
             git checkout -- package.json
+            cp "${RUNNER_TEMP}/updated.json" package-lock.json
+          fi
+          if ! node scripts/refresh-transitive-pins.mjs --check "${RUNNER_TEMP}/updated.json" "${RUNNER_TEMP}/pins.json"; then
+            echo '::warning::The audit fix moved a pin held inside the release-age window back, or could not be checked; discarding its changes.'
             cp "${RUNNER_TEMP}/updated.json" package-lock.json
           fi
           status=0
@@ -490,14 +511,18 @@ jobs:
       # through the CLI's allow-list, so no install, `ci`, `exec` or `npx` can
       # run. `requires_review` is true when a floor is fresh, leaves its
       # locked line or keeps a `>=` override, or an advisory has no floor at
-      # all; the pull request step then labels instead of arming. Best effort
-      # like the audit-fix step: a failure restores both files and the refresh
-      # carries no floor. No token.
+      # all; the pull request step then labels instead of arming. Regenerating
+      # the floored packages can also move a pin the pins step held back to an
+      # older release; the floors are kept, since each closes an advisory, but
+      # `requires_review` is then true as well, as it is when that cannot be
+      # checked. Best effort like the audit-fix step: a failure restores both
+      # files and the refresh carries no floor. No token.
       - name: Raise override floors for out-of-range advisories
         id: floors
         run: |
           set -euo pipefail
           plan="${RUNNER_TEMP}/floors.json"
+          cp package-lock.json "${RUNNER_TEMP}/pre-floors.json"
           if ! node scripts/plan-override-floors.mjs --apply > "${plan}" \
             || ! jq -e '(.floors | type == "array") and (.rejections | type == "array")
                   and (.requiresReview | type == "boolean")' "${plan}" > /dev/null; then
@@ -506,11 +531,16 @@ jobs:
             { echo 'planned=false'; echo 'complete=false'; echo 'overrides_changed=false'; echo 'requires_review=false'; } >> "${GITHUB_OUTPUT}"
             exit 0
           fi
+          moved=false
+          if ! node scripts/refresh-transitive-pins.mjs --check "${RUNNER_TEMP}/pre-floors.json" "${RUNNER_TEMP}/pins.json"; then
+            moved=true
+            echo '::warning::Raising the override floors moved a pin held inside the release-age window back, or could not be checked; the pull request waits for a maintainer.'
+          fi
           {
             echo 'planned=true'
             echo "complete=$(jq '.rejections | length == 0' "${plan}")"
             echo "overrides_changed=$(jq '.floors | length > 0' "${plan}")"
-            echo "requires_review=$(jq '.requiresReview' "${plan}")"
+            echo "requires_review=$(jq --argjson moved "${moved}" '.requiresReview or $moved' "${plan}")"
           } >> "${GITHUB_OUTPUT}"
           {
             jq -r '.floors[] | "- \(.package): \(.floor) (\(.kind)) for \(.ghsas | join(", "))"' "${plan}"

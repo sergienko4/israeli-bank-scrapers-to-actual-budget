@@ -290,6 +290,65 @@ function crossesBreakingBoundary(change) {
   return fromKey !== toKey;
 }
 
+const SEMVER_PARTS = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
+const DIGITS = /^\d+$/;
+
+/** Orders two strings of digits by the numbers they spell, at any size. */
+function compareNumbers(a, b) {
+  const left = BigInt(a);
+  const right = BigInt(b);
+  if (left === right) return 0;
+  return left < right ? -1 : 1;
+}
+
+/**
+ * Orders two prerelease identifiers as semver does: numeric ones by value,
+ * below any alphanumeric one, and alphanumeric ones in ASCII order.
+ */
+function compareIdentifier(a, b) {
+  const aNumeric = DIGITS.test(a);
+  const bNumeric = DIGITS.test(b);
+  if (aNumeric && bNumeric) return compareNumbers(a, b);
+  if (aNumeric !== bNumeric) return aNumeric ? -1 : 1;
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+
+/**
+ * Orders two prerelease tags as semver does. A release, which has none,
+ * ranks above any of its prereleases; tags compare identifier by identifier,
+ * and one that runs on past an equal start ranks higher.
+ * See https://semver.org/#spec-item-11
+ */
+function comparePrerelease(a, b) {
+  if (a === b) return 0;
+  if (a === undefined) return 1;
+  if (b === undefined) return -1;
+  const left = a.split('.');
+  const right = b.split('.');
+  for (let index = 0; index < Math.min(left.length, right.length); index += 1) {
+    const order = compareIdentifier(left[index], right[index]);
+    if (order !== 0) return order;
+  }
+  return left.length - right.length;
+}
+
+/**
+ * Whether a pin moved to a lower release in semver precedence, where build
+ * metadata never orders. A version that does not parse counts as lower: an
+ * unknown move is never read as safe.
+ */
+function isLower(change) {
+  const from = SEMVER_PARTS.exec(change.from ?? '');
+  const to = SEMVER_PARTS.exec(change.to ?? '');
+  if (from === null || to === null) return true;
+  for (const part of [1, 2, 3]) {
+    const order = compareNumbers(to[part], from[part]);
+    if (order !== 0) return order < 0;
+  }
+  return comparePrerelease(to[4], from[4]) < 0;
+}
+
 /**
  * Indexes a lockfile by path: every entry, root included, and the version of
  * every non-root entry. The root records the project itself, so it has no
@@ -425,12 +484,12 @@ function priorVersions(before, priors, name) {
 }
 
 /**
- * Describes a consumer's copy of `name` when it crossed a breaking boundary
- * against any version an earlier copy of that consumer loaded.
+ * Describes a consumer's copy of `name` when `request.isChange` holds between
+ * any version an earlier copy of that consumer loaded and the one it loads now.
  *
  * A moved consumer can have several earlier copies that loaded different
- * majors, and nothing in the lockfile says which one npm kept. The check
- * fails closed: one earlier copy the new copy breaks from is enough, and the
+ * versions, and nothing in the lockfile says which one npm kept. The check
+ * fails closed: one earlier copy the change holds against is enough, and the
  * change reports that copy's version.
  */
 function consumerChange(before, after, request) {
@@ -438,19 +497,22 @@ function consumerChange(before, after, request) {
   if (target === undefined) return undefined;
   const to = target.version;
   const from = priorVersions(before, request.priors, request.name).find(
-    (prior) => prior !== to && crossesBreakingBoundary({ from: prior, to }),
+    (prior) => prior !== to && request.isChange({ from: prior, to }),
   );
   return from === undefined ? undefined : { path: target.path, from, to };
 }
 
-/** Lists majors that a consumer present before the refresh now loads. */
-function consumerMajors(before, after) {
+/**
+ * Lists the copies that consumers present before the refresh now load, where
+ * `isChange` holds against a copy an earlier copy of the consumer loaded.
+ */
+function consumerChanges(before, after, isChange) {
   const prior = { ...before, byName: versionsByName(before.versions) };
   const changes = [];
   for (const [consumer, afterEntry] of after.entries) {
     const priors = priorConsumers(prior, consumer, afterEntry);
     for (const name of new Set(declaredNames(afterEntry))) {
-      const change = consumerChange(prior, after, { consumer, priors, name });
+      const change = consumerChange(prior, after, { consumer, priors, name, isChange });
       if (change !== undefined) changes.push(change);
     }
   }
@@ -530,7 +592,7 @@ export function findMajorBumps(beforeText, afterText) {
     .filter((change) => before.versions.has(change.path) && after.versions.has(change.path))
     .filter(crossesBreakingBoundary);
   const relocated = relocatedMajors(before.versions, after.versions);
-  const consumer = consumerMajors(before, after);
+  const consumer = consumerChanges(before, after, crossesBreakingBoundary);
   return uniqueByPath([...repinned, ...relocated, ...consumer]).sort((a, b) =>
     a.path.localeCompare(b.path),
   );
@@ -584,6 +646,112 @@ export function planPinRefresh(agedText, currentText, exempt) {
     if (!exempt.includes(pkg) && !aged.has(release)) held.add(name);
   }
   return { update: [...names].filter((name) => !held.has(name)).sort(), held: [...held].sort() };
+}
+
+/**
+ * Lists the held pins a regeneration moved back: each copy of a held package
+ * that a dependant present before it now loads at a lower release than an
+ * earlier copy of that dependant loaded.
+ *
+ * `npm update <name>` re-resolves what the named package loads, so a parent's
+ * new release can pin a held package, which no command named, below the
+ * release it is held at: in place, or as an older copy nested under the
+ * parent. Dependants are compared as `findMajorBumps` compares them, so a
+ * held copy nothing loads any more is not reported when an older copy takes
+ * its folder. A version that does not parse counts as lower. Each path is
+ * listed once, sorted.
+ *
+ * @param {string} beforeText The lockfile before the regeneration.
+ * @param {string} afterText The regenerated lockfile.
+ * @param {readonly string[]} held The folder names held inside the release-age window.
+ * @returns {{ path: string, from: string | undefined, to: string | undefined }[]} One change per lowered copy.
+ */
+export function findLoweredPins(beforeText, afterText, held) {
+  const lowered = consumerChanges(lockIndex(beforeText), lockIndex(afterText), isLower);
+  return uniqueByPath(lowered)
+    .filter((change) => held.includes(packageNameFromPath(change.path)))
+    .sort((a, b) => a.path.localeCompare(b.path));
+}
+
+/** Lists the entries of `after`, the root aside, at a new path or a new version. */
+function changedEntries(before, after) {
+  return [...after.entries].filter(
+    ([path, entry]) => path !== '' && (!before.versions.has(path) || before.versions.get(path) !== entry.version),
+  );
+}
+
+/** The range an entry declares for `name`, from the first dependency field that names it. */
+function declaredRange(entry, name) {
+  const field = DEPENDENCY_FIELDS.find((candidate) => isRecord(entry?.[candidate]) && Object.hasOwn(entry[candidate], name));
+  return field === undefined ? undefined : entry[field][name];
+}
+
+/**
+ * Whether a changed entry declares `name` with a range no earlier copy of it
+ * declared, so its new release changed what it accepts. A package new to the
+ * lockfile has no earlier copy, so any range it declares is new.
+ */
+function asksAnew(before, [path, entry], name) {
+  const range = declaredRange(entry, name);
+  if (range === undefined) return false;
+  return !priorConsumers(before, path, entry).some((prior) => declaredRange(before.entries.get(prior), name) === range);
+}
+
+/** Adds to `names` each changed entry that asks anew for one of them, until none is added. */
+function closeOverPullers(names, changed, before) {
+  const closed = new Set(names);
+  let grown = true;
+  while (grown) {
+    grown = false;
+    for (const change of changed) {
+      const name = packageNameFromPath(change[0]);
+      if (closed.has(name) || ![...closed].some((pulled) => asksAnew(before, change, pulled))) continue;
+      closed.add(name);
+      grown = true;
+    }
+  }
+  return closed;
+}
+
+/**
+ * Lists the packages an update named whose regeneration pulled a lowered
+ * pin: each changed copy whose new release asks for the lowered package with
+ * a range no earlier copy of it declared, then each changed copy that asks
+ * anew for one of those, and so on.
+ *
+ * A copy changed when it sits at a new path or a new version. `npm update`
+ * re-resolves what a named package loads, so a named package that pulls the
+ * lowered one only through another changed package is held back with it. A
+ * package whose new release still asks for it as before did not pull it, and
+ * neither did one that loads it unchanged. Sorted.
+ *
+ * @param {string} beforeText The lockfile before the regeneration.
+ * @param {string} afterText The regenerated lockfile.
+ * @param {{ update: readonly string[], lowered: readonly { path: string }[] }} request The names the update named and the pins it moved back.
+ * @returns {string[]} The named packages to leave out of a retry.
+ */
+export function holdBackFor(beforeText, afterText, request) {
+  const before = lockIndex(beforeText);
+  const changed = changedEntries(before, lockIndex(afterText));
+  const pulling = closeOverPullers(
+    request.lowered.map((change) => packageNameFromPath(change.path)),
+    changed,
+    { ...before, byName: versionsByName(before.versions) },
+  );
+  return request.update.filter((name) => pulling.has(name)).sort();
+}
+
+/**
+ * Renders held pins a regeneration moved back on one line: the package, the
+ * move and the folder of each, `; `-separated.
+ *
+ * @param {readonly { path: string, from: string | undefined, to: string | undefined }[]} lowered The pins moved back.
+ * @returns {string} The rendered pins.
+ */
+export function formatLoweredPins(lowered) {
+  return lowered
+    .map(({ path, from, to }) => `${packageNameFromPath(path)} ${from ?? 'unversioned'} → ${to ?? 'unversioned'} at ${path}`)
+    .join('; ');
 }
 
 /** Describes one pin movement in a form a reviewer can scan without the diff. */

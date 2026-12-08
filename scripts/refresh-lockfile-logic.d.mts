@@ -125,3 +125,18 @@ export interface IPinRefreshPlan {
 
 /** Splits the current lockfile's packages into those to regenerate and those locked inside the release-age window. */
 export function planPinRefresh(agedText: string, currentText: string, exempt: readonly string[]): IPinRefreshPlan;
+
+/** Lists the held pins a regeneration moved back, one per copy a dependant now loads at a lower release. */
+export function findLoweredPins(beforeText: string, afterText: string, held: readonly string[]): IVersionChange[];
+
+/** The packages a regeneration named, and the held pins it moved back. */
+export interface IHoldBackRequest {
+  update: readonly string[];
+  lowered: readonly IVersionChange[];
+}
+
+/** Lists the named packages whose new release asks anew for a lowered pin, directly or through another changed package. */
+export function holdBackFor(beforeText: string, afterText: string, request: IHoldBackRequest): string[];
+
+/** Renders held pins a regeneration moved back on one line. */
+export function formatLoweredPins(lowered: readonly IVersionChange[]): string;
