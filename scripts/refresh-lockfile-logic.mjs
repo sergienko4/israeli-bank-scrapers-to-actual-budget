@@ -75,18 +75,23 @@ function packageEntries(lockText) {
 }
 
 /**
- * Reads the version a lockfile entry records, as text. A value that is not a
- * string is kept as its JSON text, which never parses as a version, so a
- * malformed entry is compared and reported as written: never coerced into a
- * release, read as missing or left to throw. An entry with no version, or no
+ * Reads the version a lockfile entry records. An entry with no version, or no
  * entry at all, reads as `undefined`.
  *
+ * npm writes every version as a string, so any other value means the lockfile
+ * is corrupt, and it is refused just as `parseLockfile` refuses invalid JSON.
+ * No reading of such a value is safe: coerced, `["1.0.2"]` passes as a
+ * release; as text, `2` equals the string `"2"`; as missing, two different
+ * values compare equal.
+ *
  * @param {Record<string, unknown> | undefined} entry The lockfile entry.
+ * @param {string} path The entry's lockfile path, named in the error.
  * @returns {string | undefined} The recorded version.
  */
-function recordedVersion(entry) {
+function recordedVersion(entry, path) {
   const version = entry?.version;
-  return version === undefined || typeof version === 'string' ? version : JSON.stringify(version);
+  if (version === undefined || typeof version === 'string') return version;
+  throw new Error(`package-lock.json records a version that is not a string at ${JSON.stringify(path)}`);
 }
 
 /**
@@ -278,7 +283,7 @@ export function auditLockfile(lockText) {
 function versionIndex(lockText, wantDev) {
   const named = packageEntries(lockText).filter(([path]) => path !== '');
   const matching = named.filter(([, entry]) => (entry.dev === true) === wantDev);
-  return new Map(matching.map(([path, entry]) => [path, recordedVersion(entry)]));
+  return new Map(matching.map(([path, entry]) => [path, recordedVersion(entry, path)]));
 }
 
 /** Lists every path whose pinned version differs between two indexes. */
@@ -414,7 +419,7 @@ function movesBack(from, to) {
 function lockIndex(lockText) {
   const entries = new Map(packageEntries(lockText));
   const named = [...entries].filter(([path]) => path !== '');
-  return { entries, versions: new Map(named.map(([path, entry]) => [path, recordedVersion(entry)])) };
+  return { entries, versions: new Map(named.map(([path, entry]) => [path, recordedVersion(entry, path)])) };
 }
 
 /** Every field through which a lockfile entry declares a package it loads. */
@@ -490,7 +495,7 @@ function resolvedCopy(index, consumerPath, name) {
   if (found === undefined) return undefined;
   const path = followLink(index.entries, found) ?? found;
   const entry = index.entries.get(path);
-  return { path, version: recordedVersion(entry), pkg: installedPackage(path, entry) };
+  return { path, version: recordedVersion(entry, path), pkg: installedPackage(path, entry) };
 }
 
 /**
@@ -546,7 +551,7 @@ function priorConsumers(before, consumer, afterEntry) {
   const copies = before.byName.get(installedPackage(consumer, afterEntry));
   if (copies === undefined) return [];
   const inFolder = copiesInFolder(copies, packageNameFromPath(consumer));
-  return closestCopies(inFolder.size > 0 ? inFolder : copies, recordedVersion(afterEntry));
+  return closestCopies(inFolder.size > 0 ? inFolder : copies, recordedVersion(afterEntry, consumer));
 }
 
 /** Whether moving from version `from` to `to` crosses a breaking boundary. */
@@ -787,6 +792,9 @@ export function findMajorBumps(beforeText, afterText) {
  * package under another name) and its version. The root, workspace folders,
  * links, entries without a version and bundled copies are skipped: a bundled
  * copy ships inside its parent's tarball, so `npm update` never resolves it.
+ * A copy whose version is not a string is refused, as `recordedVersion`
+ * refuses it, rather than skipped: a held package must never drop out of the
+ * checks unseen.
  *
  * @param {string} lockText The raw lockfile.
  * @returns {{ name: string, release: string, pkg: string }[]} One item per locked copy, `release` as `pkg@version`.
@@ -794,7 +802,7 @@ export function findMajorBumps(beforeText, afterText) {
 function lockedCopies(lockText) {
   return packageEntries(lockText)
     .filter(([path, entry]) => path.includes('node_modules/') && entry.link !== true && entry.inBundle !== true)
-    .filter(([, entry]) => typeof entry.version === 'string')
+    .filter(([path, entry]) => recordedVersion(entry, path) !== undefined)
     .map(([path, entry]) => {
       const name = packageNameFromPath(path);
       const pkg = typeof entry.name === 'string' ? entry.name : name;

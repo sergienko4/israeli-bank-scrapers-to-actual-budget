@@ -260,6 +260,17 @@ describe('summarize-refresh CLI', () => {
     expect(run.stderr).toContain('is not valid JSON');
   });
 
+  it('fails without output when a lockfile records a version that is not a string', () => {
+    const before = writeLockfile({ 'node_modules/c': { version: '2' } });
+    const after = writeLockfile({ 'node_modules/c': { version: 2 } });
+
+    const run = runCli([before, after]);
+
+    expect(run.status).toBe(1);
+    expect(run.stdout).toBe('');
+    expect(run.stderr).toContain('records a version that is not a string at "node_modules/c"');
+  });
+
   it('fails without output on an unknown flag', () => {
     const lockfile = writeLockfile({});
 
