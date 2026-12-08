@@ -469,6 +469,23 @@ function priorConsumers(before, consumer, afterEntry) {
 }
 
 /**
+ * Lists the earlier copies a consumer is compared with when checking held
+ * pins: those `priorConsumers` matches, except that a folder which held
+ * another release line gives way to the consumer's own earlier copies on its
+ * line, the same version first. npm hoisted one of those into the folder that
+ * line left, and the release that left says nothing about what this one
+ * loads. With no earlier copy on its line, the folder's earlier occupant is
+ * still the one compared, so a new major moved in place is not missed. The
+ * copies it picks are among those `asksAnew` matches.
+ */
+function loweringPriors(before, consumer, afterEntry) {
+  const copies = before.byName.get(packageNameFromPath(consumer)) ?? new Map();
+  const onLine = sameLineCopies(copies, afterEntry.version);
+  const lineLeft = before.entries.has(consumer) && onLine.length > 0 && !onLine.includes(consumer);
+  return lineLeft ? (copies.get(afterEntry.version) ?? onLine) : priorConsumers(before, consumer, afterEntry);
+}
+
+/**
  * Lists the versions of `name` that earlier copies of a consumer loaded.
  *
  * Only copies that declared `name` count: a dependency the refresh added has
@@ -515,12 +532,13 @@ function dependencyEdges(after, priorsOf) {
 
 /**
  * Lists the copies that consumers present before the refresh now load, where
- * `isChange` holds against a copy an earlier copy of the consumer loaded.
+ * `policy.isChange` holds against a copy that an earlier copy of the
+ * consumer, as `policy.priorsOf` matches them, loaded.
  */
-function consumerChanges(before, after, isChange) {
+function consumerChanges(before, after, policy) {
   const prior = { ...before, byName: versionsByName(before.versions) };
-  return dependencyEdges(after, (consumer, afterEntry) => priorConsumers(prior, consumer, afterEntry))
-    .map((edge) => consumerChange(before, after, { ...edge, isChange }))
+  return dependencyEdges(after, (consumer, afterEntry) => policy.priorsOf(prior, consumer, afterEntry))
+    .map((edge) => consumerChange(before, after, { ...edge, isChange: policy.isChange }))
     .filter((change) => change !== undefined);
 }
 
@@ -597,7 +615,7 @@ export function findMajorBumps(beforeText, afterText) {
     .filter((change) => before.versions.has(change.path) && after.versions.has(change.path))
     .filter(crossesBreakingBoundary);
   const relocated = relocatedMajors(before.versions, after.versions);
-  const consumer = consumerChanges(before, after, crossesBreakingBoundary);
+  const consumer = consumerChanges(before, after, { isChange: crossesBreakingBoundary, priorsOf: priorConsumers });
   return uniqueByPath([...repinned, ...relocated, ...consumer]).sort((a, b) =>
     a.path.localeCompare(b.path),
   );
@@ -762,8 +780,10 @@ function supplantingCopies(before, after, held) {
  * patch of a `0.x` release. An older copy a new package nests beside a held
  * one that stays or rises, a held copy npm moved to another folder and a
  * release every dependant of which moved up are not reported. A move to
- * another line is left to the dependants present before. Dependants are
- * compared as `findMajorBumps` compares them. A version that does not parse
+ * another line is left to the dependants present before. A dependant is
+ * matched to its earlier copies as `findMajorBumps` matches it, except that
+ * one in a folder another release line of it left is matched to its earlier
+ * copies on its own line, when it has any. A version that does not parse
  * counts as lower. Each path is listed once, sorted.
  *
  * @param {string} beforeText The lockfile before the regeneration.
@@ -774,7 +794,10 @@ function supplantingCopies(before, after, held) {
 export function findLoweredPins(beforeText, afterText, held) {
   const before = lockIndex(beforeText);
   const after = lockIndex(afterText);
-  const lowered = [...consumerChanges(before, after, isLower), ...supplantingCopies(before, after, held)];
+  const lowered = [
+    ...consumerChanges(before, after, { isChange: isLower, priorsOf: loweringPriors }),
+    ...supplantingCopies(before, after, held),
+  ];
   return uniqueByPath(lowered)
     .filter((change) => held.includes(packageNameFromPath(change.path)))
     .sort((a, b) => a.path.localeCompare(b.path));
