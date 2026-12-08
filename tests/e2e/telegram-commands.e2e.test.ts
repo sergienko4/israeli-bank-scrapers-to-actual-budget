@@ -344,12 +344,28 @@ describe.runIf(HAS_TELEGRAM)('Telegram Commands E2E', () => {
     expect(collector.messageIds).toHaveLength(2);
   }, 60_000);
 
-  it('downloads a receipt photo again when its first download fails, without restarting the import', async () => {
+  it.each([
+    {
+      failure: 'its first download fails',
+      failFirstTry: (notifier: TelegramNotifier): void => {
+        vi.spyOn(notifier, 'downloadPhoto').mockResolvedValueOnce(fail('Photo download failed: 502'));
+      },
+      receiptsShown: 1,
+    },
+    {
+      failure: 'its menu fails to send',
+      failFirstTry: (notifier: TelegramNotifier): void => {
+        vi.spyOn(notifier, 'sendInlineMenu').mockResolvedValueOnce(fail('sendInlineMenu error: 502'));
+      },
+      // The receipt is shown before its menu, so the retry shows it again.
+      receiptsShown: 2,
+    },
+  ])('downloads a receipt photo again when $failure, without restarting the import', async ({ failFirstTry, receiptsShown }) => {
     collector.startCapturing();
     const notifier = new TelegramNotifier(config);
     const download = vi.spyOn(notifier, 'downloadPhoto')
-      .mockResolvedValueOnce(fail('Photo download failed: 502'))
       .mockResolvedValue(succeed(readFileSync(RECEIPT_FIXTURE)));
+    failFirstTry(notifier);
     const receiptHandler = new ReceiptImportHandler({
       ocr: new ReceiptOcrService(), notifier, telegramNotifier: notifier, api: createE2eReceiptApi(),
     });
@@ -381,7 +397,7 @@ describe.runIf(HAS_TELEGRAM)('Telegram Commands E2E', () => {
     expect(offsets).toEqual([0, 202, 203]);
     expect(download.mock.calls).toEqual([['e2e-receipt'], ['e2e-receipt']]);
     expect(collector.sentTexts.filter((text) => text.startsWith('📸 Send a photo'))).toHaveLength(1);
-    expect(collector.sentTexts.filter((text) => text.includes('Receipt detected'))).toHaveLength(1);
+    expect(collector.sentTexts.filter((text) => text.includes('Receipt detected'))).toHaveLength(receiptsShown);
     expect(collector.sentTexts.filter((text) => text.includes('Select account'))).toHaveLength(1);
     expect(collector.sentTexts.some((text) => text.includes('Use /import_receipt first'))).toBe(false);
     expect(collector.sentTexts).not.toContain(SKIP_NOTICE);
