@@ -819,6 +819,37 @@ describe('planPinRefresh', () => {
     expect(planPinRefresh(lock, lock, [])).toEqual({ update: [], held: [] });
   });
 
+  it('judges an npm: alias by the package it installs and names it by its folder', () => {
+    const aged = lockfile({ 'node_modules/foo': { name: 'pkg-a', version: '1.0.0' } });
+    const current = lockfile({
+      'node_modules/foo': { name: 'pkg-b', version: '1.0.0' },
+      'node_modules/pkg-a': { version: '1.0.0' },
+    });
+    expect(planPinRefresh(aged, current, [])).toEqual({ update: ['pkg-a'], held: ['foo'] });
+  });
+
+  it('applies the exemption to the package an alias installs, not to its folder name', () => {
+    const current = lockfile({
+      'node_modules/fork': { name: ALWAYS_AGE_EXEMPT, version: '8.1.0' },
+      [`node_modules/${ALWAYS_AGE_EXEMPT}`]: { name: 'impostor', version: '1.0.0' },
+    });
+    expect(planPinRefresh(lockfile({}), current, [ALWAYS_AGE_EXEMPT])).toEqual({
+      update: ['fork'],
+      held: [ALWAYS_AGE_EXEMPT],
+    });
+  });
+
+  it('ignores bundled copies, which ship inside their parent and npm update never resolves', () => {
+    const aged = lockfile({ 'node_modules/chalk': { version: '4.1.2' }, 'node_modules/parent': { version: '2.0.0' } });
+    const current = lockfile({
+      'node_modules/chalk': { version: '4.1.2' },
+      'node_modules/parent': { version: '2.1.0' },
+      'node_modules/parent/node_modules/chalk': { version: '5.0.0', inBundle: true },
+      'node_modules/parent/node_modules/only-bundled': { version: '1.0.0', inBundle: true },
+    });
+    expect(planPinRefresh(aged, current, [])).toEqual({ update: ['chalk'], held: ['parent'] });
+  });
+
   it('names each package once, sorted, keeping scoped names whole', () => {
     const lock = lockfile({
       'node_modules/zod': { version: '3.0.0' },
