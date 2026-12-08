@@ -147,13 +147,15 @@ function isWorkspacePath(entryPath) {
 /**
  * Names the package installed at a lockfile path: its folder name or, for an
  * `npm:` alias, the package recorded on its entry. A path outside
- * `node_modules`, such as a workspace folder, is named by its path: its
- * version is the project's own, never a release of a registry package that
- * shares its name.
+ * `node_modules`, such as a workspace folder, is named by its path behind a
+ * `workspace:` prefix, which no registry name can carry (an npm name is
+ * URL-safe, so it never holds `:`). A workspace's version and dependencies
+ * are the project's own, never a release of a registry package, even one
+ * whose name matches the workspace's root-level folder.
  */
 function installedPackage(entryPath, entry) {
-  const isAlias = !isWorkspacePath(entryPath) && typeof entry?.name === 'string';
-  return isAlias ? entry.name : packageNameFromPath(entryPath);
+  if (isWorkspacePath(entryPath)) return `workspace:${entryPath}`;
+  return typeof entry?.name === 'string' ? entry.name : packageNameFromPath(entryPath);
 }
 
 /**
@@ -611,14 +613,14 @@ function relocatedMajors(before, after) {
  * the folder it points at, so a workspace or `file:` dependency is judged by
  * the version it actually installs. A copy is identified by the package
  * installed there: an `npm:` alias by the package it installs, a workspace
- * folder by its path. So a dependant that swaps a dependency for an alias of
- * the same package, or back, is compared across the swap, unless it already
- * loaded the new major under another name. A dependant that swaps a
- * workspace for a registry copy under the same name, or back, is listed
- * whatever the versions: a workspace's version is never a release of the
- * registry package. A brand-new package has nothing
- * to break from and is not listed; neither is a removal. Each path is listed
- * once.
+ * folder by its path, kept apart from every registry name even when a
+ * root-level folder shares one. So a dependant that swaps a dependency for
+ * an alias of the same package, or back, is compared across the swap,
+ * unless it already loaded the new major under another name. A dependant
+ * that swaps a workspace for a registry copy under the same name, or back,
+ * is listed whatever the versions: a workspace's version is never a release
+ * of the registry package. A brand-new package has nothing to break from
+ * and is not listed; neither is a removal. Each path is listed once.
  */
 export function findMajorBumps(beforeText, afterText) {
   const before = lockIndex(beforeText);

@@ -1523,6 +1523,68 @@ describe('findMajorBumps', () => {
 
   it.each([
     [
+      'a major the workspace version would hide is flagged',
+      {
+        c: { name: 'c', version: '2.1.0' },
+        'node_modules/p': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+        'node_modules/p/node_modules/c': { version: '1.0.0' },
+      },
+      {
+        c: { name: 'c', version: '2.1.0' },
+        'node_modules/n': { version: '1.0.0', dependencies: { vendor: 'npm:c@~2.0.0' } },
+        'node_modules/p': { version: '1.1.0', dependencies: { c: '^1.0.0', n: '^1.0.0' } },
+        'node_modules/p/node_modules/c': { version: '1.0.0' },
+        'node_modules/vendor': { name: 'c', version: '2.0.0' },
+      },
+      [{ path: 'node_modules/vendor', from: '1.0.0', to: '2.0.0' }],
+    ],
+    [
+      'a registry copy new to the tree is not compared with it',
+      {
+        c: { name: 'c', version: '1.0.0' },
+        'node_modules/p': { version: '1.0.0' },
+      },
+      {
+        c: { name: 'c', version: '1.0.0' },
+        'node_modules/n': { version: '1.0.0', dependencies: { c: '^2.0.0' } },
+        'node_modules/n/node_modules/c': { version: '2.0.0' },
+        'node_modules/p': { version: '1.1.0', dependencies: { n: '^1.0.0' } },
+      },
+      [],
+    ],
+    [
+      'a registry dependant new to the tree is not compared with it',
+      {
+        c: { name: 'c', version: '1.0.0', dependencies: { d: '^1.0.0' } },
+        'node_modules/d': { version: '1.0.0' },
+        'node_modules/p': { version: '1.0.0', dependencies: { d: '^2.0.0' } },
+        'node_modules/p/node_modules/d': { version: '2.0.0' },
+      },
+      {
+        c: { name: 'c', version: '1.0.0', dependencies: { d: '^1.0.0' } },
+        'node_modules/d': { version: '1.0.0' },
+        'node_modules/n': { version: '1.0.0', dependencies: { c: '^1.2.0' } },
+        'node_modules/n/node_modules/c': { version: '1.2.0', dependencies: { d: '^2.0.0' } },
+        'node_modules/n/node_modules/d': { version: '2.0.0' },
+        'node_modules/p': { version: '1.1.0', dependencies: { d: '^2.0.0', n: '^1.0.0' } },
+        'node_modules/p/node_modules/d': { version: '2.0.0' },
+      },
+      [],
+    ],
+  ])('keeps workspace c at path c apart from registry package c: %s', (_case, before, after, bumps) => {
+    // A workspace in root-level folder c is recorded at path c, the name
+    // registry package c goes by. Its version is the project's own.
+    const kept = {
+      '': { name: 'root', dependencies: { p: '^1.0.0' } },
+      'node_modules/c': { link: true, resolved: 'c' },
+    };
+    expect(findMajorBumps(lockfile({ ...kept, ...before }), lockfile({ ...kept, ...after }))).toEqual(
+      bumps,
+    );
+  });
+
+  it.each([
+    [
       'an npm: alias of it',
       { vendor: 'npm:c@^2.0.0' },
       { 'node_modules/vendor': { name: 'c', version: '2.0.0' } },
