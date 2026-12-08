@@ -1814,6 +1814,39 @@ describe('PortalApp push devices', () => {
     vi.useRealTimers();
   });
 
+  it.each([
+    ['the same phone, when the removal fails', [PHONE, BROWSER], false, PHONE.id],
+    ['a remaining phone, when the removal succeeds', [PHONE, BROWSER], true, BROWSER.id],
+    ['the panel heading, when no phone is left', [PHONE], true, null],
+  ] as const)('keeps keyboard focus in the panel: on %s', async (_case, devices, isRemoved, focusedId) => {
+    state.devices = [...devices];
+    state.removeDeviceOk = isRemoved;
+    await openPortalSection();
+    vi.useFakeTimers();
+    const remove = query(`[data-device="${PHONE.id}"] button`) as HTMLButtonElement;
+    remove.focus();
+    remove.click();
+    await vi.advanceTimersByTimeAsync(50);
+    const expected = focusedId === null ? byId('device-title') : query(`[data-device="${focusedId}"] button`);
+    expect(document.activeElement).toBe(expected);
+    await vi.advanceTimersByTimeAsync(3000);
+    vi.useRealTimers();
+  });
+
+  it('leaves keyboard focus where the user moved it while a removal ran', async () => {
+    state.devices = [PHONE, BROWSER];
+    await openPortalSection();
+    vi.useFakeTimers();
+    const remove = query(`[data-device="${PHONE.id}"] button`) as HTMLButtonElement;
+    remove.focus();
+    remove.click();
+    byId('save').focus();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(document.activeElement).toBe(byId('save'));
+    await vi.advanceTimersByTimeAsync(3000);
+    vi.useRealTimers();
+  });
+
   it('keeps a removed phone out when an older reload answers last', async () => {
     state.devices = [PHONE, BROWSER];
     await openPortalSection();
