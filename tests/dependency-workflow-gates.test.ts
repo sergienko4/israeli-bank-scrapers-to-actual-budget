@@ -1134,6 +1134,15 @@ describe.skipIf(!CAN_RUN)('lockfile refresh release-age window', () => {
     expect(lock).toBe(LOCK);
     expect(run.gitCalls.filter((call) => call === 'checkout -- package.json')).toHaveLength(2);
   });
+
+  it('discards a retry that moves a held pin back and keeps the gated lockfile', () => {
+    const { run, lock } = fixAudit({ FAKE_NODE_STATUS: '1', FAKE_NPM_UNGATED_LOCK: YOUNGER, FAKE_NODE_CHECK_STATUS: '1' });
+
+    expect(run.status).toBe(0);
+    expect(run.nodeCalls).toEqual([heldCheck(run, 'updated.json'), 'config/check-audit.mjs', heldCheck(run, 'gated.json')]);
+    expect(run.outputs).toEqual({ ungated_fix: 'false' });
+    expect(lock).toBe(LOCK);
+  });
 });
 
 describe.skipIf(!CAN_RUN)('lockfile refresh override floors', () => {

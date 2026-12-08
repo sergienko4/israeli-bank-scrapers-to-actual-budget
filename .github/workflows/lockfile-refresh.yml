@@ -428,11 +428,11 @@ jobs:
       # checked, is discarded before the audit gate judges the tree.
       # When the audit gate still fails after it (config/check-audit.mjs exits
       # 1), the fix may need a younger release, so it runs once more without
-      # the window, under the same package.json rule (back to the gated
-      # pass's lockfile). If that retry changed the lockfile, `ungated_fix`
-      # is true: the summary says so and the pull request is labelled
-      # needs-manual-review, never armed. An audit that produced no report
-      # skips the retry.
+      # the window, under the same package.json and held-pin rules, compared
+      # with and put back to the gated pass's lockfile. If that retry changed
+      # the lockfile, `ungated_fix` is true: the summary says so and the pull
+      # request is labelled needs-manual-review, never armed. An audit that
+      # produced no report skips the retry.
       - name: Apply non-breaking audit fixes
         id: audit_fix
         run: |
@@ -461,6 +461,10 @@ jobs:
             if ! git diff --quiet -- package.json; then
               echo '::warning::The audit fix without the release-age window wanted to edit package.json; discarding its changes.'
               git checkout -- package.json
+              cp "${RUNNER_TEMP}/gated.json" package-lock.json
+            fi
+            if ! node scripts/refresh-transitive-pins.mjs --check "${RUNNER_TEMP}/gated.json" "${RUNNER_TEMP}/pins.json"; then
+              echo '::warning::The audit fix without the release-age window moved a pin held inside it back, or could not be checked; discarding its changes.'
               cp "${RUNNER_TEMP}/gated.json" package-lock.json
             fi
             if ! cmp -s package-lock.json "${RUNNER_TEMP}/gated.json"; then

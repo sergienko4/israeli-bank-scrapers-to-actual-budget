@@ -546,7 +546,8 @@ opens a PR when anything moved:
   names the aged commit, how many packages were regenerated, each held pin
   and each package held back. A failure, or a report missing a field, fails
   the run. When `config/check-audit.mjs` still exits 1 after
-  the gated audit fix, the fix runs once more without the window. If that
+  the gated audit fix, the fix runs once more without the window, and is
+  discarded, too, when a held pin moved. If that
   retry changed the lockfile, the PR body says so and the PR is labelled
   `needs-manual-review`, never armed.
 - **An exact pin gets an `overrides` floor.** When a parent pins a vulnerable

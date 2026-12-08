@@ -88,7 +88,8 @@ policy file at all. The advisory could only be cleared by moving the pin.
 > one wait for a maintainer.
 > When the audit gate still fails after the gated `npm audit fix`,
 > the fix runs once more without the window: an advisory fix may need a
-> younger release. A lockfile that retry changed is labelled
+> younger release. That retry is discarded, too, if it moves a held pin
+> back, and a lockfile it changed is labelled
 > `needs-manual-review` and never armed. `lockfile-sync.yml` stays ungated on
 > purpose: a maintainer runs it on their own pull request, it holds no secret
 > and never pushes, and a window there would fail a deliberately fresh
