@@ -659,24 +659,31 @@ function lineKey(name, version) {
   return line === undefined ? undefined : `${name}@${line}`;
 }
 
+/** Indexes a regeneration so that each consumer can be matched to its earlier copies. */
+function copyIndex(before, after) {
+  return { before: { ...before, byName: versionsByName(before.versions) }, after, left: versionsByName(after.versions) };
+}
+
 /**
  * Lists the earlier copies a consumer stands for when its held dependencies
- * are judged, matched much as `priorConsumers` matches them for `holdBackFor`:
- * the consumer itself when its path held the same release line, else every
- * copy of its name on that line, else the copies of its name on other lines
- * that left their folder or changed there. Unlike `priorConsumers`, a copy on
- * another line that stayed never matches: a new major beside it counts as
- * newly loading what it loads, which is the side that reports.
+ * are judged: the consumer itself when its path held the same release line,
+ * else every copy of its name on that line, as `priorConsumers` matches them,
+ * else the copies of its name on release lines no copy holds any more. A copy
+ * on a line some copy still holds never matches, so a new major beside an old
+ * one counts as newly loading what it loads, which is the side that reports.
+ * `asksAnew` also matches this way, so the hold-back can follow such a major.
  */
 function movedFrom(index, consumer) {
-  const { before, after, byName } = index;
+  const { before, after, left } = index;
   const line = breakingKey(after.versions.get(consumer));
   const onLine = (path) => breakingKey(before.versions.get(path)) === line;
   if (before.entries.has(consumer) && onLine(consumer)) return [consumer];
-  const copies = [...(byName.get(packageNameFromPath(consumer))?.values() ?? [])].flat();
+  const name = packageNameFromPath(consumer);
+  const copies = [...(before.byName.get(name)?.values() ?? [])].flat();
   const sameLine = copies.filter(onLine);
   if (sameLine.length > 0) return sameLine;
-  return copies.filter((path) => after.versions.get(path) !== before.versions.get(path));
+  const remaining = new Set([...(left.get(name)?.keys() ?? [])].map(breakingKey));
+  return copies.filter((path) => !remaining.has(breakingKey(before.versions.get(path))));
 }
 
 /**
@@ -685,7 +692,7 @@ function movedFrom(index, consumer) {
  * earlier copy loaded that they still load or moved up from, as `name@version`.
  */
 function heldEdges(before, after, held) {
-  const index = { before, after, byName: versionsByName(before.versions) };
+  const index = copyIndex(before, after);
   const fresh = new Set();
   const kept = new Set();
   for (const { consumer, priors, name } of dependencyEdges(after, (path) => movedFrom(index, path))) {
@@ -749,7 +756,8 @@ function supplantingCopies(before, after, held) {
  * lower, which no dependant present before loads. So a release no copy holds
  * any more, and that no dependant which loaded it now loads or moved up from,
  * is abandoned, and a copy a dependant newly loads — one that no earlier copy
- * of that dependant on its release line declared — is reported when it sits
+ * of that dependant on its release line declared or, with none there, no
+ * earlier copy on a line the regeneration emptied — is reported when it sits
  * below the highest abandoned release of its line: the major, or the minor or
  * patch of a `0.x` release. An older copy a new package nests beside a held
  * one that stays or rises, a held copy npm moved to another folder and a
@@ -787,24 +795,28 @@ function declaredRange(entry, name) {
 
 /**
  * Whether a changed entry declares `name` with a range no earlier copy of it
- * declared, so its new release changed what it accepts. A package new to the
- * lockfile has no earlier copy, so any range it declares is new.
+ * declared, so its new release changed what it accepts. A range is new when
+ * it is new against the earlier copies `priorConsumers` matches or those
+ * `movedFrom` matches, so every dependency `findLoweredPins` reads as new is
+ * one the hold-back can follow. A package new to the lockfile has no earlier
+ * copy, so any range it declares is new.
  */
-function asksAnew(before, [path, entry], name) {
+function asksAnew(index, [path, entry], name) {
   const range = declaredRange(entry, name);
   if (range === undefined) return false;
-  return !priorConsumers(before, path, entry).some((prior) => declaredRange(before.entries.get(prior), name) === range);
+  const declared = (prior) => declaredRange(index.before.entries.get(prior), name) === range;
+  return !priorConsumers(index.before, path, entry).some(declared) || !movedFrom(index, path).some(declared);
 }
 
 /** Adds to `names` each changed entry that asks anew for one of them, until none is added. */
-function closeOverPullers(names, changed, before) {
+function closeOverPullers(names, changed, index) {
   const closed = new Set(names);
   let grown = true;
   while (grown) {
     grown = false;
     for (const change of changed) {
       const name = packageNameFromPath(change[0]);
-      if (closed.has(name) || ![...closed].some((pulled) => asksAnew(before, change, pulled))) continue;
+      if (closed.has(name) || ![...closed].some((pulled) => asksAnew(index, change, pulled))) continue;
       closed.add(name);
       grown = true;
     }
@@ -815,8 +827,9 @@ function closeOverPullers(names, changed, before) {
 /**
  * Lists the packages an update named whose regeneration pulled a lowered
  * pin: each changed copy whose new release asks for the lowered package with
- * a range no earlier copy of it declared, then each changed copy that asks
- * anew for one of those, and so on.
+ * a range that none of its earlier copies declared, under either way
+ * `findLoweredPins` matches a dependant to its earlier copies, then each
+ * changed copy that asks anew for one of those, and so on.
  *
  * A copy changed when it sits at a new path or a new version. `npm update`
  * re-resolves what a named package loads, so a named package that pulls the
@@ -831,11 +844,11 @@ function closeOverPullers(names, changed, before) {
  */
 export function holdBackFor(beforeText, afterText, request) {
   const before = lockIndex(beforeText);
-  const changed = changedEntries(before, lockIndex(afterText));
+  const after = lockIndex(afterText);
   const pulling = closeOverPullers(
     request.lowered.map((change) => packageNameFromPath(change.path)),
-    changed,
-    { ...before, byName: versionsByName(before.versions) },
+    changedEntries(before, after),
+    copyIndex(before, after),
   );
   return request.update.filter((name) => pulling.has(name)).sort();
 }
