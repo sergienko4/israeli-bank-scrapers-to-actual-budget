@@ -2056,12 +2056,14 @@ describe('findLoweredPins', () => {
     [
       'a package that was not held that a dependant now loads lower under a new name',
       {
-        '': { name: 'root', dependencies: { p: '^1.0.0' } },
+        '': { name: 'root', dependencies: { c: '^1.0.0', p: '^1.0.0' } },
+        'node_modules/c': { version: '1.0.1' },
         'node_modules/p': { version: '1.0.0', dependencies: { d: '^1.0.0' } },
         'node_modules/d': { version: '1.0.1' },
       },
       {
-        '': { name: 'root', dependencies: { p: '^1.0.0' } },
+        '': { name: 'root', dependencies: { c: '^1.0.0', p: '^1.0.0' } },
+        'node_modules/c': { version: '1.0.1' },
         'node_modules/p': { version: '1.1.0', dependencies: { vendor: 'npm:d@1.0.0' } },
         'node_modules/vendor': { name: 'd', version: '1.0.0' },
       },
@@ -2113,6 +2115,10 @@ describe('findLoweredPins', () => {
     ['an unparseable version, never read as safe', '1.0.1', 'latest', true],
     ['the same version that does not parse', 'latest', 'latest', false],
     ['a patch past the largest safe integer', '1.0.9007199254740993', '1.0.9007199254740992', true],
+    ['a release number with a leading zero, never read as safe', '1.0.0', '1.0.00', true],
+    ['a numeric prerelease identifier with a leading zero, never read as safe', '1.0.0-0', '1.0.0-01', true],
+    ['an empty prerelease identifier, never read as safe', '1.0.0-0', '1.0.0-0..1', true],
+    ['an empty build identifier, never read as safe', '1.0.0', '1.0.0+build..1', true],
   ])('orders %s as semver does', (_case, from, to, lowered) => {
     const before = tree({ 'node_modules/c': { version: from } });
     const after = tree({ 'node_modules/c': { version: to } });

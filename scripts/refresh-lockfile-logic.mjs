@@ -318,7 +318,19 @@ function crossesBreakingBoundary(change) {
   return fromKey !== toKey;
 }
 
-const SEMVER_PARTS = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
+const NUMBER = String.raw`0|[1-9]\d*`;
+const PRERELEASE_ID = String.raw`(?:${NUMBER}|\d*[A-Za-z-][0-9A-Za-z-]*)`;
+const BUILD_ID = '[0-9A-Za-z-]+';
+
+/**
+ * A SemVer 2.0.0 version, as the grammar at https://semver.org/ defines it,
+ * capturing the major, minor and patch numbers and the prerelease tag.
+ */
+const SEMVER_PARTS = new RegExp(
+  String.raw`^(${NUMBER})\.(${NUMBER})\.(${NUMBER})` +
+    String.raw`(?:-(${PRERELEASE_ID}(?:\.${PRERELEASE_ID})*))?` +
+    String.raw`(?:\+${BUILD_ID}(?:\.${BUILD_ID})*)?$`,
+);
 const DIGITS = /^\d+$/;
 
 /** Orders two strings of digits by the numbers they spell, at any size. */
@@ -364,8 +376,8 @@ function comparePrerelease(a, b) {
 /**
  * Whether moving from version `from` to `to` lowers a pin in semver
  * precedence, where build metadata never orders. A version never moves from
- * itself; otherwise one that does not parse counts as lower: an unknown move
- * is never read as safe.
+ * itself; otherwise one that is not valid semver counts as lower: an unknown
+ * move is never read as safe.
  */
 function movesBack(from, to) {
   if (from === to) return false;
