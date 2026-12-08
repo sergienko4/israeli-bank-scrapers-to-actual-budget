@@ -13,6 +13,7 @@
  * Usage:
  *   node scripts/summarize-refresh.mjs <before-lockfile> <after-lockfile>
  *     [--floors <plan.json>] [--prune <prune.json>] [--orphans <orphans.json>]
+ *     [--ungated-fix]
  *
  * `--floors` takes the plan `plan-override-floors.mjs --apply` printed and
  * `--prune` the result of its `--prune` mode; both are optional, and either
@@ -20,6 +21,9 @@
  * `--orphans` takes `{ "dropped": ["<name>@<version>", ...] }`, the
  * `allowScripts` approvals the workflow withdrew; it only adds a section to
  * the body, because an `allowScripts` edit ships nothing.
+ * `--ungated-fix` says the audit fix ran again without the release-age
+ * window and changed the lockfile; it adds a section to the body that says
+ * why the pull request waits for a maintainer.
  *
  * Prints one JSON object to stdout:
  *   { hasChanges, commitType, title, majorBumps, overridesChanged, body }.
@@ -39,7 +43,7 @@ import {
 } from './refresh-lockfile-logic.mjs';
 
 const USAGE =
-  'Usage: node scripts/summarize-refresh.mjs <before> <after> [--floors <plan.json>] [--prune <prune.json>] [--orphans <orphans.json>]';
+  'Usage: node scripts/summarize-refresh.mjs <before> <after> [--floors <plan.json>] [--prune <prune.json>] [--orphans <orphans.json>] [--ungated-fix]';
 
 /**
  * Stops the run with a message on stderr.
@@ -94,13 +98,18 @@ function readResult(path, lists) {
 /**
  * Parses the command line.
  *
- * @returns {{ positionals: string[], values: { floors?: string, prune?: string, orphans?: string } }} The parsed arguments.
+ * @returns {{ positionals: string[], values: { floors?: string, prune?: string, orphans?: string, 'ungated-fix'?: boolean } }} The parsed arguments.
  */
 function parseCommandLine() {
   try {
     return parseArgs({
       allowPositionals: true,
-      options: { floors: { type: 'string' }, prune: { type: 'string' }, orphans: { type: 'string' } },
+      options: {
+        floors: { type: 'string' },
+        prune: { type: 'string' },
+        orphans: { type: 'string' },
+        'ungated-fix': { type: 'boolean' },
+      },
       strict: true,
     });
   } catch (error) {
@@ -131,6 +140,6 @@ process.stdout.write(
     title: summary.title,
     majorBumps,
     overridesChanged: summary.overridesChanged,
-    body: formatRefreshBody({ ...summary, majorBumps }),
+    body: formatRefreshBody({ ...summary, majorBumps, ungatedFix: values['ungated-fix'] === true }),
   })}\n`,
 );

@@ -118,6 +118,19 @@ describe('summarize-refresh CLI', () => {
     expect(JSON.parse(run.stdout)).toMatchObject({ hasChanges: false, majorBumps: [] });
   });
 
+  it('explains an audit fix younger than the release-age window only when --ungated-fix is given', () => {
+    const before = writeLockfile({ 'node_modules/sax': { version: '1.4.0' } });
+    const after = writeLockfile({ 'node_modules/sax': { version: '1.4.1' } });
+    const heading = '## Audit fix younger than the release-age window';
+
+    const flagged = runCli([before, after, '--ungated-fix']);
+    const plain = runCli([before, after]);
+
+    expect(flagged.status).toBe(0);
+    expect(JSON.parse(flagged.stdout).body).toContain(heading);
+    expect(JSON.parse(plain.stdout).body).not.toContain(heading);
+  });
+
   it('fails without output when a lockfile cannot be read', () => {
     const before = writeLockfile({ 'node_modules/sax': { version: '1.4.0' } });
 

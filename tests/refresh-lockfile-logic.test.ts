@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { IPlannedFloor } from '../scripts/override-floor-logic.mjs';
+import { ALWAYS_AGE_EXEMPT, MIN_RELEASE_AGE_DAYS } from '../scripts/override-floor-logic.mjs';
 import {
   applyOverrideChanges,
   applyWithdrawnPins,
@@ -13,6 +14,7 @@ import {
   formatLockfileReport,
   formatRefreshBody,
   formatRepairSummary,
+  planPinRefresh,
   summarizeRefresh,
 } from '../scripts/refresh-lockfile-logic.mjs';
 
@@ -426,6 +428,12 @@ describe('formatRefreshBody', () => {
     expect(body).toContain('npm audit fix --package-lock-only');
   });
 
+  it('states the release-age window both commands ran under and that recent pins are held', () => {
+    const body = formatRefreshBody(summarizeRefresh(runtimeMove, runtimeMove));
+    expect(body).toContain(`\`--min-release-age=${MIN_RELEASE_AGE_DAYS}\``);
+    expect(body).toContain('is held where it is');
+  });
+
   it('reports a moved runtime pin by package name, not lockfile path', () => {
     const after = lockfile({
       'node_modules/browserslist': { version: '4.28.8' },
@@ -741,6 +749,88 @@ describe('formatRefreshBody with withdrawn pins', () => {
     const body = formatRefreshBody(applyWithdrawnPins(base, []));
     expect(body).not.toContain('approvals withdrawn');
     expect(body).toContain('`package.json` is untouched.');
+  });
+});
+
+describe('formatRefreshBody with an audit fix younger than the release-age window', () => {
+  const lock = lockfile({ 'node_modules/vitest': { version: '3.0.0', dev: true } });
+  const base = summarizeRefresh(lock, lock);
+  const HEADING = '## Audit fix younger than the release-age window';
+
+  it('explains the ungated fix and that the pull request waits for a maintainer', () => {
+    const body = formatRefreshBody({ ...base, ungatedFix: true });
+    expect(body).toContain(HEADING);
+    expect(body).toContain('`needs-manual-review`');
+  });
+
+  it('renders no such section when the gated fix sufficed', () => {
+    expect(formatRefreshBody({ ...base, ungatedFix: false })).not.toContain(HEADING);
+    expect(formatRefreshBody(base)).not.toContain(HEADING);
+  });
+});
+
+describe('planPinRefresh', () => {
+  it('updates a package still locked at a version the aged lockfile held', () => {
+    const lock = lockfile({ '': { name: 'root' }, 'node_modules/browserslist': { version: '4.28.2' } });
+    expect(planPinRefresh(lock, lock, [])).toEqual({ update: ['browserslist'], held: [] });
+  });
+
+  it('holds a package locked at a version the aged lockfile did not hold', () => {
+    const aged = lockfile({ 'node_modules/browserslist': { version: '4.28.2' } });
+    const current = lockfile({ 'node_modules/browserslist': { version: '4.28.8' } });
+    expect(planPinRefresh(aged, current, [])).toEqual({ update: [], held: ['browserslist'] });
+  });
+
+  it('holds a package the aged lockfile did not have at all', () => {
+    const aged = lockfile({ 'node_modules/semver': { version: '7.7.1' } });
+    const current = lockfile({ 'node_modules/semver': { version: '7.7.1' }, 'node_modules/katex': { version: '0.18.10' } });
+    expect(planPinRefresh(aged, current, [])).toEqual({ update: ['semver'], held: ['katex'] });
+  });
+
+  it('holds every copy of a package when any one copy is new', () => {
+    const aged = lockfile({ 'node_modules/semver': { version: '7.7.1' } });
+    const current = lockfile({
+      'node_modules/semver': { version: '7.7.1' },
+      'node_modules/a/node_modules/semver': { version: '6.3.2' },
+    });
+    expect(planPinRefresh(aged, current, [])).toEqual({ update: [], held: ['semver'] });
+  });
+
+  it('judges a version by whether it was locked anywhere, not at the same path', () => {
+    const aged = lockfile({ 'node_modules/a/node_modules/semver': { version: '6.3.1' } });
+    const current = lockfile({ 'node_modules/semver': { version: '6.3.1' } });
+    expect(planPinRefresh(aged, current, [])).toEqual({ update: ['semver'], held: [] });
+  });
+
+  it('never holds an exempt package', () => {
+    const path = `node_modules/${ALWAYS_AGE_EXEMPT}`;
+    const aged = lockfile({ [path]: { version: '8.0.0' } });
+    const current = lockfile({ [path]: { version: '8.1.0' } });
+    expect(planPinRefresh(aged, current, [ALWAYS_AGE_EXEMPT])).toEqual({ update: [ALWAYS_AGE_EXEMPT], held: [] });
+  });
+
+  it('skips the root, linked workspaces and entries without a version', () => {
+    const lock = lockfile({
+      '': { name: 'root', version: '1.0.0' },
+      'node_modules/x': { link: true, resolved: 'packages/x' },
+      'packages/x': { version: '1.0.0' },
+      'node_modules/bundled': {},
+    });
+    expect(planPinRefresh(lock, lock, [])).toEqual({ update: [], held: [] });
+  });
+
+  it('names each package once, sorted, keeping scoped names whole', () => {
+    const lock = lockfile({
+      'node_modules/zod': { version: '3.0.0' },
+      'node_modules/@types/node': { version: '22.0.0' },
+      'node_modules/a/node_modules/zod': { version: '3.0.0' },
+    });
+    expect(planPinRefresh(lock, lock, [])).toEqual({ update: ['@types/node', 'zod'], held: [] });
+  });
+
+  it('refuses an aged lockfile that is not JSON', () => {
+    const lock = lockfile({ 'node_modules/zod': { version: '3.0.0' } });
+    expect(() => planPinRefresh('{', lock, [])).toThrow('not valid JSON');
   });
 });
 

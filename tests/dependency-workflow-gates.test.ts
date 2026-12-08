@@ -25,6 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { parse, stringify } from 'yaml';
 
+import { ALWAYS_AGE_EXEMPT, MIN_RELEASE_AGE_DAYS } from '../scripts/override-floor-logic.mjs';
 import { privilegeFindings } from './helpers/WorkflowPrivilege.js';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
@@ -138,12 +139,19 @@ exit "\${FAKE_NODE_STATUS:-0}"
 /**
  * Logs every call; `npm install -g npm@X` records X as installed, and
  * `npm --version` reports it unless FAKE_NPM_VERSION overrides the answer.
+ * An `npm audit` without `--min-release-age=` writes FAKE_NPM_UNGATED_LOCK,
+ * when set, over package-lock.json, as a fix that took a younger release would.
  */
 const FAKE_NPM = `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "\${FAKE_DIR}/npm-calls.log"
 case "$1" in
   install) printf '%s' "\${3#npm@}" > "\${FAKE_DIR}/npm-installed" ;;
   --version) if [ -n "\${FAKE_NPM_VERSION:-}" ]; then echo "\${FAKE_NPM_VERSION}"; else cat "\${FAKE_DIR}/npm-installed"; fi ;;
+  audit)
+    case " $* " in
+      *' --min-release-age='*) ;;
+      *) [ -z "\${FAKE_NPM_UNGATED_LOCK:-}" ] || printf '%s' "\${FAKE_NPM_UNGATED_LOCK}" > package-lock.json ;;
+    esac ;;
 esac
 `;
 
@@ -602,7 +610,7 @@ describe.skipIf(!CAN_RUN)('lockfile refresh push lock', () => {
 
 describe.skipIf(!CAN_RUN)('lockfile refresh arming', () => {
   const step = stepOf(REFRESH, 'refresh', 'pr');
-  const env = { BRANCH, GH_TOKEN: 'token', TITLE, BODY, MAJORS: '0', REQUIRES_REVIEW: 'false', LOCK_WHY: '' };
+  const env = { BRANCH, GH_TOKEN: 'token', TITLE, BODY, MAJORS: '0', REQUIRES_REVIEW: 'false', UNGATED_FIX: 'false', LOCK_WHY: '' };
   const armed = (calls: readonly string[]): boolean => calls.some((call) => call.startsWith('pr merge'));
   const labelled = (calls: readonly string[]): boolean =>
     calls.some((call) => call.includes(`repos/${REPO}/issues/42/labels`));
@@ -650,6 +658,25 @@ describe.skipIf(!CAN_RUN)('lockfile refresh arming', () => {
     ['not a boolean', 'yes'],
   ])('opens nothing when the review decision is %s', (_case, requiresReview) => {
     const run = runStep(step, { env: { ...env, REQUIRES_REVIEW: requiresReview, LOCKED: 'true' } });
+
+    expect(run.status).toBe(1);
+    expect(run.ghCalls).toEqual([]);
+    expect(run.gitCalls).toEqual([]);
+  });
+
+  it('labels a refresh whose audit fix took a release younger than the window without arming it', () => {
+    const run = runStep(step, { env: { ...env, UNGATED_FIX: 'true', LOCKED: 'true' } });
+
+    expect(run.status).toBe(0);
+    expect(labelled(run.ghCalls)).toBe(true);
+    expect(armed(run.ghCalls)).toBe(false);
+  });
+
+  it.each([
+    ['missing', ''],
+    ['not a boolean', 'yes'],
+  ])('opens nothing when the audit-fix verdict is %s', (_case, ungatedFix) => {
+    const run = runStep(step, { env: { ...env, UNGATED_FIX: ungatedFix, LOCKED: 'true' } });
 
     expect(run.status).toBe(1);
     expect(run.ghCalls).toEqual([]);
@@ -961,6 +988,115 @@ describe.skipIf(!CAN_RUN)('lockfile refresh advisory issue', () => {
   });
 });
 
+describe.skipIf(!CAN_RUN)('lockfile refresh release-age window', () => {
+  const pins = stepOf(REFRESH, 'refresh', 'pins');
+  const auditFix = stepOf(REFRESH, 'refresh', 'audit_fix');
+  const gatedFix = `audit fix --package-lock-only --ignore-scripts --min-release-age=${MIN_RELEASE_AGE_DAYS} --min-release-age-exclude=${ALWAYS_AGE_EXEMPT}`;
+  const ungatedFix = 'audit fix --package-lock-only --ignore-scripts';
+  const LOCK = '{"lockfileVersion":3}';
+  const YOUNGER = '{"lockfileVersion":3,"younger":true}';
+
+  /**
+   * Runs the audit-fix step over a fixture lockfile and manifest.
+   * @param env - Step environment.
+   * @returns The run and the lockfile it left behind.
+   */
+  function fixAudit(env: Readonly<Record<string, string>>): { run: IStepRun; lock: string } {
+    writeFileSync(join(work, 'package-lock.json'), LOCK);
+    writeFileSync(join(work, 'package.json'), '{}');
+    const run = runStep(auditFix, { env });
+    return { run, lock: readFileSync(join(work, 'package-lock.json'), 'utf8') };
+  }
+
+  it('checks out full history, so the lockfile from before the window can be read', () => {
+    const checkout = jobsOf(REFRESH).refresh?.steps.find((step) => step.uses?.startsWith('actions/checkout@') === true);
+
+    expect(checkout?.with?.['fetch-depth']).toBe(0);
+  });
+
+  it('refreshes the pins through the planner alone and lists each held pin', () => {
+    const run = runStep(pins, { env: {}, nodeOutput: { aged: HEAD_SHA, named: 2, held: ['katex', 'semver'] } });
+
+    expect(run.status).toBe(0);
+    expect(run.nodeCalls).toEqual(['scripts/refresh-transitive-pins.mjs']);
+    expect(callsLogged('npm')).toEqual([]);
+    expect(run.stepSummary).toBe(
+      '- katex: held, locked inside the release-age window\n- semver: held, locked inside the release-age window\n',
+    );
+  });
+
+  it.each([
+    ['the planner fails', { FAKE_NODE_STATUS: '1' }, { aged: HEAD_SHA, named: 0, held: [] }],
+    ['its report lacks the held list', {}, { aged: HEAD_SHA, named: 0 }],
+  ])('fails the run when %s', (_case, env, nodeOutput) => {
+    expect(runStep(pins, { env, nodeOutput }).status).not.toBe(0);
+  });
+
+  it('names the shared window and exemption wherever the workflow gates npm', () => {
+    const text = readFileSync(join(ROOT, REFRESH), 'utf8');
+    const values = (flag: string): Set<string> =>
+      new Set([...text.matchAll(new RegExp(`${flag}=([\\w@/.-]+)`, 'g'))].map(([, value = '']) => value));
+
+    expect(values('--min-release-age')).toEqual(new Set([String(MIN_RELEASE_AGE_DAYS)]));
+    expect(values('--min-release-age-exclude')).toEqual(new Set([ALWAYS_AGE_EXEMPT]));
+  });
+
+  it('gates every lockfile write in the refresh job except the one reviewed retry', () => {
+    const writes = (jobsOf(REFRESH).refresh?.steps ?? [])
+      .flatMap((step) => (step.run ?? '').split('\n'))
+      .map((line) => line.trim())
+      .filter((line) => !/^(?:#|echo\b)/.test(line) && /\bnpm\s+(?:update|install|i|audit\s+fix)\b/.test(line));
+    const ungated = writes.filter((line) => !line.includes(`--min-release-age=${MIN_RELEASE_AGE_DAYS}`));
+
+    expect(writes).toContain(`if ! npm ${gatedFix}; then`);
+    expect(ungated).toEqual([`if ! npm ${ungatedFix}; then`]);
+  });
+
+  it('stops after the gated fix when the audit gate passes', () => {
+    const { run, lock } = fixAudit({});
+
+    expect(run.status).toBe(0);
+    expect(callsLogged('npm')).toEqual([gatedFix]);
+    expect(run.nodeCalls).toEqual(['config/check-audit.mjs']);
+    expect(run.outputs).toEqual({ ungated_fix: 'false' });
+    expect(lock).toBe(LOCK);
+  });
+
+  it('retries without the window while an advisory blocks, and reports a fix that took a younger release', () => {
+    const { run, lock } = fixAudit({ FAKE_NODE_STATUS: '1', FAKE_NPM_UNGATED_LOCK: YOUNGER });
+
+    expect(run.status).toBe(0);
+    expect(callsLogged('npm')).toEqual([gatedFix, ungatedFix]);
+    expect(run.outputs).toEqual({ ungated_fix: 'true' });
+    expect(lock).toBe(YOUNGER);
+  });
+
+  it('reports no ungated fix when the retry changes nothing', () => {
+    const { run, lock } = fixAudit({ FAKE_NODE_STATUS: '1' });
+
+    expect(callsLogged('npm')).toEqual([gatedFix, ungatedFix]);
+    expect(run.outputs).toEqual({ ungated_fix: 'false' });
+    expect(lock).toBe(LOCK);
+  });
+
+  it('does not retry when the audit could not produce a report', () => {
+    const { run } = fixAudit({ FAKE_NODE_STATUS: '2' });
+
+    expect(run.status).toBe(0);
+    expect(callsLogged('npm')).toEqual([gatedFix]);
+    expect(run.outputs).toEqual({ ungated_fix: 'false' });
+  });
+
+  it('discards a retry that wanted to edit package.json and keeps the gated lockfile', () => {
+    const { run, lock } = fixAudit({ FAKE_NODE_STATUS: '1', FAKE_NPM_UNGATED_LOCK: YOUNGER, FAKE_GIT_DIFF: 'package.json' });
+
+    expect(run.status).toBe(0);
+    expect(run.outputs).toEqual({ ungated_fix: 'false' });
+    expect(lock).toBe(LOCK);
+    expect(run.gitCalls.filter((call) => call === 'checkout -- package.json')).toHaveLength(2);
+  });
+});
+
 describe.skipIf(!CAN_RUN)('lockfile refresh override floors', () => {
   const step = stepOf(REFRESH, 'refresh', 'floors');
   const floor = { package: 're2js', floor: '^2.8.7', kind: 'in-line', ghsas: ['GHSA-gg6h-894w-4m9c'] };
@@ -1210,6 +1346,12 @@ describe.skipIf(!CAN_RUN)('lockfile refresh summary inputs and commit', () => {
     ]);
   });
 
+  it('tells the summary when the audit fix took a release younger than the window', () => {
+    const run = runStep(summary, { env: { UNGATED_FIX: 'true' }, nodeOutput });
+
+    expect(run.nodeCalls).toEqual([`scripts/summarize-refresh.mjs ${run.temp}/before.json package-lock.json --ungated-fix`]);
+  });
+
   it('stages package.json alongside the lockfile', () => {
     const commit = jobsOf(REFRESH).refresh?.steps.find((step) => step.name === 'Commit the refresh');
     if (commit === undefined) throw new Error('no commit step');
@@ -1225,7 +1367,7 @@ describe.skipIf(!CAN_RUN)('lockfile refresh idempotency', () => {
   const step = stepOf(REFRESH, 'refresh', 'same');
   const sha = 'e'.repeat(40);
   const blobs = { FAKE_MANIFEST_BLOB: 'm'.repeat(40), FAKE_LOCK_BLOB: 'l'.repeat(40) };
-  const env = { GH_TOKEN: 'token', MAJORS: '0', REQUIRES_REVIEW: 'false', ...blobs };
+  const env = { GH_TOKEN: 'token', MAJORS: '0', REQUIRES_REVIEW: 'false', UNGATED_FIX: 'false', ...blobs };
   const tree = (manifest: string, lock: string): Record<string, unknown> => ({
     [`repos/${REPO}/git/trees/${sha}`]: {
       tree: [
@@ -1288,6 +1430,15 @@ describe.skipIf(!CAN_RUN)('lockfile refresh idempotency', () => {
     const run = runStep(step, { env: { ...env, MAJORS: '1' }, gh: { ...identical, ...upToDate }, prList: [open()] });
 
     expect(run.outputs).toEqual({ skip: 'false' });
+  });
+
+  it.each([
+    ['a labelled refresh', [open({ labels: [{ name: 'needs-manual-review' }], autoMergeRequest: null })], 'true'],
+    ['an armed refresh', [open()], 'false'],
+  ])('treats a run whose audit fix took a younger release as needing review, matching %s', (_case, prList, skip) => {
+    const run = runStep(step, { env: { ...env, UNGATED_FIX: 'true' }, gh: { ...identical, ...upToDate }, prList });
+
+    expect(run.outputs).toEqual({ skip });
   });
 });
 
@@ -2429,6 +2580,16 @@ describe('privileged jobs run no package code', () => {
       ['npm update --package-lock-only --ignore-scripts'],
     ],
     ['a script path glued to a quoted word', "node scripts/ok.mjs' x'", ['node scripts/ok.mjs x']],
+    [
+      'a release-age window that is not a number',
+      'npm update --package-lock-only --ignore-scripts --min-release-age=soon',
+      ['npm update --package-lock-only --ignore-scripts --min-release-age=soon'],
+    ],
+    [
+      'a release-age exemption named by a path',
+      'npm update --package-lock-only --ignore-scripts --min-release-age-exclude=./x',
+      ['npm update --package-lock-only --ignore-scripts --min-release-age-exclude=./x'],
+    ],
   ])('refuses %s in a privileged run step', (_case, run, expected) => {
     expect(stepFindings({ run })).toEqual(expected);
   });
@@ -2437,6 +2598,7 @@ describe('privileged jobs run no package code', () => {
   const ALLOWED_RUNS = [
     'npm update --package-lock-only --ignore-scripts',
     'npm audit fix --package-lock-only --ignore-scripts',
+    `npm audit fix --package-lock-only --ignore-scripts --min-release-age=${MIN_RELEASE_AGE_DAYS} --min-release-age-exclude=${ALWAYS_AGE_EXEMPT}`,
     'npm install x@1 --save-exact --package-lock-only --ignore-scripts',
     'npm update --package-lock-only \\\n  --ignore-scripts',
     'node scripts/ok.mjs --check',
@@ -2608,7 +2770,7 @@ describe('privileged jobs run no package code', () => {
       if (tool === 'node') return CLEAN_SCRIPTS.has(relative(realpathSync(work), resolve(folder, args[0] ?? '')));
       const verb = args[0] === 'audit' && args[1] === 'fix' ? 2 : Number(args[0] === 'update' || args[0] === 'install');
       const words = args.slice(verb);
-      const flag = /^--(?:package-lock-only|ignore-scripts|save-exact|no-audit|no-fund)$/;
+      const flag = /^--(?:package-lock-only|ignore-scripts|save-exact|no-audit|no-fund|min-release-age=\d+|min-release-age-exclude=(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*)$/;
       const spec = /^(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*(?:@[\w.^~+-]+)?$/i;
       const known = words.every((word) => flag.test(word) || (spec.test(word) && !/^(?:true|false)$/i.test(word)));
       return tool === 'npm' && verb > 0 && known && words.includes('--package-lock-only') && words.includes('--ignore-scripts');

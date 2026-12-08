@@ -26,6 +26,16 @@ const SIMPLE_OVERRIDE = /^(\^|>=)(\d+\.\d+\.\d+)$/;
 const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
 const DAY_MS = 86_400_000;
 
+/**
+ * Days a release must have been public before a lockfile writer may take it:
+ * npm's `--min-release-age`. Shared by the floor CLI, the transitive-pin
+ * refresh and the workflow that runs `npm audit fix`.
+ */
+export const MIN_RELEASE_AGE_DAYS = 3;
+
+/** The one package every lockfile writer exempts from that window: the maintained scraper fork. */
+export const ALWAYS_AGE_EXEMPT = '@sergienko4/israeli-bank-scrapers';
+
 /** Which comparison results satisfy each comparator operator. */
 const OPERATOR_HOLDS = {
   '>=': order => order >= 0,

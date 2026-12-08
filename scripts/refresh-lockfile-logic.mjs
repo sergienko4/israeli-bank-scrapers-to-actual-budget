@@ -20,7 +20,7 @@
  * reject the answer "no" mechanically instead of relying on review.
  */
 
-import { needsReview } from './override-floor-logic.mjs';
+import { ALWAYS_AGE_EXEMPT, MIN_RELEASE_AGE_DAYS, needsReview } from './override-floor-logic.mjs';
 
 /**
  * The only registry a tarball in this repository may resolve from.
@@ -536,6 +536,46 @@ export function findMajorBumps(beforeText, afterText) {
   );
 }
 
+/**
+ * Lists every installed copy a lockfile records, by package name and version.
+ * The root, workspace folders, links and entries without a version are skipped.
+ *
+ * @param {string} lockText The raw lockfile.
+ * @returns {{ name: string, version: string }[]} One item per locked copy.
+ */
+function lockedCopies(lockText) {
+  return packageEntries(lockText)
+    .filter(([path, entry]) => path.includes('node_modules/') && entry.link !== true && typeof entry.version === 'string')
+    .map(([path, entry]) => ({ name: packageNameFromPath(path), version: entry.version }));
+}
+
+/**
+ * Splits the packages of the current lockfile into those `npm update` may
+ * regenerate under the release-age window and those it must hold.
+ *
+ * The aged lockfile is main as it stood before the window. A package any copy
+ * of which is locked at a version the aged lockfile never locked, at any path,
+ * reached the lockfile inside the window: updating it under
+ * `--min-release-age` would move it back to an older release, so it is held
+ * where it is. Exempt packages are never held. Both lists are sorted, each
+ * name once.
+ *
+ * @param {string} agedText The lockfile from before the window.
+ * @param {string} currentText The lockfile being refreshed.
+ * @param {readonly string[]} exempt Names the window never applies to.
+ * @returns {{ update: string[], held: string[] }} The packages to regenerate and those to hold.
+ */
+export function planPinRefresh(agedText, currentText, exempt) {
+  const aged = new Set(lockedCopies(agedText).map(({ name, version }) => `${name}@${version}`));
+  const names = new Set();
+  const held = new Set();
+  for (const { name, version } of lockedCopies(currentText)) {
+    names.add(name);
+    if (!exempt.includes(name) && !aged.has(`${name}@${version}`)) held.add(name);
+  }
+  return { update: [...names].filter((name) => !held.has(name)).sort(), held: [...held].sort() };
+}
+
 /** Describes one pin movement in a form a reviewer can scan without the diff. */
 function describeChange(change) {
   const name = packageNameFromPath(change.path);
@@ -713,6 +753,27 @@ function rejectionSection(rejections) {
 }
 
 /**
+ * Explains that the audit fix ran again without the release-age window and
+ * why the workflow left the pull request unarmed. Renders nothing when the
+ * gated fix sufficed.
+ *
+ * @param {boolean | undefined} ungatedFix Whether the retry without the window changed the lockfile.
+ * @returns {string[]} The section lines.
+ */
+function ungatedFixSection(ungatedFix) {
+  if (ungatedFix !== true) return [];
+  return [
+    '## Audit fix younger than the release-age window',
+    '',
+    'An advisory still failed the audit gate after the gated fix, so the fix ran once more',
+    `without \`--min-release-age\` and changed the lockfile: it may lock releases published`,
+    `less than ${MIN_RELEASE_AGE_DAYS} days ago. Auto-merge is withheld and the PR is labelled`,
+    '`needs-manual-review`: a maintainer must confirm those releases before it merges.',
+    '',
+  ];
+}
+
+/**
  * Lists every override removed as redundant. Renders nothing when none was.
  *
  * @param {readonly string[] | undefined} pruned The removed override keys.
@@ -765,7 +826,10 @@ function introLines({ overridesChanged, withdrawnPins }) {
   return [
     'Regenerated `package-lock.json` with `npm update --package-lock-only`, then',
     '`npm audit fix --package-lock-only` (never `--force`). Both re-resolve',
-    'transitive dependencies inside the ranges their parents already allow.',
+    'transitive dependencies inside the ranges their parents already allow, and take',
+    `only releases at least ${MIN_RELEASE_AGE_DAYS} days old (\`--min-release-age=${MIN_RELEASE_AGE_DAYS}\`;`,
+    `\`${ALWAYS_AGE_EXEMPT}\` is exempt). A pin first locked inside that window`,
+    'is held where it is, never moved back to an older release.',
     edits.length > 0
       ? `\`package.json\` changed only ${edits.join(' and ')}, as listed below; the workflow verified no other field moved.`
       : '`package.json` is untouched.',
@@ -799,6 +863,7 @@ export function formatRefreshBody(summary) {
     ...majorSection(summary.majorBumps),
     ...floorSection(summary.floors),
     ...rejectionSection(summary.rejections),
+    ...ungatedFixSection(summary.ungatedFix),
     ...prunedSection(summary.pruned),
     ...withdrawnSection(summary.withdrawnPins),
     ...changeSection('Runtime pins', summary.runtimeChanges),

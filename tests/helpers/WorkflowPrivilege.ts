@@ -12,9 +12,10 @@
  * an env variable's name or value) in two forms only:
  * - `npm update`, `npm install` or `npm audit fix` with `--package-lock-only`
  *   and `--ignore-scripts`, where every other word is `--save-exact`,
- *   `--no-audit`, `--no-fund` or a registry package name with an optional
- *   version, other than `true` or `false`, which npm reads as a flag's value;
- *   and
+ *   `--no-audit`, `--no-fund`, `--min-release-age=<days>`,
+ *   `--min-release-age-exclude=<registry package name>` or a registry
+ *   package name with an optional version, other than `true` or `false`,
+ *   which npm reads as a flag's value; and
  * - `node` on a repository `.mjs` file under `scripts/` or `config/` whose
  *   imports reach only `node:` built-ins other than `node:module`, and other
  *   repository `.mjs` files that do the same. The script is named from
@@ -111,6 +112,9 @@ const LOCKFILE_ONLY = /^npm[ \t]+(?:update|install|audit[ \t]+fix)(?:[ \t]+|$)/;
 
 /** Flags a lockfile-only npm command may carry. */
 const NPM_FLAGS = new Set(['--package-lock-only', '--ignore-scripts', '--save-exact', '--no-audit', '--no-fund']);
+
+/** The release-age window in whole days, or a registry package exempt from it. */
+const AGE_FLAG = /^--min-release-age(?:=\d+|-exclude=(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*)$/;
 
 /** A registry package name, scoped or not, with an optional version. */
 const PACKAGE_SPEC = /^(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*(?:@[\w.^~*+-]+)?$/i;
@@ -442,7 +446,9 @@ function isLockfileOnly(command: string): boolean {
   const verb = LOCKFILE_ONLY.exec(command)?.[0];
   if (verb === undefined) return false;
   const words = command.slice(verb.length).split(/[ \t]+/).filter((word) => word !== '');
-  const known = words.every((word) => !FLAG_VALUE.test(word) && (NPM_FLAGS.has(word) || PACKAGE_SPEC.test(word)));
+  const known = words.every(
+    (word) => !FLAG_VALUE.test(word) && (NPM_FLAGS.has(word) || AGE_FLAG.test(word) || PACKAGE_SPEC.test(word)),
+  );
   return known && words.includes('--package-lock-only') && words.includes('--ignore-scripts');
 }
 

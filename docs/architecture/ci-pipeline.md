@@ -502,6 +502,7 @@ already allowed the patched `4.28.8`. A CVE against `4.28.2` then failed both
 behind, and every four hours while `main`'s audit is red) it runs
 `npm update --package-lock-only --ignore-scripts`,
 then a best-effort `npm audit fix --package-lock-only --ignore-scripts`,
+both taking only releases at least three days old,
 then raises any `overrides` floor an advisory needs, and
 opens a PR when anything moved:
 
@@ -525,6 +526,18 @@ opens a PR when anything moved:
   no declared range is raised. If the fix wants to edit `package.json`, both
   files are restored to their post-`npm update` state: raising a declared
   range is a reviewed change. The step never fails the job.
+- **Both commands take only releases at least three days old.**
+  `--min-release-age=3` (the scraper fork exempt) keeps a release that is
+  published and pulled within days off `main`. Under that window
+  `npm update` would move a pin first locked inside it back to an older
+  release, so `scripts/refresh-transitive-pins.mjs` names only packages whose
+  every locked version `main`'s lockfile already held three days ago (the
+  newest first-parent commit older than that, read from full history) and
+  holds the rest where they are; the run summary lists each held pin. A
+  failure fails the run. When `config/check-audit.mjs` still exits 1 after
+  the gated audit fix, the fix runs once more without the window. If that
+  retry changed the lockfile, the PR body says so and the PR is labelled
+  `needs-manual-review`, never armed.
 - **An exact pin gets an `overrides` floor.** When a parent pins a vulnerable
   transitive package exactly, neither command above can move it.
   `scripts/plan-override-floors.mjs --apply` plans one floor per such
@@ -650,7 +663,10 @@ the Dockerfile pins, runs
 `npm install --package-lock-only --ignore-scripts` on the runner against the
 pinned public registry, and requires a working tree that is clean or differs
 by `package-lock.json` alone (untracked files included), then applies the
-canonical-form guard. When the committed lockfile is out of date, it uploads
+canonical-form guard. It applies no release-age window: a maintainer runs it
+on their own PR, and a deliberately fresh security floor must lock
+([ADR-0001](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0001-scheduled-lockfile-refresh.md)).
+When the committed lockfile is out of date, it uploads
 the regenerated one as the `package-lock` artifact and fails the check; the
 run summary lists the commands that download and commit it. The job holds no
 secret and only `contents: read`: a `pull_request` workflow runs the branch's
