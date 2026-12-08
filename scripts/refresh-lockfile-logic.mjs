@@ -536,6 +536,56 @@ export function findMajorBumps(beforeText, afterText) {
   );
 }
 
+/**
+ * Lists every installed copy a lockfile records: the folder name `npm update`
+ * matches, the registry package installed there (an `npm:` alias installs a
+ * package under another name) and its version. The root, workspace folders,
+ * links, entries without a version and bundled copies are skipped: a bundled
+ * copy ships inside its parent's tarball, so `npm update` never resolves it.
+ *
+ * @param {string} lockText The raw lockfile.
+ * @returns {{ name: string, release: string, pkg: string }[]} One item per locked copy, `release` as `pkg@version`.
+ */
+function lockedCopies(lockText) {
+  return packageEntries(lockText)
+    .filter(([path, entry]) => path.includes('node_modules/') && entry.link !== true && entry.inBundle !== true)
+    .filter(([, entry]) => typeof entry.version === 'string')
+    .map(([path, entry]) => {
+      const name = packageNameFromPath(path);
+      const pkg = typeof entry.name === 'string' ? entry.name : name;
+      return { name, release: `${pkg}@${entry.version}`, pkg };
+    });
+}
+
+/**
+ * Splits the packages of the current lockfile into those `npm update` may
+ * regenerate under the release-age window and those it must hold.
+ *
+ * The aged lockfile is main as it stood before the window. A package any copy
+ * of which is locked at a release the aged lockfile never locked, at any path,
+ * reached the lockfile inside the window: updating it under
+ * `--min-release-age` would move it back to an older release, so it is held
+ * where it is. A release is the installed package and version, so an alias is
+ * judged, and exempted, by the package it installs, as npm applies the
+ * window, and named by its folder, as `npm update` matches it. Exempt
+ * packages are never held. Both lists are sorted, each name once.
+ *
+ * @param {string} agedText The lockfile from before the window.
+ * @param {string} currentText The lockfile being refreshed.
+ * @param {readonly string[]} exempt Names the window never applies to.
+ * @returns {{ update: string[], held: string[] }} The packages to regenerate and those to hold.
+ */
+export function planPinRefresh(agedText, currentText, exempt) {
+  const aged = new Set(lockedCopies(agedText).map(({ release }) => release));
+  const names = new Set();
+  const held = new Set();
+  for (const { name, release, pkg } of lockedCopies(currentText)) {
+    names.add(name);
+    if (!exempt.includes(pkg) && !aged.has(release)) held.add(name);
+  }
+  return { update: [...names].filter((name) => !held.has(name)).sort(), held: [...held].sort() };
+}
+
 /** Describes one pin movement in a form a reviewer can scan without the diff. */
 function describeChange(change) {
   const name = packageNameFromPath(change.path);

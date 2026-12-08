@@ -115,3 +115,12 @@ export function formatRefreshBody(
       withdrawnPins?: readonly string[];
     },
 ): string;
+
+/** The packages a transitive-pin refresh regenerates, and those it holds where they are. */
+export interface IPinRefreshPlan {
+  update: string[];
+  held: string[];
+}
+
+/** Splits the current lockfile's packages into those to regenerate and those locked inside the release-age window. */
+export function planPinRefresh(agedText: string, currentText: string, exempt: readonly string[]): IPinRefreshPlan;
