@@ -628,7 +628,8 @@ volume). If you set it, set the same path on both services. Keep
 
 #### List and remove push devices
 
-`GET /api/devices` lists the registered devices, oldest registration first:
+`GET /api/devices` lists the registered devices in the order they registered,
+oldest first:
 
 ```bash
 curl -s http://127.0.0.1:8080/api/devices -H "authorization: Bearer $TOKEN"
@@ -639,7 +640,11 @@ curl -s http://127.0.0.1:8080/api/devices -H "authorization: Bearer $TOKEN"
   The list never shows the token itself.
 - `familyId` names the app sign-in that registered the device. It is `null`
   when no app sign-in did, as for a browser session or a `/auth/token` bearer.
-- `registeredAt` is when the device registered, in epoch milliseconds.
+- `registeredAt` is when the device registered, by the host clock, in epoch
+  milliseconds. It is `0` for a device that an older release registered. A
+  device that registers again gets a new time and moves to the end of the
+  list. The list keeps registration order even if the clock was set back
+  between registrations, so the times may not ascend.
 
 `DELETE /api/devices/<id>` removes the device with that id. It answers `200`
 with `{"ok":true}`, `404` when no device has that id, and `400` when the id is
