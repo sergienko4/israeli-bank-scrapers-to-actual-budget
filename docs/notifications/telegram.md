@@ -61,7 +61,7 @@ When `listenForCommands` is `true`:
 
 The bot listens **alongside** the cron scheduler. If an import is already running, an incoming `/scan` waits instead of starting a duplicate. Error messages include actionable advice (e.g. "Bank requires password change — update password on bank website"). Banks that fail 3+ times in a row get escalated warnings.
 
-If handling a message or button press fails, the bot tries it again after 5 seconds and then after another 10. If the third try also fails, it skips that request and replies "⚠️ That request could not be completed. Send it again if you still need it." Later commands are still answered. An import is not retried this way: it reports its own result.
+If handling a message or button press fails, the bot tries it again after 5 seconds and then after another 10. If the third try also fails, it skips that request and tries to reply "⚠️ That request could not be completed. Send it again if you still need it." Later commands are still answered, even if that reply cannot be sent. An import is not retried this way: it reports its own result.
 
 ## Who can control the bot
 
