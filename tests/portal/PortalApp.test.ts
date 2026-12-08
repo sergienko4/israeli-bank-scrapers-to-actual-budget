@@ -1813,4 +1813,33 @@ describe('PortalApp push devices', () => {
     await vi.advanceTimersByTimeAsync(3000);
     vi.useRealTimers();
   });
+
+  it('keeps a removed phone out when an older reload answers last', async () => {
+    state.devices = [PHONE, BROWSER];
+    await openPortalSection();
+    let applyLateRemoval = (): void => undefined;
+    let answerFirstReload = (): void => undefined;
+    let isFirstReloadHeld = false;
+    fetchMock.mockImplementation((input: string, init: FetchInit = {}) => {
+      const method = init.method ?? 'GET';
+      if (input === `/api/devices/${BROWSER.id}`) {
+        return new Promise((resolve) => { applyLateRemoval = () => resolve(route(input, method)); });
+      }
+      const reply = route(input, method);
+      if (input !== '/api/devices' || isFirstReloadHeld) return Promise.resolve(reply);
+      isFirstReloadHeld = true;
+      return new Promise((resolve) => { answerFirstReload = () => resolve(reply); });
+    });
+    vi.useFakeTimers();
+    query(`[data-device="${PHONE.id}"] button`).click();
+    query(`[data-device="${BROWSER.id}"] button`).click();
+    await vi.advanceTimersByTimeAsync(50);
+    applyLateRemoval();
+    await vi.advanceTimersByTimeAsync(50);
+    answerFirstReload();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(byId('device-list').textContent).toBe('No phones registered.');
+    await vi.advanceTimersByTimeAsync(3000);
+    vi.useRealTimers();
+  });
 });

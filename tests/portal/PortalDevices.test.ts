@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -191,6 +191,36 @@ describe('Portal /api/devices', () => {
       const res = await app.inject({ method, url, cookies: { portal_session: cookie } });
       expect(res.statusCode).toBe(500);
       expect(res.json()).toEqual({ error: 'Internal server error' });
+    });
+
+    const DAMAGE: Record<string, () => void> = {
+      'not JSON': () => { writeFileSync(devicesPath, '{', { mode: 0o600 }); },
+      'a symlink': () => {
+        const target = join(dir, 'elsewhere.json');
+        writeFileSync(target, JSON.stringify({ tokens: [TOKEN] }), { mode: 0o600 });
+        symlinkSync(target, devicesPath);
+      },
+    };
+
+    it.each([
+      ['GET', '/api/devices', 'not JSON'],
+      ['DELETE', `/api/devices/${idOf(TOKEN)}`, 'not JSON'],
+      ['GET', '/api/devices', 'a symlink'],
+      ['DELETE', `/api/devices/${idOf(TOKEN)}`, 'a symlink'],
+    ] as const)('answers %s %s with the generic 500 when the device file is %s', async (method, url, damage) => {
+      const cookie = await loginCookie();
+      DAMAGE[damage]();
+      const res = await app.inject({ method, url, cookies: { portal_session: cookie } });
+      expect(res.statusCode).toBe(500);
+      expect(res.json()).toEqual({ error: 'Internal server error' });
+    });
+
+    it('still lists the usable devices of a file holding an entry it cannot use', async () => {
+      const cookie = await loginCookie();
+      writeFileSync(devicesPath, JSON.stringify({ tokens: [TOKEN, 1] }), { mode: 0o600 });
+      const res = await app.inject({ method: 'GET', url: '/api/devices', cookies: { portal_session: cookie } });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual([{ id: idOf(TOKEN), familyId: null, registeredAt: expect.any(Number) as unknown }]);
     });
 
     it.each([

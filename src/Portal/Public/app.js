@@ -27,6 +27,9 @@ const NEXT_KEY = 'portal.app.next';
 // The manifest section the push-device panel is shown under.
 const DEVICES_SECTION = 'portal';
 
+// The newest load of each push-device list: only it may fill that list.
+const deviceLoads = new WeakMap();
+
 let manifest = { sections: [], banks: [], bankRequirements: {} };
 let config = {};
 let current = '';
@@ -1211,18 +1214,32 @@ function renderDevices(view) {
 }
 
 /**
- * Fills the push-device list from the portal, or says why it could not.
+ * Fills the push-device list from the portal, or says why it could not. Only
+ * the newest load of a list fills it: removals can overlap, and an older
+ * reload that answers last would otherwise put a removed phone back.
  * @param {HTMLUListElement} list the list to fill
  * @returns {Promise<void>} resolves once the list shows the outcome
  */
 async function loadDevices(list) {
+  const load = (deviceLoads.get(list) ?? 0) + 1;
+  deviceLoads.set(list, load);
   list.replaceChildren(el('li', 'muted', 'Loading…'));
+  const rows = await deviceRows(list);
+  if (deviceLoads.get(list) === load) list.replaceChildren(...rows);
+}
+
+/**
+ * Builds the push-device rows from the portal's list, or one row saying why it could not.
+ * @param {HTMLUListElement} list the list a row reloads after a removal
+ * @returns {Promise<HTMLLIElement[]>} the rows
+ */
+async function deviceRows(list) {
   try {
     const devices = await api('/api/devices');
-    const empty = el('li', 'muted', 'No phones registered.');
-    list.replaceChildren(...(devices.length ? devices.map((d) => deviceItem(d, list)) : [empty]));
+    if (!devices.length) return [el('li', 'muted', 'No phones registered.')];
+    return devices.map((d) => deviceItem(d, list));
   } catch (err) {
-    list.replaceChildren(el('li', 'err', `Could not load push devices: ${err.message}`));
+    return [el('li', 'err', `Could not load push devices: ${err.message}`)];
   }
 }
 

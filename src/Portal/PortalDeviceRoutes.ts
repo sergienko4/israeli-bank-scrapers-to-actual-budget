@@ -124,8 +124,8 @@ function deviceIdOf(token: string): string {
  * @param reply - Fastify reply.
  * @param stores - Factories for the runtime stores the routes serve.
  * @returns The reply after sending the list.
- * @throws StorageError when the device store cannot be read, so an
- *   unreadable store answers 500 instead of an empty list.
+ * @throws StorageError when the device store cannot be read or is damaged, so
+ *   such a store answers 500 instead of an empty list.
  */
 function handleList(reply: FastifyReply, stores: IPortalStores): FastifyReply {
   const records = stores.devices().readRecords();
@@ -141,12 +141,16 @@ function handleList(reply: FastifyReply, stores: IPortalStores): FastifyReply {
  * @param reply - Fastify reply.
  * @param stores - Factories for the runtime stores the routes serve.
  * @returns The reply after sending the outcome: 200, or 404 when no device has that id.
+ * @throws StorageError when the device store cannot be read or is damaged, so
+ *   such a store answers 500 instead of 404.
  */
 function handleRemove(
   req: FastifyRequest<{ Params: IRemoveParams }>, reply: FastifyReply, stores: IPortalStores,
 ): FastifyReply {
   const deviceId = req.params.id;
-  const removed = stores.devices().removeWhere((record) => deviceIdOf(record.token) === deviceId);
+  const removed = stores.devices().removeListedWhere(
+    (record) => deviceIdOf(record.token) === deviceId,
+  );
   if (removed === 0) return reply.code(404).send({ error: 'Unknown device' });
   return reply.send({ ok: true });
 }

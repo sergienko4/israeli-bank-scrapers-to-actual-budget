@@ -52,17 +52,13 @@ export default class DeviceTokenStore {
   }
 
   /**
-   * Lists the registrations for a caller that must not show an unreadable
-   * file as an empty one.
+   * Lists the registrations for a caller that must not show an unreadable or
+   * damaged file as an empty one.
    * @returns The stored registrations, or none when the file is absent.
-   * @throws StorageError when the file cannot be read.
+   * @throws StorageError when the file cannot be read or is damaged.
    */
   public readRecords(): IDeviceRecord[] {
-    const loaded = this.load();
-    if (!loaded.success) {
-      throw new StorageError(`Could not read the device tokens: ${loaded.message}`);
-    }
-    return loaded.data.records;
+    return this.loadReadable().records;
   }
 
   /**
@@ -95,10 +91,19 @@ export default class DeviceTokenStore {
    */
   public removeWhere(shouldRemove: (record: IDeviceRecord) => boolean): number {
     const loaded = this.loadForWrite();
-    const remaining = loaded.records.filter((record) => !shouldRemove(record));
-    const removedCount = loaded.records.length - remaining.length;
-    if (removedCount > 0) this.save(remaining, loaded.isIntact);
-    return removedCount;
+    return this.removeFrom(loaded, shouldRemove);
+  }
+
+  /**
+   * Unregisters every device a predicate selects, for a caller that must not
+   * take a damaged file for one without the device.
+   * @param shouldRemove - Selects the registrations to remove.
+   * @returns How many registrations were removed.
+   * @throws StorageError when the current file cannot be read, is damaged, or the new one cannot be saved.
+   */
+  public removeListedWhere(shouldRemove: (record: IDeviceRecord) => boolean): number {
+    const loaded = this.loadReadable();
+    return this.removeFrom(loaded, shouldRemove);
   }
 
   /**
@@ -131,6 +136,40 @@ export default class DeviceTokenStore {
       throw new StorageError(`Could not read the device tokens before saving: ${loaded.message}`);
     }
     return loaded.data;
+  }
+
+  /**
+   * Reads the file for a caller that shows or acts on what it holds. A damaged
+   * file reads as holding nothing, so it is refused rather than taken for an
+   * empty one.
+   * @returns The loaded registrations, or none when the file is absent.
+   * @throws StorageError when the file cannot be read or is damaged.
+   */
+  private loadReadable(): ILoadedDevices {
+    const snapshot = this._store.read();
+    if (!snapshot.success) {
+      throw new StorageError(`Could not read the device tokens: ${snapshot.message}`);
+    }
+    if (snapshot.data.state === 'damaged') {
+      throw new StorageError(`The device tokens file is damaged: ${snapshot.data.summary}`);
+    }
+    return loadDevices(snapshot.data);
+  }
+
+  /**
+   * Removes the registrations a predicate selects from a loaded file, writing only when one is.
+   * @param loaded - The registrations read from the file, and whether it is intact.
+   * @param shouldRemove - Selects the registrations to remove.
+   * @returns How many registrations were removed.
+   * @throws StorageError when the new file cannot be saved.
+   */
+  private removeFrom(
+    loaded: ILoadedDevices, shouldRemove: (record: IDeviceRecord) => boolean,
+  ): number {
+    const remaining = loaded.records.filter((record) => !shouldRemove(record));
+    const removedCount = loaded.records.length - remaining.length;
+    if (removedCount > 0) this.save(remaining, loaded.isIntact);
+    return removedCount;
   }
 
   /**

@@ -647,6 +647,10 @@ not 12 lowercase hex digits. The web UI shows the same list under
 **Push devices** in the **Portal** section, with a **Remove** button on each
 device.
 
+Both routes answer `500` when the device file cannot be read or is damaged
+(for example, not valid JSON, or a symlink), instead of an empty list or a
+`404`. The portal log names the cause.
+
 A removed phone gets no notifications until the app registers it again. To
 stop a phone for good, sign it out of the app: ending its app sign-in removes
 its devices at once.
