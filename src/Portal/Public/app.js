@@ -1220,14 +1220,17 @@ function renderDevices(view) {
  * the newest load of a list fills it: removals can overlap, and an older
  * reload that answers last would otherwise put a removed phone back.
  * @param {HTMLUListElement} list the list to fill
- * @returns {Promise<void>} resolves once the list shows the outcome
+ * @returns {Promise<boolean>} whether this load filled the list; false when a
+ *   newer load of the same list superseded it
  */
 async function loadDevices(list) {
   const load = (deviceLoads.get(list) ?? 0) + 1;
   deviceLoads.set(list, load);
   list.replaceChildren(el('li', 'muted', 'Loading…'));
   const rows = await deviceRows();
-  if (deviceLoads.get(list) === load) list.replaceChildren(...rows);
+  if (deviceLoads.get(list) !== load) return false;
+  list.replaceChildren(...rows);
+  return true;
 }
 
 /**
@@ -1270,8 +1273,9 @@ function deviceItem(device) {
  * outcome, so a row another session already removed is dropped too. It
  * reloads the list shown when the request ends: the user may have left
  * Portal, or left and come back, while it ran. A Remove button that had
- * keyboard focus hands it back to the panel after the reload, unless the
- * user moved focus elsewhere meanwhile.
+ * keyboard focus hands it back to the panel once its reload fills the list,
+ * unless the user moved focus elsewhere meanwhile; when a newer reload
+ * supersedes its own, focus is left to the removal behind that reload.
  * @param {string} id the device id
  * @param {HTMLButtonElement} btn the Remove button, disabled while the request runs
  * @returns {Promise<void>} resolves once the outcome is shown
@@ -1289,8 +1293,8 @@ async function removeDevice(id, btn) {
   }
   const shown = $('device-list');
   if (!shown) return;
-  await loadDevices(shown);
-  if (wasFocused && shown.isConnected && focusIsLost()) focusDevicePanel(shown, id);
+  const filled = await loadDevices(shown);
+  if (filled && wasFocused && shown.isConnected && focusIsLost()) focusDevicePanel(shown, id);
 }
 
 /**

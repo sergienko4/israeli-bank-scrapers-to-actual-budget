@@ -1847,6 +1847,34 @@ describe('PortalApp push devices', () => {
     vi.useRealTimers();
   });
 
+  it('puts keyboard focus on a remaining phone when two removals overlap', async () => {
+    const TABLET: DeviceDef = { id: 'c0ffee000001', familyId: null, registeredAt: Date.UTC(2026, 0, 4) };
+    state.devices = [PHONE, BROWSER, TABLET];
+    await openPortalSection();
+    const heldReloads: Array<() => void> = [];
+    fetchMock.mockImplementation((input: string, init: FetchInit = {}) => {
+      const reply = route(input, init.method ?? 'GET');
+      if (input !== '/api/devices') return Promise.resolve(reply);
+      return new Promise((resolve) => { heldReloads.push(() => resolve(reply)); });
+    });
+    vi.useFakeTimers();
+    const removePhone = query(`[data-device="${PHONE.id}"] button`) as HTMLButtonElement;
+    removePhone.focus();
+    removePhone.click();
+    const removeBrowser = query(`[data-device="${BROWSER.id}"] button`) as HTMLButtonElement;
+    removeBrowser.focus();
+    removeBrowser.click();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(heldReloads).toHaveLength(2);
+    heldReloads.shift()?.();
+    await vi.advanceTimersByTimeAsync(50);
+    heldReloads.shift()?.();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(document.activeElement).toBe(query(`[data-device="${TABLET.id}"] button`));
+    await vi.advanceTimersByTimeAsync(3000);
+    vi.useRealTimers();
+  });
+
   it('keeps a removed phone out when an older reload answers last', async () => {
     state.devices = [PHONE, BROWSER];
     await openPortalSection();
