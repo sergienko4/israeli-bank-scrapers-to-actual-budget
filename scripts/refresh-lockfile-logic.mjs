@@ -714,31 +714,31 @@ function lostReleases(before, after, held) {
     .filter(({ name, version }) => lineKey(name, version) !== undefined && left.get(name)?.has(version) !== true);
 }
 
-/** Maps each release line among `releases` to its highest release. */
-function highestPerLine(releases) {
+/** Maps each package among `releases` to its highest release. */
+function highestPerName(releases) {
   const tops = new Map();
   for (const { name, version } of releases) {
-    const key = lineKey(name, version);
-    const top = tops.get(key);
-    if (top === undefined || isLower({ from: version, to: top })) tops.set(key, version);
+    const top = tops.get(name);
+    if (top === undefined || isLower({ from: version, to: top })) tops.set(name, version);
   }
   return tops;
 }
 
 /**
  * Lists each copy of a held package that a dependant newly loads below a
- * release the regeneration abandoned on the same line, as moved back from the
- * highest such release. A release is abandoned when no copy holds it any more
- * and no dependant that loaded it now loads it or a higher release.
+ * release of that package the regeneration abandoned, on any release line, as
+ * moved back from the highest such release. A release is abandoned when no
+ * copy holds it any more and no dependant that loaded it now loads it or a
+ * higher release.
  */
 function supplantingCopies(before, after, held) {
   const lost = lostReleases(before, after, held);
   if (lost.length === 0) return [];
   const { fresh, kept } = heldEdges(before, after, held);
-  const abandoned = highestPerLine(lost.filter(({ name, version }) => !kept.has(`${name}@${version}`)));
+  const abandoned = highestPerName(lost.filter(({ name, version }) => !kept.has(`${name}@${version}`)));
   return [...fresh].flatMap((path) => {
     const to = after.versions.get(path);
-    const from = abandoned.get(lineKey(packageNameFromPath(path), to));
+    const from = abandoned.get(packageNameFromPath(path));
     return from !== undefined && isLower({ from, to }) ? [{ path, from, to }] : [];
   });
 }
@@ -758,11 +758,10 @@ function supplantingCopies(before, after, held) {
  * is abandoned, and a copy a dependant newly loads — one that no earlier copy
  * of that dependant on its release line declared or, with none there, no
  * earlier copy on a line the regeneration emptied — is reported when it sits
- * below the highest abandoned release of its line: the major, or the minor or
- * patch of a `0.x` release. An older copy a new package nests beside a held
- * one that stays or rises, a held copy npm moved to another folder and a
- * release every dependant of which moved up are not reported. A move to
- * another line is left to the dependants present before. Dependants are
+ * below the highest abandoned release of that package, on any release line.
+ * An older copy a new package nests beside a held one that stays or rises, a
+ * held copy npm moved to another folder and a release every dependant of
+ * which moved up are not reported. Dependants are
  * compared as `findMajorBumps` compares them, folder first, so a copy npm
  * hoists into a folder another release line of it left is compared with the
  * folder's earlier occupant and can be reported though no dependant moved:

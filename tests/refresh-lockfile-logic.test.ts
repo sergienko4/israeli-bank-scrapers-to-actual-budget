@@ -958,6 +958,27 @@ describe('findLoweredPins', () => {
     expect(findLoweredPins(before, after, ['c'])).toEqual([{ path: 'node_modules/c', from: '1.0.1', to: '1.0.0' }]);
   });
 
+  it('reports a held pin its last dependant dropped for a new package that loads an older major the tree already held, and holds that dependant back', () => {
+    const before = lockfile({
+      '': { name: 'root', dependencies: { p: '^1.0.0', x: '^1.0.0' } },
+      'node_modules/p': { version: '1.0.0', dependencies: { c: '^2.0.0' } },
+      'node_modules/p/node_modules/c': { version: '2.0.1' },
+      'node_modules/x': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+      'node_modules/c': { version: '1.0.0' },
+    });
+    const after = lockfile({
+      '': { name: 'root', dependencies: { p: '^1.0.0', x: '^1.0.0' } },
+      'node_modules/p': { version: '1.1.0', dependencies: { w: '^1.0.0' } },
+      'node_modules/w': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+      'node_modules/x': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+      'node_modules/c': { version: '1.0.0' },
+    });
+    const lowered = findLoweredPins(before, after, ['c']);
+
+    expect(lowered).toEqual([{ path: 'node_modules/c', from: '2.0.1', to: '1.0.0' }]);
+    expect(holdBackFor(before, after, { update: ['p', 'x'], lowered })).toEqual(['p']);
+  });
+
   it.each([
     [
       'a higher release on its line stays',
@@ -1062,7 +1083,7 @@ describe('findLoweredPins', () => {
       },
     ],
     [
-      'a held copy hoisted while a new package nests an older copy',
+      'a held copy hoisted while a new package nests an older copy and the dependant of the major that left its folder moved up',
       {
         '': { name: 'root', dependencies: { a: '^1.0.0', y: '^1.0.0' } },
         'node_modules/a': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
@@ -1074,7 +1095,8 @@ describe('findLoweredPins', () => {
         '': { name: 'root', dependencies: { a: '^1.0.0', y: '^1.0.0' } },
         'node_modules/a': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
         'node_modules/c': { version: '1.0.1' },
-        'node_modules/y': { version: '1.1.0', dependencies: { w: '^1.0.0' } },
+        'node_modules/y': { version: '1.1.0', dependencies: { c: '^3.0.0', w: '^1.0.0' } },
+        'node_modules/y/node_modules/c': { version: '3.0.0' },
         'node_modules/w': { version: '1.0.0', dependencies: { c: '1.0.0' } },
         'node_modules/w/node_modules/c': { version: '1.0.0' },
       },
