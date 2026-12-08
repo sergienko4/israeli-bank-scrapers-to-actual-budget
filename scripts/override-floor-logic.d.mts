@@ -161,3 +161,9 @@ export function applyFloors<T extends IPlannerManifest>(
 
 /** Refuses any npm invocation outside the floor CLI's allow-list. */
 export function assertAllowedNpmArgs(args: readonly string[]): void;
+
+/** Days a release must have been public before a lockfile writer may take it (npm's `--min-release-age`). */
+export const MIN_RELEASE_AGE_DAYS: number;
+
+/** The one package every lockfile writer exempts from the release-age window. */
+export const ALWAYS_AGE_EXEMPT: string;

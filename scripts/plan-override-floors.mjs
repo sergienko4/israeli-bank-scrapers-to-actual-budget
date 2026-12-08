@@ -36,9 +36,11 @@ import { classifyCommittedAudit } from '../config/audit-policy.mjs';
 import { auditCommittedTree, npmInvocation, readLockPackages } from '../config/audit-report.mjs';
 import { requiredPins, verifyOrphanPinDrop } from './allow-scripts-logic.mjs';
 import {
+  ALWAYS_AGE_EXEMPT,
   applyFloors,
   assertAllowedNpmArgs,
   isFloorOverride,
+  MIN_RELEASE_AGE_DAYS,
   needsReview,
   normalizePublishTimes,
   planOverrideFloors,
@@ -48,8 +50,6 @@ import {
 
 const MANIFEST = 'package.json';
 const LOCKFILE = 'package-lock.json';
-const MIN_RELEASE_AGE_DAYS = 3;
-const ALWAYS_AGE_EXEMPT = '@sergienko4/israeli-bank-scrapers';
 const VIEW_TIMEOUT_MS = 30_000;
 
 /**
