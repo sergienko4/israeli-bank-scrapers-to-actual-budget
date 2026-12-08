@@ -1268,6 +1268,28 @@ describe('findLoweredPins', () => {
         'node_modules/c': { version: '1.0.0' },
       },
     ],
+    [
+      'existing copies npm hoisted, one loading the other, into the folders other majors of them left, which load the release they loaded before',
+      {
+        '': { name: 'root', dependencies: { p: '^1.0.0', a: '^1.0.0' } },
+        'node_modules/p': { version: '1.0.0', dependencies: { m: '^2.0.0' } },
+        'node_modules/m': { version: '2.0.0', dependencies: { x: '^2.0.0' } },
+        'node_modules/x': { version: '2.0.0', dependencies: { c: '^1.0.0' } },
+        'node_modules/c': { version: '1.0.1' },
+        'node_modules/a': { version: '1.0.0', dependencies: { m: '^1.0.0' } },
+        'node_modules/a/node_modules/m': { version: '1.0.0', dependencies: { x: '^1.0.0' } },
+        'node_modules/a/node_modules/x': { version: '1.0.0', dependencies: { c: '1.0.0' } },
+        'node_modules/a/node_modules/x/node_modules/c': { version: '1.0.0' },
+      },
+      {
+        '': { name: 'root', dependencies: { p: '^1.0.0', a: '^1.0.0' } },
+        'node_modules/p': { version: '1.1.0' },
+        'node_modules/a': { version: '1.0.0', dependencies: { m: '^1.0.0' } },
+        'node_modules/m': { version: '1.0.0', dependencies: { x: '^1.0.0' } },
+        'node_modules/x': { version: '1.0.0', dependencies: { c: '1.0.0' } },
+        'node_modules/c': { version: '1.0.0' },
+      },
+    ],
   ])('ignores %s', (_case, before, after) => {
     expect(findLoweredPins(lockfile(before), lockfile(after), ['c'])).toEqual([]);
   });
@@ -1477,6 +1499,74 @@ describe('holdBackFor', () => {
 
     expect(reported).toEqual([{ path: 'node_modules/c', from: '1.0.1', to: '1.0.0' }]);
     expect(holdBackFor(lineBefore, lineAfter, { update: ['a', 'b', 'p', 'x'], lowered: reported })).toEqual(['x']);
+  });
+
+  it.each([
+    [
+      'a new package it asks for',
+      {
+        'node_modules/b': { version: '1.1.0', dependencies: { w: '^1.0.0' } },
+        'node_modules/w': { version: '1.0.0', dependencies: { x: '^2.1.0' } },
+      },
+      ['b', 'x'],
+    ],
+    ['its own new release', { 'node_modules/p': { version: '1.1.0', dependencies: { x: '^2.1.0' } } }, ['p', 'x']],
+  ])(
+    'holds back the package that newly reaches a new major in the folder another major left beside a nested copy on its line, pinning the held pin lower, through %s',
+    (_case, entries, held) => {
+      const newBefore = lockfile({
+        '': { name: 'root', dependencies: { a: '^1.0.0', b: '^1.0.0', p: '^1.0.0' } },
+        'node_modules/a': { version: '1.0.0', dependencies: { x: '2.0.0' } },
+        'node_modules/a/node_modules/x': { version: '2.0.0', dependencies: { c: '1.0.0' } },
+        'node_modules/a/node_modules/x/node_modules/c': { version: '1.0.0' },
+        'node_modules/b': { version: '1.0.0', dependencies: { x: '^1.0.0' } },
+        'node_modules/x': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+        'node_modules/c': { version: '1.0.1' },
+        'node_modules/p': { version: '1.0.0' },
+      });
+      const newAfter = lockfile({
+        '': { name: 'root', dependencies: { a: '^1.0.0', b: '^1.0.0', p: '^1.0.0' } },
+        'node_modules/a': { version: '1.0.0', dependencies: { x: '2.0.0' } },
+        'node_modules/a/node_modules/x': { version: '2.0.0', dependencies: { c: '1.0.0' } },
+        'node_modules/b': { version: '1.1.0' },
+        'node_modules/x': { version: '2.1.0', dependencies: { c: '1.0.0' } },
+        'node_modules/c': { version: '1.0.0' },
+        'node_modules/p': { version: '1.0.0' },
+        ...entries,
+      });
+      const reported = findLoweredPins(newBefore, newAfter, ['c']);
+
+      expect(reported).toEqual([{ path: 'node_modules/c', from: '1.0.1', to: '1.0.0' }]);
+      expect(holdBackFor(newBefore, newAfter, { update: ['a', 'b', 'p', 'x'], lowered: reported })).toEqual(held);
+    },
+  );
+
+  it('holds back the package that newly asks for a package npm hoisted, which loads a copy npm hoisted into the folder another major left, pinning the held pin lower', () => {
+    const hoistBefore = lockfile({
+      '': { name: 'root', dependencies: { a: '^1.0.0', b: '^1.0.0', p: '^1.0.0' } },
+      'node_modules/p': { version: '1.0.0', dependencies: { w: '^2.0.0' } },
+      'node_modules/w': { version: '2.0.0' },
+      'node_modules/a': { version: '1.0.0', dependencies: { w: '^1.0.0' } },
+      'node_modules/a/node_modules/w': { version: '1.0.0', dependencies: { x: '^2.0.0' } },
+      'node_modules/a/node_modules/x': { version: '2.0.0', dependencies: { c: '1.0.0' } },
+      'node_modules/a/node_modules/x/node_modules/c': { version: '1.0.0' },
+      'node_modules/b': { version: '1.0.0', dependencies: { x: '^1.0.0' } },
+      'node_modules/x': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+      'node_modules/c': { version: '1.0.1' },
+    });
+    const hoistAfter = lockfile({
+      '': { name: 'root', dependencies: { a: '^1.0.0', b: '^1.0.0', p: '^1.0.0' } },
+      'node_modules/p': { version: '1.1.0' },
+      'node_modules/a': { version: '1.0.0', dependencies: { w: '^1.0.0' } },
+      'node_modules/b': { version: '1.1.0', dependencies: { w: '^1.0.0' } },
+      'node_modules/w': { version: '1.0.0', dependencies: { x: '^2.0.0' } },
+      'node_modules/x': { version: '2.0.0', dependencies: { c: '1.0.0' } },
+      'node_modules/c': { version: '1.0.0' },
+    });
+    const reported = findLoweredPins(hoistBefore, hoistAfter, ['c']);
+
+    expect(reported).toEqual([{ path: 'node_modules/c', from: '1.0.1', to: '1.0.0' }]);
+    expect(holdBackFor(hoistBefore, hoistAfter, { update: ['a', 'b', 'p', 'x'], lowered: reported })).toEqual(['b', 'x']);
   });
 });
 

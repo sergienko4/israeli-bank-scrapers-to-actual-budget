@@ -483,21 +483,63 @@ function loadersByCopy(after) {
   return loaders;
 }
 
+/** Whether the folder of `consumer` held another release line before while copies on its own line sat elsewhere. */
+function leftItsLine(index, consumer, afterEntry) {
+  const copies = index.before.byName.get(packageNameFromPath(consumer)) ?? new Map();
+  const onLine = sameLineCopies(copies, afterEntry.version);
+  return index.before.entries.has(consumer) && onLine.length > 0 && !onLine.includes(consumer);
+}
+
+/**
+ * Lists the earlier copies an entry that loads another stands for: itself
+ * when it kept its folder and release line, else the copies its own loaders
+ * loaded for it before, or `undefined` when those cannot say.
+ */
+function earlierSelves(index, path) {
+  if (index.before.entries.has(path) && !leftItsLine(index, path, index.after.entries.get(path))) return [path];
+  return loaderPriors(index, path);
+}
+
+/**
+ * Lists the copies of `name` that the earlier copies of `loader` loaded, or
+ * `undefined` when it has none or one of them did not ask for `name`.
+ */
+function loadedBefore(index, loader, name) {
+  const earlier = earlierSelves(index, loader) ?? [];
+  const copies = earlier.map((path) => {
+    const was = index.before.entries.get(path);
+    return was !== undefined && declaredNames(was).includes(name) ? resolvedCopy(index.before, path, name) : undefined;
+  });
+  if (copies.length === 0 || copies.includes(undefined)) return undefined;
+  return copies.map((copy) => copy.path);
+}
+
+/** Lists what `loaderPriors` traces for `consumer`, or `undefined` when an entry that loads it cannot say. */
+function tracedPriors(index, consumer) {
+  const loaders = index.loaders.get(consumer) ?? [];
+  const priors = new Set();
+  for (const { path, name } of loaders) {
+    const copies = loadedBefore(index, path, name);
+    if (copies === undefined) return undefined;
+    for (const copy of copies) priors.add(copy);
+  }
+  return priors.size > 0 ? [...priors] : undefined;
+}
+
 /**
  * Lists the copies that the entries loading `consumer` loaded for it before
- * the refresh: for each one at the same path then, declaring the same name,
- * the copy node found for that name. An entry new to the lockfile, or one
- * that newly asks for the name, has no earlier copy to offer.
+ * the refresh, or `undefined` when one of them cannot say: it is new to the
+ * lockfile or newly asks for the name. An entry that moved stands for the
+ * copies its own loaders loaded for it, traced the same way, and an entry
+ * reached again through a dependency cycle cannot say. Each consumer is
+ * traced once per index.
  */
 function loaderPriors(index, consumer) {
-  const priors = new Set();
-  for (const { path, name } of index.loaders.get(consumer) ?? []) {
-    const was = index.before.entries.get(path);
-    if (was === undefined || !declaredNames(was).includes(name)) continue;
-    const copy = resolvedCopy(index.before, path, name);
-    if (copy !== undefined) priors.add(copy.path);
-  }
-  return [...priors];
+  if (index.lineage.has(consumer)) return index.lineage.get(consumer);
+  index.lineage.set(consumer, undefined);
+  const priors = tracedPriors(index, consumer);
+  index.lineage.set(consumer, priors);
+  return priors;
 }
 
 /**
@@ -506,18 +548,13 @@ function loaderPriors(index, consumer) {
  * release line while copies on the consumer's own line sat elsewhere. npm
  * either hoisted one of those into the folder or moved the folder to the new
  * line in place, and only the entries that load the consumer tell which, so
- * it stands for the copies they loaded for it before. With none of those, it
- * stands for its earlier copies on its line, the same version first. With no
- * earlier copy on its line, the folder's earlier occupant is the one
- * compared, so a new major moved in place is not missed.
+ * it stands for the copies they loaded for it before. When one of them
+ * cannot say, the folder's earlier occupant is the one compared, so a
+ * consumer that is not wholly a hoisted copy is judged as it sat.
  */
 function loweringPriors(index, consumer, afterEntry) {
-  const copies = index.before.byName.get(packageNameFromPath(consumer)) ?? new Map();
-  const onLine = sameLineCopies(copies, afterEntry.version);
-  const lineLeft = index.before.entries.has(consumer) && onLine.length > 0 && !onLine.includes(consumer);
-  if (!lineLeft) return priorConsumers(index.before, consumer, afterEntry);
-  const lineage = loaderPriors(index, consumer);
-  return lineage.length > 0 ? lineage : (copies.get(afterEntry.version) ?? onLine);
+  if (!leftItsLine(index, consumer, afterEntry)) return priorConsumers(index.before, consumer, afterEntry);
+  return loaderPriors(index, consumer) ?? [consumer];
 }
 
 /**
@@ -722,6 +759,7 @@ function copyIndex(before, after) {
     after,
     left: versionsByName(after.versions),
     loaders: loadersByCopy(after),
+    lineage: new Map(),
   };
 }
 
@@ -828,7 +866,8 @@ function supplantingCopies(index, held) {
  * matched to its earlier copies as `findMajorBumps` matches it, except one
  * in a folder another release line of it left while copies on its own line
  * sat elsewhere: that one is matched to the copies the entries that load it
- * loaded for it before or, with none, to its earlier copies on its line. A
+ * loaded for it before, an entry that moved traced the same way, or, when one
+ * of them newly asks for it, to the folder's earlier occupant. A
  * version that does not parse counts as lower. Each path is listed once,
  * sorted.
  *
