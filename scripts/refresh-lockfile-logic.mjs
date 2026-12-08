@@ -661,11 +661,12 @@ function lineKey(name, version) {
 
 /**
  * Lists the earlier copies a consumer stands for when its held dependencies
- * are judged: the consumer itself when its path held the same release line,
- * else the copies of its name on that line that left their folder or changed
- * there. Unlike `priorConsumers`, a copy that stayed, or one on another line,
- * never matches: a consumer with no earlier copy counts as newly loading what
- * it loads, which is the side that reports.
+ * are judged, matched much as `priorConsumers` matches them for `holdBackFor`:
+ * the consumer itself when its path held the same release line, else every
+ * copy of its name on that line, else the copies of its name on other lines
+ * that left their folder or changed there. Unlike `priorConsumers`, a copy on
+ * another line that stayed never matches: a new major beside it counts as
+ * newly loading what it loads, which is the side that reports.
  */
 function movedFrom(index, consumer) {
   const { before, after, byName } = index;
@@ -673,7 +674,9 @@ function movedFrom(index, consumer) {
   const onLine = (path) => breakingKey(before.versions.get(path)) === line;
   if (before.entries.has(consumer) && onLine(consumer)) return [consumer];
   const copies = [...(byName.get(packageNameFromPath(consumer))?.values() ?? [])].flat();
-  return copies.filter((path) => onLine(path) && after.versions.get(path) !== before.versions.get(path));
+  const sameLine = copies.filter(onLine);
+  if (sameLine.length > 0) return sameLine;
+  return copies.filter((path) => after.versions.get(path) !== before.versions.get(path));
 }
 
 /**
