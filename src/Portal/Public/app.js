@@ -30,6 +30,9 @@ const DEVICES_SECTION = 'portal';
 // The newest load of each push-device list: only it may fill that list.
 const deviceLoads = new WeakMap();
 
+// Per push-device list: the phone whose Remove button gets keyboard focus back once it refills.
+const deviceFocus = new WeakMap();
+
 let manifest = { sections: [], banks: [], bankRequirements: {} };
 let config = {};
 let current = '';
@@ -1218,19 +1221,47 @@ function renderDevices(view) {
 /**
  * Fills the push-device list from the portal, or says why it could not. Only
  * the newest load of a list fills it: removals can overlap, and an older
- * reload that answers last would otherwise put a removed phone back.
+ * reload that answers last would otherwise put a removed phone back. The
+ * load that fills the list gives back the keyboard focus its rows held.
  * @param {HTMLUListElement} list the list to fill
- * @returns {Promise<boolean>} whether this load filled the list; false when a
- *   newer load of the same list superseded it
+ * @returns {Promise<void>} resolves once this load filled the list, or a newer one superseded it
  */
 async function loadDevices(list) {
   const load = (deviceLoads.get(list) ?? 0) + 1;
   deviceLoads.set(list, load);
+  noteDeviceFocus(list);
   list.replaceChildren(el('li', 'muted', 'Loading…'));
   const rows = await deviceRows();
-  if (deviceLoads.get(list) !== load) return false;
+  if (deviceLoads.get(list) !== load) return;
   list.replaceChildren(...rows);
-  return true;
+  restoreDeviceFocus(list);
+}
+
+/**
+ * Notes which phone's Remove button gets keyboard focus back once the list
+ * refills, as rebuilding the rows drops it: the one focused now. Focus already
+ * lost, as while an earlier reload runs, keeps the phone noted before; focus
+ * elsewhere on the page clears it, so a reload never takes focus from where
+ * the user moved it.
+ * @param {HTMLUListElement} list the list about to be rebuilt
+ * @returns {void}
+ */
+function noteDeviceFocus(list) {
+  const active = document.activeElement;
+  if (list.contains(active)) deviceFocus.set(list, active.closest('li').dataset.device);
+  else if (!focusIsLost()) deviceFocus.delete(list);
+}
+
+/**
+ * Gives keyboard focus back to the refilled list when a phone was noted, the
+ * list is still shown and focus is still lost.
+ * @param {HTMLUListElement} list the refilled list
+ * @returns {void}
+ */
+function restoreDeviceFocus(list) {
+  const id = deviceFocus.get(list);
+  deviceFocus.delete(list);
+  if (id !== undefined && list.isConnected && focusIsLost()) focusDevicePanel(list, id);
 }
 
 /**
@@ -1272,10 +1303,8 @@ function deviceItem(device) {
  * Removes one push device once confirmed, then reloads the list whatever the
  * outcome, so a row another session already removed is dropped too. It
  * reloads the list shown when the request ends: the user may have left
- * Portal, or left and come back, while it ran. A Remove button that had
- * keyboard focus hands it back to the panel once its reload fills the list,
- * unless the user moved focus elsewhere meanwhile; when a newer reload
- * supersedes its own, focus is left to the removal behind that reload.
+ * Portal, or left and come back, while it ran. When its Remove button has
+ * keyboard focus, the reload gives focus back to the panel.
  * @param {string} id the device id
  * @param {HTMLButtonElement} btn the Remove button, disabled while the request runs
  * @returns {Promise<void>} resolves once the outcome is shown
@@ -1283,7 +1312,7 @@ function deviceItem(device) {
 async function removeDevice(id, btn) {
   const question = `Remove push device ${id}? It gets no notifications until the app registers it again.`;
   if (!confirm(question)) return;
-  const wasFocused = document.activeElement === btn;
+  if (document.activeElement === btn) deviceFocus.set(btn.closest('ul'), id);
   btn.disabled = true;
   try {
     await api(`/api/devices/${encodeURIComponent(id)}`, { method: 'DELETE' });
@@ -1292,9 +1321,7 @@ async function removeDevice(id, btn) {
     toast(`Could not remove the push device: ${err.message}`, 'err');
   }
   const shown = $('device-list');
-  if (!shown) return;
-  const filled = await loadDevices(shown);
-  if (filled && wasFocused && shown.isConnected && focusIsLost()) focusDevicePanel(shown, id);
+  if (shown) await loadDevices(shown);
 }
 
 /**
@@ -1309,10 +1336,10 @@ function focusIsLost() {
 
 /**
  * Puts keyboard focus back in the push-device panel after a reload replaced
- * the focused Remove button (WCAG 2.4.3): on the same phone's button when its
+ * the focused Remove button (WCAG 2.4.3): on the noted phone's button when its
  * row is back, else on a remaining phone's, else on the panel heading.
  * @param {HTMLUListElement} list the reloaded list
- * @param {string} id the device whose removal ran
+ * @param {string} id the noted phone
  * @returns {void}
  */
 function focusDevicePanel(list, id) {

@@ -1715,6 +1715,22 @@ describe('PortalApp post-save invalid highlighting (#14 WCAG 3.3.1)', () => {
 describe('PortalApp push devices', () => {
   const PHONE: DeviceDef = { id: '0123456789ab', familyId: 'family-1', registeredAt: Date.UTC(2026, 0, 2) };
   const BROWSER: DeviceDef = { id: 'ba9876543210', familyId: null, registeredAt: Date.UTC(2026, 0, 3) };
+  const TABLET: DeviceDef = { id: 'c0ffee000001', familyId: null, registeredAt: Date.UTC(2026, 0, 4) };
+  const LAPTOP: DeviceDef = { id: 'c0ffee000002', familyId: null, registeredAt: Date.UTC(2026, 0, 5) };
+
+  /**
+   * Holds every reload of the device list until the test answers it.
+   * @returns The answers of the held reloads, oldest first.
+   */
+  function holdDeviceReloads(): Array<() => void> {
+    const held: Array<() => void> = [];
+    fetchMock.mockImplementation((input: string, init: FetchInit = {}) => {
+      const reply = route(input, init.method ?? 'GET');
+      if (input !== '/api/devices') return Promise.resolve(reply);
+      return new Promise((resolve) => { held.push(() => resolve(reply)); });
+    });
+    return held;
+  }
 
   /**
    * Adds the Portal section the push-device panel belongs to, boots, and opens it.
@@ -1848,15 +1864,9 @@ describe('PortalApp push devices', () => {
   });
 
   it('puts keyboard focus on a remaining phone when two removals overlap', async () => {
-    const TABLET: DeviceDef = { id: 'c0ffee000001', familyId: null, registeredAt: Date.UTC(2026, 0, 4) };
     state.devices = [PHONE, BROWSER, TABLET];
     await openPortalSection();
-    const heldReloads: Array<() => void> = [];
-    fetchMock.mockImplementation((input: string, init: FetchInit = {}) => {
-      const reply = route(input, init.method ?? 'GET');
-      if (input !== '/api/devices') return Promise.resolve(reply);
-      return new Promise((resolve) => { heldReloads.push(() => resolve(reply)); });
-    });
+    const heldReloads = holdDeviceReloads();
     vi.useFakeTimers();
     const removePhone = query(`[data-device="${PHONE.id}"] button`) as HTMLButtonElement;
     removePhone.focus();
@@ -1871,6 +1881,31 @@ describe('PortalApp push devices', () => {
     heldReloads.shift()?.();
     await vi.advanceTimersByTimeAsync(50);
     expect(document.activeElement).toBe(query(`[data-device="${TABLET.id}"] button`));
+    await vi.advanceTimersByTimeAsync(3000);
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ['one removal', [PHONE]],
+    ['two overlapping removals', [PHONE, BROWSER]],
+  ])('keeps keyboard focus on the phone the user moved to during %s', async (_case, removed) => {
+    state.devices = [PHONE, BROWSER, TABLET, LAPTOP];
+    await openPortalSection();
+    const heldReloads = holdDeviceReloads();
+    vi.useFakeTimers();
+    for (const device of removed) {
+      const remove = query(`[data-device="${device.id}"] button`) as HTMLButtonElement;
+      remove.focus();
+      remove.click();
+    }
+    (query(`[data-device="${LAPTOP.id}"] button`) as HTMLButtonElement).focus();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(heldReloads).toHaveLength(removed.length);
+    heldReloads.shift()?.();
+    await vi.advanceTimersByTimeAsync(50);
+    heldReloads.shift()?.();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(document.activeElement).toBe(query(`[data-device="${LAPTOP.id}"] button`));
     await vi.advanceTimersByTimeAsync(3000);
     vi.useRealTimers();
   });
