@@ -471,17 +471,22 @@ function breaksFrom(from, to) {
  * package is consulted too, because a consumer can swap a dependency for an
  * `npm:` alias of it, or back. Those break only together: a major the copy
  * already loaded through another name is not new to it.
+ *
+ * The version comes back as `{ from }`, or `undefined` when nothing broke: a
+ * copy with no recorded version, such as a link to an unversioned workspace
+ * or to a missing folder, breaks from `undefined`, which must still count.
  */
 function priorBreak(before, prior, wanted) {
   const declared = declaredNames(before.entries.get(prior));
   const bound = declared.includes(wanted.name) ? resolvedCopy(before, prior, wanted.name) : undefined;
-  if (bound !== undefined && breaksFrom(bound.version, wanted.to)) return bound.version;
+  if (bound !== undefined && breaksFrom(bound.version, wanted.to)) return { from: bound.version };
   if (bound?.pkg === wanted.pkg) return undefined;
   const kin = declared
     .map((name) => resolvedCopy(before, prior, name))
     .filter((copy) => copy?.pkg === wanted.pkg)
     .map((copy) => copy.version);
-  return kin.length > 0 && kin.every((from) => breaksFrom(from, wanted.to)) ? kin[0] : undefined;
+  const broke = kin.length > 0 && kin.every((from) => breaksFrom(from, wanted.to));
+  return broke ? { from: kin[0] } : undefined;
 }
 
 /**
@@ -497,10 +502,10 @@ function consumerChange(before, after, request) {
   const target = resolvedCopy(after, request.consumer, request.name);
   if (target === undefined) return undefined;
   const wanted = { name: request.name, pkg: target.pkg, to: target.version };
-  const from = request.priors
+  const broke = request.priors
     .map((prior) => priorBreak(before, prior, wanted))
-    .find((version) => version !== undefined);
-  return from === undefined ? undefined : { path: target.path, from, to: target.version };
+    .find((result) => result !== undefined);
+  return broke === undefined ? undefined : { path: target.path, from: broke.from, to: target.version };
 }
 
 /** Lists majors that a consumer present before the refresh now loads. */

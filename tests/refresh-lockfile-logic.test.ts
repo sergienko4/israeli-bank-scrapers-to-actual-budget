@@ -1551,6 +1551,30 @@ describe('findMajorBumps', () => {
     expect(findMajorBumps(before, after)).toEqual([]);
   });
 
+  it.each([
+    ['an unversioned workspace', { 'packages/c': { name: 'c' } }],
+    ['a link whose folder is missing', {}],
+  ])('flags a registry major a dependant loads in place of %s', (_case, target) => {
+    // The link records no version, so the jump to c@2 is unknown and fails closed.
+    const kept = {
+      '': { name: 'root', dependencies: { p: '^1.0.0' } },
+      'node_modules/c': { link: true, resolved: 'packages/c' },
+      ...target,
+    };
+    const before = lockfile({
+      ...kept,
+      'node_modules/p': { version: '1.0.0', dependencies: { c: '*' } },
+    });
+    const after = lockfile({
+      ...kept,
+      'node_modules/p': { version: '1.1.0', dependencies: { c: '^2.0.0' } },
+      'node_modules/p/node_modules/c': { version: '2.0.0' },
+    });
+    expect(findMajorBumps(before, after)).toEqual([
+      { path: 'node_modules/p/node_modules/c', from: undefined, to: '2.0.0' },
+    ]);
+  });
+
   it.each(['c', 'c-fork'])(
     'flags a new major once a link to workspace %s replaces the npm: alias of c a dependant loaded',
     (name) => {
