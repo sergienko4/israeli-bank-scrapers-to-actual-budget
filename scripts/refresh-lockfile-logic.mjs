@@ -75,6 +75,26 @@ function packageEntries(lockText) {
 }
 
 /**
+ * Reads the version a lockfile entry records. An entry with no version, or no
+ * entry at all, reads as `undefined`.
+ *
+ * npm writes every version as a string, so any other value means the lockfile
+ * is corrupt, and it is refused just as `parseLockfile` refuses invalid JSON.
+ * No reading of such a value is safe: coerced, `["1.0.2"]` passes as a
+ * release; as text, `2` equals the string `"2"`; as missing, two different
+ * values compare equal.
+ *
+ * @param {Record<string, unknown> | undefined} entry The lockfile entry.
+ * @param {string} path The entry's lockfile path, named in the error.
+ * @returns {string | undefined} The recorded version.
+ */
+function recordedVersion(entry, path) {
+  const version = entry?.version;
+  if (version === undefined || typeof version === 'string') return version;
+  throw new Error(`package-lock.json records a version that is not a string at ${JSON.stringify(path)}`);
+}
+
+/**
  * Reports whether a `resolved` value is an HTTP(S) download as npm reads it.
  *
  * npm parses the value as a WHATWG URL, which ignores the scheme's case and
@@ -263,7 +283,7 @@ export function auditLockfile(lockText) {
 function versionIndex(lockText, wantDev) {
   const named = packageEntries(lockText).filter(([path]) => path !== '');
   const matching = named.filter(([, entry]) => (entry.dev === true) === wantDev);
-  return new Map(matching.map(([path, entry]) => [path, entry.version]));
+  return new Map(matching.map(([path, entry]) => [path, recordedVersion(entry, path)]));
 }
 
 /** Lists every path whose pinned version differs between two indexes. */
@@ -318,6 +338,79 @@ function crossesBreakingBoundary(change) {
   return fromKey !== toKey;
 }
 
+const NUMBER = String.raw`0|[1-9]\d*`;
+const PRERELEASE_ID = String.raw`(?:${NUMBER}|\d*[A-Za-z-][0-9A-Za-z-]*)`;
+const BUILD_ID = '[0-9A-Za-z-]+';
+
+/**
+ * A SemVer 2.0.0 version, as the grammar at https://semver.org/ defines it,
+ * capturing the major, minor and patch numbers and the prerelease tag.
+ */
+const SEMVER_PARTS = new RegExp(
+  String.raw`^(${NUMBER})\.(${NUMBER})\.(${NUMBER})` +
+    String.raw`(?:-(${PRERELEASE_ID}(?:\.${PRERELEASE_ID})*))?` +
+    String.raw`(?:\+${BUILD_ID}(?:\.${BUILD_ID})*)?$`,
+);
+const DIGITS = /^\d+$/;
+
+/** Orders two strings of digits by the numbers they spell, at any size. */
+function compareNumbers(a, b) {
+  const left = BigInt(a);
+  const right = BigInt(b);
+  if (left === right) return 0;
+  return left < right ? -1 : 1;
+}
+
+/**
+ * Orders two prerelease identifiers as semver does: numeric ones by value,
+ * below any alphanumeric one, and alphanumeric ones in ASCII order.
+ */
+function compareIdentifier(a, b) {
+  const aNumeric = DIGITS.test(a);
+  const bNumeric = DIGITS.test(b);
+  if (aNumeric && bNumeric) return compareNumbers(a, b);
+  if (aNumeric !== bNumeric) return aNumeric ? -1 : 1;
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+
+/**
+ * Orders two prerelease tags as semver does. A release, which has none,
+ * ranks above any of its prereleases; tags compare identifier by identifier,
+ * and one that runs on past an equal start ranks higher.
+ * See https://semver.org/#spec-item-11
+ */
+function comparePrerelease(a, b) {
+  if (a === b) return 0;
+  if (a === undefined) return 1;
+  if (b === undefined) return -1;
+  const left = a.split('.');
+  const right = b.split('.');
+  for (let index = 0; index < Math.min(left.length, right.length); index += 1) {
+    const order = compareIdentifier(left[index], right[index]);
+    if (order !== 0) return order;
+  }
+  return left.length - right.length;
+}
+
+/**
+ * Whether moving from version `from` to `to` lowers a pin in semver
+ * precedence, where build metadata never orders. A version never moves from
+ * itself; otherwise one that is not valid semver counts as lower: an unknown
+ * move is never read as safe.
+ */
+function movesBack(from, to) {
+  if (from === to) return false;
+  const before = SEMVER_PARTS.exec(from ?? '');
+  const after = SEMVER_PARTS.exec(to ?? '');
+  if (before === null || after === null) return true;
+  for (const part of [1, 2, 3]) {
+    const order = compareNumbers(after[part], before[part]);
+    if (order !== 0) return order < 0;
+  }
+  return comparePrerelease(after[4], before[4]) < 0;
+}
+
 /**
  * Indexes a lockfile by path: every entry, root included, and the version of
  * every non-root entry. The root records the project itself, so it has no
@@ -326,7 +419,7 @@ function crossesBreakingBoundary(change) {
 function lockIndex(lockText) {
   const entries = new Map(packageEntries(lockText));
   const named = [...entries].filter(([path]) => path !== '');
-  return { entries, versions: new Map(named.map(([path, entry]) => [path, entry.version])) };
+  return { entries, versions: new Map(named.map(([path, entry]) => [path, recordedVersion(entry, path)])) };
 }
 
 /** Every field through which a lockfile entry declares a package it loads. */
@@ -402,7 +495,7 @@ function resolvedCopy(index, consumerPath, name) {
   if (found === undefined) return undefined;
   const path = followLink(index.entries, found) ?? found;
   const entry = index.entries.get(path);
-  return { path, version: entry?.version, pkg: installedPackage(path, entry) };
+  return { path, version: recordedVersion(entry, path), pkg: installedPackage(path, entry) };
 }
 
 /**
@@ -458,7 +551,7 @@ function priorConsumers(before, consumer, afterEntry) {
   const copies = before.byName.get(installedPackage(consumer, afterEntry));
   if (copies === undefined) return [];
   const inFolder = copiesInFolder(copies, packageNameFromPath(consumer));
-  return closestCopies(inFolder.size > 0 ? inFolder : copies, afterEntry.version);
+  return closestCopies(inFolder.size > 0 ? inFolder : copies, recordedVersion(afterEntry, consumer));
 }
 
 /** Whether moving from version `from` to `to` crosses a breaking boundary. */
@@ -509,32 +602,90 @@ function priorBreak(before, prior, wanted) {
 }
 
 /**
- * Describes a consumer's copy of `name` when it crossed a breaking boundary
+ * Whether a dependency name that loaded a held package, always a registry
+ * copy, moved back: to a lower release of that package, or to a workspace
+ * in its place, whatever the versions, since a workspace's version is never
+ * a release of the registry package.
+ */
+function bindingLowers(bound, wanted) {
+  if (isWorkspacePath(wanted.path)) return true;
+  return bound.pkg === wanted.pkg && movesBack(bound.version, wanted.to);
+}
+
+/**
+ * Finds the release of a held package that one earlier copy of a consumer
+ * loaded above the dependency it now loads as `wanted.name`: package
+ * `wanted.pkg` at `wanted.path`, version `wanted.to`. `before.held` is the
+ * set of held packages. As in `priorBreak`, only what the copy declared
+ * counts.
+ *
+ * A dependency declared under the same name on a held package is compared
+ * as `bindingLowers` compares it. Unless it loaded the same package, every
+ * dependency the copy declared on the held package it now loads is
+ * consulted too, because a consumer can swap a dependency for an `npm:`
+ * alias of it, or back. Unlike a major, one release the new copy sits below
+ * is enough: a parent's new release can pin a held package lower under a
+ * new name while it drops the name that loaded it higher.
+ *
+ * The release comes back as `{ from }`, or `undefined` when nothing moved
+ * back.
+ */
+function priorLowering(before, prior, wanted) {
+  const declared = declaredNames(before.entries.get(prior));
+  const bound = declared.includes(wanted.name) ? resolvedCopy(before, prior, wanted.name) : undefined;
+  if (bound !== undefined && before.held.has(bound.pkg) && bindingLowers(bound, wanted)) {
+    return { from: bound.version };
+  }
+  if (bound?.pkg === wanted.pkg || !before.held.has(wanted.pkg)) return undefined;
+  const lower = declared
+    .map((name) => resolvedCopy(before, prior, name))
+    .filter((copy) => copy?.pkg === wanted.pkg)
+    .map((copy) => copy.version)
+    .filter((from) => movesBack(from, wanted.to));
+  return lower.length > 0 ? { from: lower[0] } : undefined;
+}
+
+/**
+ * Describes a consumer's copy of `name` when `request.judge` flags it
  * against what an earlier copy of that consumer loaded.
  *
  * A moved consumer can have several earlier copies that loaded different
- * majors, and nothing in the lockfile says which one npm kept. The check
- * fails closed: one earlier copy the new copy breaks from is enough, and the
- * change reports that copy's version.
+ * releases, and nothing in the lockfile says which one npm kept. The check
+ * fails closed: one earlier copy the judge flags is enough, and the change
+ * reports the version the judge names.
  */
 function consumerChange(before, after, request) {
   const target = resolvedCopy(after, request.consumer, request.name);
   if (target === undefined) return undefined;
   const wanted = { name: request.name, pkg: target.pkg, path: target.path, to: target.version };
-  const broke = request.priors
-    .map((prior) => priorBreak(before, prior, wanted))
+  const flagged = request.priors
+    .map((prior) => request.judge(before, prior, wanted))
     .find((result) => result !== undefined);
-  return broke === undefined ? undefined : { path: target.path, from: broke.from, to: target.version };
+  return flagged === undefined ? undefined : { path: target.path, from: flagged.from, to: target.version };
 }
 
-/** Lists majors that a consumer present before the refresh now loads. */
-function consumerMajors(before, after) {
+/**
+ * Lists the copies that consumers present before the refresh now load and
+ * `judge` flags. `judge(before, prior, wanted)` compares the dependency a
+ * consumer now loads, `wanted`, with what one earlier copy of it, at path
+ * `prior`, loaded. It returns `{ from }` to flag the copy, naming the version
+ * the earlier copy loaded: `{ from: undefined }` still flags it, for a copy
+ * with no recorded version. It returns `undefined` when nothing changed.
+ *
+ * @param {object} before The index before the refresh, with every field `judge` reads.
+ * @param {object} after The index after the refresh.
+ * @param {(before: object, prior: string, wanted: object) => ({ from: string | undefined } | undefined)} judge
+ *   Flags a consumer's copy against one earlier copy of that consumer.
+ * @returns {{ path: string, from: string | undefined, to: string | undefined }[]} One change per
+ *   consumer and copy it flags, so a path can repeat.
+ */
+function consumerChanges(before, after, judge) {
   const prior = { ...before, byName: versionsByName(before) };
   const changes = [];
   for (const [consumer, afterEntry] of after.entries) {
     const priors = priorConsumers(prior, consumer, afterEntry);
     for (const name of new Set(declaredNames(afterEntry))) {
-      const change = consumerChange(prior, after, { consumer, priors, name });
+      const change = consumerChange(prior, after, { consumer, priors, name, judge });
       if (change !== undefined) changes.push(change);
     }
   }
@@ -629,7 +780,7 @@ export function findMajorBumps(beforeText, afterText) {
     .filter(({ path }) => samePackage(path, before.entries.get(path), after.entries.get(path)))
     .filter(crossesBreakingBoundary);
   const relocated = relocatedMajors(before, after);
-  const consumer = consumerMajors(before, after);
+  const consumer = consumerChanges(before, after, priorBreak);
   return uniqueByPath([...repinned, ...relocated, ...consumer]).sort((a, b) =>
     a.path.localeCompare(b.path),
   );
@@ -641,6 +792,9 @@ export function findMajorBumps(beforeText, afterText) {
  * package under another name) and its version. The root, workspace folders,
  * links, entries without a version and bundled copies are skipped: a bundled
  * copy ships inside its parent's tarball, so `npm update` never resolves it.
+ * A copy whose version is not a string is refused, as `recordedVersion`
+ * refuses it, rather than skipped: a held package must never drop out of the
+ * checks unseen.
  *
  * @param {string} lockText The raw lockfile.
  * @returns {{ name: string, release: string, pkg: string }[]} One item per locked copy, `release` as `pkg@version`.
@@ -648,7 +802,7 @@ export function findMajorBumps(beforeText, afterText) {
 function lockedCopies(lockText) {
   return packageEntries(lockText)
     .filter(([path, entry]) => path.includes('node_modules/') && entry.link !== true && entry.inBundle !== true)
-    .filter(([, entry]) => typeof entry.version === 'string')
+    .filter(([path, entry]) => recordedVersion(entry, path) !== undefined)
     .map(([path, entry]) => {
       const name = packageNameFromPath(path);
       const pkg = typeof entry.name === 'string' ? entry.name : name;
@@ -683,6 +837,54 @@ export function planPinRefresh(agedText, currentText, exempt) {
     if (!exempt.includes(pkg) && !aged.has(release)) held.add(name);
   }
   return { update: [...names].filter((name) => !held.has(name)).sort(), held: [...held].sort() };
+}
+
+/**
+ * Lists the registry packages that held folder names install, as
+ * `planPinRefresh` holds them: an `npm:` alias stands for the package it
+ * installs.
+ *
+ * @param {string} lockText The lockfile the names were held in.
+ * @param {readonly string[]} held The held folder names.
+ * @returns {Set<string>} The held packages.
+ */
+function heldPackages(lockText, held) {
+  const names = new Set(held);
+  return new Set(lockedCopies(lockText).filter(({ name }) => names.has(name)).map(({ pkg }) => pkg));
+}
+
+/**
+ * Lists the held pins a regeneration moved back: each copy of a held package
+ * that a dependant present before now loads at a lower release than an
+ * earlier copy of that dependant loaded.
+ *
+ * `npm update <name>` re-resolves what the named package loads, so a
+ * parent's new release can pin a held package, which no command named,
+ * below the release it is held at: in place, or as an older copy nested
+ * under the parent. Dependants are compared as `findMajorBumps` compares
+ * them, folder first, then the closest version. So a copy npm hoists into a
+ * folder another release line of it left is compared with the folder's
+ * earlier occupant, since the two lockfiles cannot tell such a hoist from a
+ * dependant that swapped one for the other, and one earlier copy the new
+ * copy sits below is enough: the check fails closed. A held folder stands
+ * for the package its copies install, so an `npm:` alias cannot hide a held
+ * package a dependant now loads lower under another name. A dependant that
+ * swaps a held package for a workspace under the same name is listed
+ * whatever the versions, since a workspace's version is never a release of
+ * the registry package. A dependant is compared only on a held package it
+ * loaded before, so an older copy a new package nests beside a held copy is
+ * not listed, and neither is a held copy that stays or rises. A version that
+ * does not parse counts as lower. Each path is listed once, sorted.
+ *
+ * @param {string} beforeText The lockfile before the regeneration.
+ * @param {string} afterText The regenerated lockfile.
+ * @param {readonly string[]} held The folder names held inside the release-age window.
+ * @returns {{ path: string, from: string | undefined, to: string | undefined }[]} One change per lowered copy.
+ */
+export function findLoweredPins(beforeText, afterText, held) {
+  const before = { ...lockIndex(beforeText), held: heldPackages(beforeText, held) };
+  const lowered = consumerChanges(before, lockIndex(afterText), priorLowering);
+  return uniqueByPath(lowered).sort((a, b) => a.path.localeCompare(b.path));
 }
 
 /** Describes one pin movement in a form a reviewer can scan without the diff. */
