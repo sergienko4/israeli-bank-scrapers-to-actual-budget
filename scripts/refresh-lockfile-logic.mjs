@@ -1051,19 +1051,22 @@ function supplantingCopies(before, after, held) {
  * when it sits below the highest abandoned release of that package, on any
  * release line. A dependant newly loads a copy when none of its earlier
  * copies loaded that package: its path's earlier copy when that held the
- * same package on the same release line, else the copies at its version,
- * else those on its release line, else those on lines the regeneration
- * emptied. These are not always the copies it is compared with above, so a
- * copy it loads below a release one of them loaded is listed the same way.
- * The root and the workspaces are matched by path; otherwise a version that
- * does not parse shares a line only with the same version, and a copy with
- * no recorded version matches none. A workspace holds no release of the
- * registry package, so a new dependant that loads one in a held package's
- * place is never compared with the abandoned releases. While no release of
- * a held package is abandoned, an older copy a new package nests beside a
- * held copy that stays or rises is not listed. A version that does not
- * parse counts as lower, and as the highest when it is abandoned. Each path
- * is listed once, sorted.
+ * same package on the same release line, else the copies of its package
+ * under any name at its version, else on its release line, else on lines
+ * the regeneration emptied. These are not always the copies it is
+ * compared with above, so a copy it loads below a release one of them
+ * loaded is listed the same way, even when that one was another
+ * dependant's `npm:` alias: the check fails closed. The root and the
+ * workspaces are matched by path; otherwise a version that does not parse
+ * shares a line only with the same version, and a copy with no recorded
+ * version matches none. A workspace holds no release of the registry
+ * package, so one a dependant loads in a held package's place is never
+ * compared with the abandoned releases. While no release of a held
+ * package is abandoned, nothing is listed this way, so an older copy that
+ * a new package nests, or that a dependant npm moved loads, beside a held
+ * copy that stays or rises is listed only when the comparison above lists
+ * it. A version that does not parse counts as lower, and as the highest
+ * when it is abandoned. Each path is listed once, sorted.
  *
  * @param {string} beforeText The lockfile before the regeneration.
  * @param {string} afterText The regenerated lockfile.
