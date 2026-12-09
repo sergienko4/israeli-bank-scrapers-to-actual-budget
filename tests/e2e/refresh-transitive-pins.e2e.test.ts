@@ -222,7 +222,8 @@ function serveRelease(req: IncomingMessage, res: ServerResponse): void {
 /**
  * Runs a command in the scratch repository against the local registry,
  * without blocking the event loop the registry answers on. No inherited npm
- * setting reaches it: npm comes from PATH, never through npm_execpath.
+ * or proxy setting reaches it: npm comes from PATH, never through
+ * npm_execpath, and asks the local registry directly.
  *
  * @param file The executable.
  * @param args Its arguments.
@@ -230,7 +231,8 @@ function serveRelease(req: IncomingMessage, res: ServerResponse): void {
  * @returns Its standard output.
  */
 async function runWithRegistry(file: string, args: string[], registry: string): Promise<string> {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^npm_/i.test(key)));
+  const inherited = /^(?:npm_|(?:https?|all|no)_proxy$)/i;
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !inherited.test(key)));
   Object.assign(env, {
     npm_config_registry: registry,
     npm_config_cache: join(work, 'npm-cache'),
