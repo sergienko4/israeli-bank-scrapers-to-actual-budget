@@ -20,7 +20,7 @@
  * reject the answer "no" mechanically instead of relying on review.
  */
 
-import { needsReview } from './override-floor-logic.mjs';
+import { ALWAYS_AGE_EXEMPT, MIN_RELEASE_AGE_DAYS, needsReview } from './override-floor-logic.mjs';
 
 /**
  * The only registry a tarball in this repository may resolve from.
@@ -1743,6 +1743,48 @@ function rejectionSection(rejections) {
 }
 
 /**
+ * Explains that the audit fix ran again without the release-age window and
+ * why the workflow left the pull request unarmed. Renders nothing when the
+ * gated fix sufficed.
+ *
+ * @param {boolean | undefined} ungatedFix Whether the retry without the window changed the lockfile.
+ * @returns {string[]} The section lines.
+ */
+function ungatedFixSection(ungatedFix) {
+  if (ungatedFix !== true) return [];
+  return [
+    '## Audit fix younger than the release-age window',
+    '',
+    'An advisory still failed the audit gate after the gated fix, so the fix ran once more',
+    'without `--min-release-age` and changed the lockfile: it may lock releases published',
+    `less than ${MIN_RELEASE_AGE_DAYS} days ago. Auto-merge is withheld and the PR is labelled`,
+    '`needs-manual-review`: a maintainer must confirm those releases before it merges.',
+    '',
+  ];
+}
+
+/**
+ * Explains that raising the override floors moved a pin held inside the
+ * release-age window back, or could not be checked, and why the workflow
+ * left the pull request unarmed. Renders nothing when no held pin moved.
+ *
+ * @param {boolean | undefined} heldMoved Whether the check after the floors failed.
+ * @returns {string[]} The section lines.
+ */
+function heldMovedSection(heldMoved) {
+  if (heldMoved !== true) return [];
+  return [
+    '## Held pin moved back by an override floor',
+    '',
+    'Raising the override floors moved a pin first locked inside the release-age window back',
+    'to an older release, or that could not be checked; the run log names the pin. The floors',
+    'are kept, since each closes an advisory. Auto-merge is withheld and the PR is labelled',
+    '`needs-manual-review`: a maintainer must confirm the older release before it merges.',
+    '',
+  ];
+}
+
+/**
  * Lists every override removed as redundant. Renders nothing when none was.
  *
  * @param {readonly string[] | undefined} pruned The removed override keys.
@@ -1783,19 +1825,40 @@ function withdrawnSection(withdrawn) {
 }
 
 /**
+ * States the release-age window both commands ran under, whether the audit
+ * fix ran again without it, and whether a pin first locked inside it was held.
+ *
+ * @param {{ ungatedFix?: boolean, heldMoved?: boolean }} summary Whether the retry without the window changed the lockfile, and whether a floor moved a held pin back.
+ * @returns {string[]} The lines, inside the opening paragraph.
+ */
+function windowLines({ ungatedFix, heldMoved }) {
+  const exempt = `\`${ALWAYS_AGE_EXEMPT}\` is exempt)`;
+  return [
+    `only releases at least ${MIN_RELEASE_AGE_DAYS} days old (\`--min-release-age=${MIN_RELEASE_AGE_DAYS}\`;`,
+    ungatedFix === true ? `${exempt}, except the audit fix retried without the window, as below.` : `${exempt}.`,
+    'A pin first locked inside that window',
+    heldMoved === true
+      ? 'is held where it is, unless an override floor moved it back, as below.'
+      : 'is held where it is, never moved back to an older release.',
+  ];
+}
+
+/**
  * States what was regenerated and whether package.json moved.
  *
- * @param {{ overridesChanged?: boolean, withdrawnPins?: readonly string[] }} summary What the refresh changed in package.json.
+ * @param {{ overridesChanged?: boolean, withdrawnPins?: readonly string[], ungatedFix?: boolean, heldMoved?: boolean }} summary What the refresh changed in package.json, and which steps left the release-age window or a held pin.
  * @returns {string[]} The opening paragraph.
  */
-function introLines({ overridesChanged, withdrawnPins }) {
+function introLines(summary) {
+  const { overridesChanged, withdrawnPins } = summary;
   const edits = [];
   if (overridesChanged === true) edits.push('inside `overrides`');
   if (withdrawnPins !== undefined && withdrawnPins.length > 0) edits.push('by withdrawing `allowScripts` approvals');
   return [
     'Regenerated `package-lock.json` with `npm update --package-lock-only`, then',
     '`npm audit fix --package-lock-only` (never `--force`). Both re-resolve',
-    'transitive dependencies inside the ranges their parents already allow.',
+    'transitive dependencies inside the ranges their parents already allow, and take',
+    ...windowLines(summary),
     edits.length > 0
       ? `\`package.json\` changed only ${edits.join(' and ')}, as listed below; the workflow verified no other field moved.`
       : '`package.json` is untouched.',
@@ -1828,7 +1891,9 @@ export function formatRefreshBody(summary) {
     ...introLines(summary),
     ...majorSection(summary.majorBumps),
     ...floorSection(summary.floors),
+    ...heldMovedSection(summary.heldMoved),
     ...rejectionSection(summary.rejections),
+    ...ungatedFixSection(summary.ungatedFix),
     ...prunedSection(summary.pruned),
     ...withdrawnSection(summary.withdrawnPins),
     ...changeSection('Runtime pins', summary.runtimeChanges),

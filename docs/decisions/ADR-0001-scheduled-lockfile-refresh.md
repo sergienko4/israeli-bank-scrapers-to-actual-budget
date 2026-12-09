@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-02-27
-- **Amended:** 2026-09-10, 2026-10-16, 2026-10-29 — see the notes under Context
+- **Amended:** 2026-09-10, 2026-10-16, 2026-10-29, 2026-12-09 — see the notes under Context
 - **Deciders:** Repository maintainer
 - **Supersedes:** the retired `dependency-check.yml` workflow
 
@@ -70,6 +70,30 @@ policy file at all. The advisory could only be cleared by moving the pin.
 > dispatched runs also drop overrides that no longer change a locked version,
 > which answers the "grows monotonically" objection to floors in Alternatives
 > considered.
+>
+> **Amended 2026-12-09.** Both regeneration commands now take only releases
+> at least three days old (`--min-release-age=3`, with the scraper fork
+> `@sergienko4/israeli-bank-scrapers` exempt), the window the floor step
+> already applies, so a release that is published and pulled within days
+> can no longer reach `main` through an armed refresh. Under the window,
+> `npm update` would move a pin first locked inside it back to an older
+> release, so the refresh names only packages whose every locked version
+> `main`'s lockfile already held one window ago, and holds the rest where
+> they are. A named package whose new release pins a held one lower,
+> directly or through a package it newly loads, would still move it back,
+> so every held pin is compared with the committed lockfile after each step
+> that can move one. The update runs once more without the packages that
+> pulled one back, lists them as deferred, and fails if none did or a held
+> pin still moves; an audit fix that moves one is discarded, and override
+> floors that move one wait for a maintainer.
+> When the audit gate still fails after the gated `npm audit fix`,
+> the fix runs once more without the window: an advisory fix may need a
+> younger release. That retry is discarded, too, if it moves a held pin
+> back, and a lockfile it changed is labelled
+> `needs-manual-review` and never armed. `lockfile-sync.yml` stays ungated on
+> purpose: a maintainer runs it on their own pull request, it holds no secret
+> and never pushes, and a window there would fail a deliberately fresh
+> security floor the maintainer is adding.
 
 The decisive detail is that **the fix was already inside the allowed range**.
 Regeneration alone would have produced `4.28.8`. The lockfile had simply never

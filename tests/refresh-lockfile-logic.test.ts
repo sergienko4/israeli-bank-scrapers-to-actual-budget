@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { IPlannedFloor } from '../scripts/override-floor-logic.mjs';
-import { ALWAYS_AGE_EXEMPT } from '../scripts/override-floor-logic.mjs';
+import { ALWAYS_AGE_EXEMPT, MIN_RELEASE_AGE_DAYS } from '../scripts/override-floor-logic.mjs';
 import {
   applyOverrideChanges,
   applyWithdrawnPins,
@@ -431,6 +431,13 @@ describe('formatRefreshBody', () => {
     expect(body).toContain('npm audit fix --package-lock-only');
   });
 
+  it('states the release-age window both commands ran under and that recent pins are held', () => {
+    const body = formatRefreshBody(summarizeRefresh(runtimeMove, runtimeMove));
+    expect(body).toContain(`\`--min-release-age=${MIN_RELEASE_AGE_DAYS}\`;`);
+    expect(body).toContain(`\`${ALWAYS_AGE_EXEMPT}\` is exempt`);
+    expect(body).toContain('is held where it is');
+  });
+
   it('reports a moved runtime pin by package name, not lockfile path', () => {
     const after = lockfile({
       'node_modules/browserslist': { version: '4.28.8' },
@@ -746,6 +753,52 @@ describe('formatRefreshBody with withdrawn pins', () => {
     const body = formatRefreshBody(applyWithdrawnPins(base, []));
     expect(body).not.toContain('approvals withdrawn');
     expect(body).toContain('`package.json` is untouched.');
+  });
+});
+
+describe('formatRefreshBody with an audit fix younger than the release-age window', () => {
+  const lock = lockfile({ 'node_modules/vitest': { version: '3.0.0', dev: true } });
+  const base = summarizeRefresh(lock, lock);
+  const HEADING = '## Audit fix younger than the release-age window';
+
+  it('explains the ungated fix and that the pull request waits for a maintainer', () => {
+    const body = formatRefreshBody({ ...base, ungatedFix: true });
+    expect(body).toContain(HEADING);
+    expect(body).toContain(`less than ${MIN_RELEASE_AGE_DAYS} days ago`);
+    expect(body).toContain('`needs-manual-review`');
+  });
+
+  it('no longer says both commands kept to the window', () => {
+    const body = formatRefreshBody({ ...base, ungatedFix: true });
+    expect(body).toContain(`\`${ALWAYS_AGE_EXEMPT}\` is exempt), except the audit fix retried without the window, as below.`);
+  });
+
+  it('renders no such section, and keeps both commands inside the window, when the gated fix sufficed', () => {
+    for (const body of [formatRefreshBody({ ...base, ungatedFix: false }), formatRefreshBody(base)]) {
+      expect(body).not.toContain(HEADING);
+      expect(body).not.toContain('retried without the window');
+      expect(body).toContain(`\`${ALWAYS_AGE_EXEMPT}\` is exempt).`);
+    }
+  });
+});
+
+describe('formatRefreshBody with a held pin an override floor moved back', () => {
+  const lock = lockfile({ 'node_modules/vitest': { version: '3.0.0', dev: true } });
+  const base = summarizeRefresh(lock, lock);
+  const HEADING = '## Held pin moved back by an override floor';
+
+  it('explains why the pull request waits and no longer promises that held pins never move back', () => {
+    const body = formatRefreshBody({ ...base, heldMoved: true });
+    expect(body).toContain(HEADING);
+    expect(body).toContain('`needs-manual-review`');
+    expect(body).not.toContain('never moved back');
+  });
+
+  it('renders no such section, and keeps the promise, when no held pin moved', () => {
+    for (const body of [formatRefreshBody({ ...base, heldMoved: false }), formatRefreshBody(base)]) {
+      expect(body).not.toContain(HEADING);
+      expect(body).toContain('never moved back');
+    }
   });
 });
 

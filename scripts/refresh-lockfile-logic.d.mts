@@ -113,6 +113,8 @@ export function formatRefreshBody(
     Partial<Omit<IOverrideAwareSummary, keyof IRefreshSummary>> & {
       majorBumps?: IVersionChange[];
       withdrawnPins?: readonly string[];
+      ungatedFix?: boolean;
+      heldMoved?: boolean;
     },
 ): string;
 

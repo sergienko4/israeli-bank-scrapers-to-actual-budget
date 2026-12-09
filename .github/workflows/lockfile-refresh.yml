@@ -25,6 +25,17 @@ name: Lockfile refresh
 # that crossed a breaking boundary (findMajorBumps in
 # scripts/refresh-lockfile-logic.mjs), and such a refresh is never armed.
 #
+# RELEASE AGE: both commands take only releases at least three days old
+# (`--min-release-age`, the scraper fork exempt), so a release that is
+# published and pulled within days never reaches main unseen. A pin main
+# first locked inside that window is held where it is
+# (scripts/refresh-transitive-pins.mjs), and every later step is checked
+# against the committed lockfile: an audit fix that moves one back to an
+# older release is discarded, and override floors that do are labelled,
+# never armed. When an advisory still blocks after the gated audit fix, the
+# fix runs once more without the window; a lockfile that retry changed is
+# labelled, never armed.
+#
 # OVERRIDES (ADR-0003): an advisory on a transitive package that a parent
 # pins *exactly* is out of reach of both commands — and of Dependabot, which
 # cannot raise a range nobody declares. That is how GHSA-gg6h-894w-4m9c on
@@ -60,12 +71,13 @@ name: Lockfile refresh
 #
 # MERGE: the pull request arms squash auto-merge as soon as it is opened, so a
 # green refresh lands without a human click. Every required check on main
-# still gates it — auto-merge only removes the click, never a gate. Four cases
+# still gates it — auto-merge only removes the click, never a gate. Five cases
 # stay with a human: a refresh that crosses a major (labelled, never armed),
 # one whose floor needs review or that leaves an advisory unresolved
-# (labelled, never armed), one whose branch is not proven push-locked by the
-# "Restrict updates" ruleset (labelled, never armed, run red) and one whose CI
-# fails. Each stays
+# (labelled, never armed), one whose audit fix took a release younger than
+# the release-age window (labelled, never armed), one whose branch is not
+# proven push-locked by the "Restrict updates" ruleset (labelled, never armed,
+# run red) and one whose CI fails. Each stays
 # open until a later run supersedes it: the next weekly run, a four-hourly
 # run that produces a different change, or the first push to main that leaves
 # it behind (the `behind` job below). A refresh whose
@@ -341,6 +353,9 @@ jobs:
           # so checking out anything else would carry that ref's unrelated
           # commits into the refresh.
           ref: main
+          # Full history: the pin step reads main's lockfile as it stood one
+          # release-age window ago.
+          fetch-depth: 0
 
       # The npm bundled with this Node is used as is. lockfile-sync.yml
       # installs the image's pinned npm, but it holds no secret; this job
@@ -361,8 +376,35 @@ jobs:
       # freshly installed package that could shadow a later command. The
       # explicit --ignore-scripts is redundant under that flag and kept as
       # defence in depth, not because a script would otherwise run.
+      #
+      # scripts/refresh-transitive-pins.mjs runs that update under the
+      # release-age window, naming only packages whose every locked version
+      # main's lockfile already held one window ago (the newest first-parent
+      # commit older than it). Any other pin would move back to an older
+      # release under the window, so it is held where it is and listed in the
+      # step summary. A named package whose new release pins a held one lower
+      # would still move it back, so the script compares the result with the
+      # committed lockfile: the named packages that pulled one back are held
+      # back once and listed as deferred, and a held pin that still moves, or
+      # that none of them pulled, fails the run. The summary
+      # also names the aged commit and how many packages were regenerated. Its
+      # one npm call passes the floor CLI's allow-list. A failure, or a report
+      # missing any of those fields, fails the run: a skipped update would
+      # read as "nothing changed" and retire open refreshes main does not
+      # carry. No token.
       - name: Refresh transitive pins
-        run: npm update --package-lock-only --ignore-scripts
+        id: pins
+        run: |
+          set -euo pipefail
+          report="${RUNNER_TEMP}/pins.json"
+          node scripts/refresh-transitive-pins.mjs > "${report}"
+          jq -e '(.aged | type == "string") and (.named | type == "number")
+                 and (.held | type == "array") and (.deferred | type == "array")' "${report}" > /dev/null
+          {
+            jq -r '"- \(.named) package(s) regenerated against the lockfile at \(.aged)"' "${report}"
+            jq -r '.held[] | "- \(.): held, locked inside the release-age window"' "${report}"
+            jq -r '.deferred[] | "- \(.): not regenerated, its new release would move a held pin back"' "${report}"
+          } >> "${GITHUB_STEP_SUMMARY}"
 
       # Dependabot security updates only open a pull request when it can raise
       # a range, so a vulnerable transitive pin whose fix sits inside its
@@ -381,11 +423,28 @@ jobs:
       # If the fix needs package.json, both files are put back to their state
       # after `npm update`. Restoring only package.json would leave the
       # lockfile's root entry declaring ranges package.json does not.
+      #
+      # The first pass takes only releases older than the release-age window.
+      # Like the update above, it can move a pin that step held back to an
+      # older release when it regenerates a parent, so
+      # `scripts/refresh-transitive-pins.mjs --check` compares its result
+      # with the committed lockfile, not the one before this step: that one
+      # no longer records a held release the update removed, which a parent
+      # regenerated here could bring back older. A pass that moved one, or
+      # could not be checked, is discarded before the audit gate judges the
+      # tree. When the audit gate still fails after it (config/check-audit.mjs
+      # exits 1), the fix may need a younger release, so it runs once more
+      # without the window, under the same package.json and held-pin rules,
+      # and is put back to the gated pass's lockfile. If that retry changed
+      # the lockfile, `ungated_fix` is true: the summary says so and the pull
+      # request is labelled needs-manual-review, never armed. An audit that
+      # produced no report skips the retry.
       - name: Apply non-breaking audit fixes
+        id: audit_fix
         run: |
           set -euo pipefail
           cp package-lock.json "${RUNNER_TEMP}/updated.json"
-          if ! npm audit fix --package-lock-only --ignore-scripts; then
+          if ! npm audit fix --package-lock-only --ignore-scripts --min-release-age=3 --min-release-age-exclude=@sergienko4/israeli-bank-scrapers; then
             echo '::warning::The lockfile-only audit fix left advisories unresolved; the pull request audit gate decides whether they block.'
           fi
           if ! git diff --quiet -- package.json; then
@@ -393,6 +452,35 @@ jobs:
             git checkout -- package.json
             cp "${RUNNER_TEMP}/updated.json" package-lock.json
           fi
+          if ! node scripts/refresh-transitive-pins.mjs --check "${RUNNER_TEMP}/before.json" "${RUNNER_TEMP}/pins.json"; then
+            echo '::warning::The audit fix moved a pin held inside the release-age window back, or could not be checked; discarding its changes.'
+            cp "${RUNNER_TEMP}/updated.json" package-lock.json
+          fi
+          status=0
+          node config/check-audit.mjs || status=$?
+          ungated=false
+          if [ "${status}" -eq 1 ]; then
+            cp package-lock.json "${RUNNER_TEMP}/gated.json"
+            if ! npm audit fix --package-lock-only --ignore-scripts; then
+              echo '::warning::The audit fix without the release-age window left advisories unresolved.'
+            fi
+            if ! git diff --quiet -- package.json; then
+              echo '::warning::The audit fix without the release-age window wanted to edit package.json; discarding its changes.'
+              git checkout -- package.json
+              cp "${RUNNER_TEMP}/gated.json" package-lock.json
+            fi
+            if ! node scripts/refresh-transitive-pins.mjs --check "${RUNNER_TEMP}/before.json" "${RUNNER_TEMP}/pins.json"; then
+              echo '::warning::The audit fix without the release-age window moved a pin held inside it back, or could not be checked; discarding its changes.'
+              cp "${RUNNER_TEMP}/gated.json" package-lock.json
+            fi
+            if ! cmp -s package-lock.json "${RUNNER_TEMP}/gated.json"; then
+              ungated=true
+              echo '::warning::An audit fix took a release younger than the release-age window; the pull request waits for a maintainer.'
+            fi
+          elif [ "${status}" -ne 0 ]; then
+            echo "::warning::The audit gate produced no report (exit ${status}); the fix was not retried without the release-age window."
+          fi
+          echo "ungated_fix=${ungated}" >> "${GITHUB_OUTPUT}"
 
       # Weekly and dispatched runs only: it regenerates the lockfile once per
       # override, which is too slow for the four-hourly watch and pointless on
@@ -433,9 +521,14 @@ jobs:
       # through the CLI's allow-list, so no install, `ci`, `exec` or `npx` can
       # run. `requires_review` is true when a floor is fresh, leaves its
       # locked line or keeps a `>=` override, or an advisory has no floor at
-      # all; the pull request step then labels instead of arming. Best effort
-      # like the audit-fix step: a failure restores both files and the refresh
-      # carries no floor. No token.
+      # all; the pull request step then labels instead of arming. Regenerating
+      # the floored packages can also move a pin the pins step held below the
+      # release the committed lockfile locked; the floors are kept, since each
+      # closes an advisory, but `requires_review` is then true as well, as it
+      # is when that cannot be checked, and `held_moved` tells the summary
+      # why. Best
+      # effort like the audit-fix step: a failure restores both files and the
+      # refresh carries no floor. No token.
       - name: Raise override floors for out-of-range advisories
         id: floors
         run: |
@@ -446,14 +539,20 @@ jobs:
                   and (.requiresReview | type == "boolean")' "${plan}" > /dev/null; then
             echo '::warning::The override-floor planner failed; both files were restored and this refresh carries no floor.'
             rm -f "${plan}"
-            { echo 'planned=false'; echo 'complete=false'; echo 'overrides_changed=false'; echo 'requires_review=false'; } >> "${GITHUB_OUTPUT}"
+            { echo 'planned=false'; echo 'complete=false'; echo 'overrides_changed=false'; echo 'requires_review=false'; echo 'held_moved=false'; } >> "${GITHUB_OUTPUT}"
             exit 0
+          fi
+          moved=false
+          if ! node scripts/refresh-transitive-pins.mjs --check "${RUNNER_TEMP}/before.json" "${RUNNER_TEMP}/pins.json"; then
+            moved=true
+            echo '::warning::Raising the override floors moved a pin held inside the release-age window back, or could not be checked; the pull request waits for a maintainer.'
           fi
           {
             echo 'planned=true'
             echo "complete=$(jq '.rejections | length == 0' "${plan}")"
             echo "overrides_changed=$(jq '.floors | length > 0' "${plan}")"
-            echo "requires_review=$(jq '.requiresReview' "${plan}")"
+            echo "requires_review=$(jq --argjson moved "${moved}" '.requiresReview or $moved' "${plan}")"
+            echo "held_moved=${moved}"
           } >> "${GITHUB_OUTPUT}"
           {
             jq -r '.floors[] | "- \(.package): \(.floor) (\(.kind)) for \(.ghsas | join(", "))"' "${plan}"
@@ -548,10 +647,15 @@ jobs:
       # a jq failure inside `echo "$(...)"` would not trip errexit. The floor
       # plan and prune result are passed only when their steps left one, and
       # so is the list of withdrawn pins; an `overrides` change makes the title
-      # `fix(deps)`, while a withdrawn pin only adds a section to the body.
+      # `fix(deps)`, while a withdrawn pin only adds a section to the body, and
+      # so do an audit fix that took a release younger than the window and a
+      # floor that moved a held pin back.
       - name: Summarise the refresh
         id: summary
         if: steps.diff.outputs.changed == 'true'
+        env:
+          UNGATED_FIX: ${{ steps.audit_fix.outputs.ungated_fix }}
+          HELD_MOVED: ${{ steps.floors.outputs.held_moved }}
         run: |
           set -euo pipefail
           summary="${RUNNER_TEMP}/summary.json"
@@ -559,6 +663,8 @@ jobs:
           [ ! -f "${RUNNER_TEMP}/floors.json" ] || args+=(--floors "${RUNNER_TEMP}/floors.json")
           [ ! -f "${RUNNER_TEMP}/prune.json" ] || args+=(--prune "${RUNNER_TEMP}/prune.json")
           [ ! -f "${RUNNER_TEMP}/orphans.json" ] || args+=(--orphans "${RUNNER_TEMP}/orphans.json")
+          [ "${UNGATED_FIX:-}" != true ] || args+=(--ungated-fix)
+          [ "${HELD_MOVED:-}" != true ] || args+=(--held-moved)
           node scripts/summarize-refresh.mjs "${args[@]}" > "${summary}"
           if ! jq -e '(.title | type == "string" and length > 0)
                 and (.body | type == "string" and length > 0)
@@ -625,13 +731,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MAJORS: ${{ steps.summary.outputs.majors }}
           REQUIRES_REVIEW: ${{ steps.floors.outputs.requires_review }}
+          UNGATED_FIX: ${{ steps.audit_fix.outputs.ungated_fix }}
         run: |
           set -euo pipefail
           manifest_blob="$(git rev-parse HEAD:package.json)"
           lock_blob="$(git rev-parse HEAD:package-lock.json)"
           want="package-lock.json=${lock_blob} package.json=${manifest_blob}"
           review=false
-          if [ "${MAJORS}" != 0 ] || [ "${REQUIRES_REVIEW}" != false ]; then review=true; fi
+          if [ "${MAJORS}" != 0 ] || [ "${REQUIRES_REVIEW}" != false ] || [ "${UNGATED_FIX}" != false ]; then review=true; fi
           gh pr list --repo "${GITHUB_REPOSITORY}" --state open --limit 100 \
             --json number,headRefName,headRefOid,isCrossRepository,labels,autoMergeRequest > "${RUNNER_TEMP}/open.json"
           jq -r '.[]
@@ -713,6 +820,7 @@ jobs:
           BODY: ${{ steps.summary.outputs.body }}
           MAJORS: ${{ steps.summary.outputs.majors }}
           REQUIRES_REVIEW: ${{ steps.floors.outputs.requires_review }}
+          UNGATED_FIX: ${{ steps.audit_fix.outputs.ungated_fix }}
           LOCKED: ${{ steps.lock.outputs.locked }}
           LOCK_WHY: ${{ steps.lock.outputs.why }}
         run: |
@@ -732,6 +840,14 @@ jobs:
             true | false) ;;
             *)
               echo "::error::The floor step reported no review decision ('${REQUIRES_REVIEW}'); refusing to open the pull request."
+              exit 1
+              ;;
+          esac
+          # And for the audit-fix step's verdict.
+          case "${UNGATED_FIX}" in
+            true | false) ;;
+            *)
+              echo "::error::The audit-fix step reported no verdict ('${UNGATED_FIX}'); refusing to open the pull request."
               exit 1
               ;;
           esac
@@ -782,6 +898,15 @@ jobs:
           if [ "${REQUIRES_REVIEW}" = true ]; then
             label_for_review
             echo "::notice::An override floor needs review or an advisory is unresolved; #${number} is labelled needs-manual-review and not armed."
+            exit 0
+          fi
+
+          # An audit fix that took a release younger than the release-age
+          # window is a reviewed change too: the window exists so a human
+          # sees such a release before it merges. The body says so.
+          if [ "${UNGATED_FIX}" = true ]; then
+            label_for_review
+            echo "::notice::An audit fix needed a release younger than the window; #${number} is labelled needs-manual-review and not armed."
             exit 0
           fi
 
