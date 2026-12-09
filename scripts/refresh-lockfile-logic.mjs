@@ -948,22 +948,24 @@ function heldLoads(after, consumer, held) {
 /**
  * Files one held copy a consumer loads, `load.now` under `load.name`, into
  * `found`: into `found.fresh` when none of the consumer's earlier copies,
- * `load.priors`, loaded that package, and each release one of them loaded
- * that the consumer still loads or moved up from into `found.kept`.
+ * `load.priors`, loaded that package or one loaded a higher release, as the
+ * comparison of dependants present before may have matched the consumer
+ * with other copies; and each release one of them loaded that the consumer
+ * still loads or moved up from into `found.kept`.
  */
 function fileHeldLoad(before, load, found) {
   const { name, now, priors } = load;
   const was = priors.flatMap((prior) => loadedVersions(before, prior, { name, pkg: now.pkg }));
-  if (was.length === 0) found.fresh.push(now);
+  if (was.length === 0 || was.some((from) => movesBack(from, now.version))) found.fresh.push(now);
   for (const from of was) if (!movesBack(from, now.version)) found.kept.add(releaseKey(now.pkg, from));
 }
 
 /**
  * Sorts what dependants load of the held packages into `fresh`, the copies
- * they load of a package no earlier copy of them loaded, each with its
- * version and the package installed there, and `kept`, the releases an
- * earlier copy loaded that they still load or moved up from, as `releaseKey`
- * keys them.
+ * they load of a package no earlier copy of them loaded, or below a release
+ * one loaded, each with its version and the package installed there, and
+ * `kept`, the releases an earlier copy loaded that they still load or moved
+ * up from, as `releaseKey` keys them.
  */
 function heldEdges(index, held) {
   const found = { fresh: [], kept: new Set() };
@@ -1003,8 +1005,8 @@ function highestPerPackage(releases) {
 }
 
 /**
- * Lists each copy of a held package that a dependant newly loads below a
- * release of that package the regeneration abandoned, on any release line,
+ * Lists each `fresh` copy, as `heldEdges` sorts them, that sits below a
+ * release of its package the regeneration abandoned, on any release line,
  * as moved back from the highest such release. A release is abandoned when
  * no copy holds it any more and no dependant that loaded it now loads it or
  * a higher release.
@@ -1051,15 +1053,17 @@ function supplantingCopies(before, after, held) {
  * copies loaded that package: its path's earlier copy when that held the
  * same package on the same release line, else the copies at its version,
  * else those on its release line, else those on lines the regeneration
- * emptied. The root and the workspaces are matched by path; otherwise a
- * version that does not parse shares a line only with the same version, and
- * a copy with no recorded version matches none. A workspace holds no
- * release of the registry package, so a new dependant that loads one in a
- * held package's place is never compared with the abandoned releases. While
- * no release of a held package is abandoned, an older copy a new package
- * nests beside a held copy that stays or rises is not listed. A version
- * that does not parse counts as lower, and as the highest when it is
- * abandoned. Each path is listed once, sorted.
+ * emptied. These are not always the copies it is compared with above, so a
+ * copy it loads below a release one of them loaded is listed the same way.
+ * The root and the workspaces are matched by path; otherwise a version that
+ * does not parse shares a line only with the same version, and a copy with
+ * no recorded version matches none. A workspace holds no release of the
+ * registry package, so a new dependant that loads one in a held package's
+ * place is never compared with the abandoned releases. While no release of
+ * a held package is abandoned, an older copy a new package nests beside a
+ * held copy that stays or rises is not listed. A version that does not
+ * parse counts as lower, and as the highest when it is abandoned. Each path
+ * is listed once, sorted.
  *
  * @param {string} beforeText The lockfile before the regeneration.
  * @param {string} afterText The regenerated lockfile.
