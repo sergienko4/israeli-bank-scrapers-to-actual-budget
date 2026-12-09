@@ -11,15 +11,20 @@ const SHORT_TAGS = 'abisu';
 /** Longer tags Telegram's HTML parse mode supports. */
 const LONG_TAGS = [
   'strong', 'em', 'ins', 'strike', 'del', 'code', 'pre', 'blockquote',
-  'tg-spoiler', 'tg-emoji', 'span',
+  'tg-spoiler', 'tg-emoji', 'tg-time', 'span',
 ];
 const TAG_NAME = String.raw`(?:[${SHORT_TAGS}]|${LONG_TAGS.join('|')})`;
 /** An opening or closing supported tag, with any attributes. */
-const TAG_PATTERN = new RegExp(String.raw`</?${TAG_NAME}(?:\s[^<>]*)?>`, 'gi');
-/** A supported named entity other than `&amp;`, or a decimal or hex numeric entity. */
-const ENTITY_PATTERN = /&(lt|gt|quot|#\d{1,7}|#[Xx][\dA-Fa-f]{1,6});/g;
+const TAG = String.raw`</?${TAG_NAME}(?:\s[^<>]*)?>`;
+/** A supported named entity, or a decimal or hex numeric entity; captures its name. */
+const ENTITY = String.raw`&(lt|gt|amp|quot|#\d{1,7}|#x[\da-f]{1,6});`;
+/**
+ * A supported tag or entity. Tag names and hex numbers match in any case;
+ * `decodeEntity` keeps a named entity in the wrong case as written.
+ */
+const MARKUP_PATTERN = new RegExp(`${TAG}|${ENTITY}`, 'gi');
 const HEX_PREFIX = /^#x/i;
-const NAMED_ENTITIES = new Map([['lt', '<'], ['gt', '>'], ['quot', '"']]);
+const NAMED_ENTITIES = new Map([['lt', '<'], ['gt', '>'], ['amp', '&'], ['quot', '"']]);
 /** Telegram keeps a numeric entity for this code point or above as written. */
 const CODE_POINT_LIMIT = 0x10_FF_FF;
 const FIRST_SURROGATE = 0xD8_00;
@@ -36,15 +41,14 @@ function isShownCodePoint(codePoint: number): boolean {
 }
 
 /**
- * Decodes one entity as Telegram does, keeping as written a numeric entity
+ * Decodes one entity as Telegram does, keeping as written an entity
  * Telegram would not decode or could not show.
  * @param entity - The whole entity, e.g. `&#8362;`.
  * @param name - The entity's name or number, e.g. `#8362`.
  * @returns The decoded character, or `entity` when it has none.
  */
 function decodeEntity(entity: string, name: string): string {
-  const named = NAMED_ENTITIES.get(name);
-  if (named !== undefined) return named;
+  if (!name.startsWith('#')) return NAMED_ENTITIES.get(name) ?? entity;
   const isHex = HEX_PREFIX.test(name);
   const digits = name.slice(isHex ? 2 : 1);
   const codePoint = Number.parseInt(digits, isHex ? 16 : 10);
@@ -52,16 +56,25 @@ function decodeEntity(entity: string, name: string): string {
 }
 
 /**
+ * Turns one supported tag or entity into the text Telegram shows for it.
+ * @param markup - The whole tag or entity.
+ * @param entityName - The entity's name or number; undefined for a tag.
+ * @returns An empty string for a tag, else the decoded entity.
+ */
+function markupToText(markup: string, entityName?: string): string {
+  if (entityName === undefined) return '';
+  return decodeEntity(markup, entityName);
+}
+
+/**
  * Turns Telegram HTML into the plain text Telegram would have shown.
  *
  * Drops supported tags, keeps any other `<…>` as literal text, and decodes
- * supported entities — `&amp;` last, so `&amp;lt;` reads `&lt;`.
+ * supported entities. Like Telegram, it reads the HTML once, left to right,
+ * so decoded text is never decoded again: `&amp;lt;` reads `&lt;`.
  * @param html - Message text in Telegram HTML.
  * @returns The message as plain text.
  */
 export default function telegramHtmlToText(html: string): string {
-  return html
-    .replaceAll(TAG_PATTERN, '')
-    .replaceAll(ENTITY_PATTERN, decodeEntity)
-    .replaceAll('&amp;', '&');
+  return html.replaceAll(MARKUP_PATTERN, markupToText);
 }

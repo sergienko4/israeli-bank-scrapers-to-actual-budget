@@ -3,9 +3,12 @@ import telegramHtmlToText from '../../../src/Services/Notifications/TelegramHtml
 
 describe('telegramHtmlToText', () => {
   it('drops Telegram formatting tags and keeps their text', () => {
-    const html = '<b>Bank</b> <i>x</i> <a href="https://a.example">link</a> <pre><code class="x">c</code></pre>';
+    const html = [
+      '<b>Bank</b> <I>x</I> <a href="https://a.example">link</a>',
+      '<pre><code class="x">c</code></pre> <tg-time unix="1" format="t">now</tg-time>',
+    ].join(' ');
 
-    expect(telegramHtmlToText(html)).toBe('Bank x link c');
+    expect(telegramHtmlToText(html)).toBe('Bank x link c now');
   });
 
   it('keeps a tag Telegram does not support as literal text', () => {
@@ -18,8 +21,12 @@ describe('telegramHtmlToText', () => {
     expect(telegramHtmlToText(html)).toBe('a <b> & "q" \'s\' ₪ ₪');
   });
 
-  it('decodes &amp; last so escaped entity text stays readable', () => {
-    expect(telegramHtmlToText('&amp;lt;b&amp;gt;')).toBe('&lt;b&gt;');
+  it.each([
+    ['&amp;lt;b&amp;gt;', '&lt;b&gt;'],
+    ['&#38;amp; &#x26;amp;', '&amp; &amp;'],
+    ['&<b></b>lt;', '&lt;'],
+  ])('decodes %s in one pass, as Telegram does', (html, text) => {
+    expect(telegramHtmlToText(html)).toBe(text);
   });
 
   it.each([
