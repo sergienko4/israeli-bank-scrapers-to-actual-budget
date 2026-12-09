@@ -160,6 +160,48 @@ describe('DryRunCollector', () => {
       c.recordAccount(makePreview({ transactionCount: 5 }));
       expect(c.formatTelegram()).toContain('0 imported');
     });
+
+    it('keeps a plain Hebrew and English preview unchanged', () => {
+      const c = new DryRunCollector();
+      c.recordAccount(makePreview({
+        samples: [
+          { date: '2026-02-01', description: 'סופר-פארם', amount: -120.5 },
+          { date: '2026-02-02', description: 'Salary', amount: 9000 },
+        ],
+      }));
+      expect(c.formatTelegram()).toBe([
+        '🔍 <b>Dry Run Preview</b> — no changes made',
+        '',
+        '💳 <b>discount</b> · 123456',
+        'Balance: 5000.00 ILS · 3 txns (2026-02-01 → 2026-02-03)',
+        `    2026-02-01  ${'סופר-פארם'.padEnd(28)}  -120.50 ILS`,
+        `    2026-02-02  ${'Salary'.padEnd(28)}  +9000.00 ILS`,
+        '',
+        'Total: 1 account, 3 transactions (0 imported — dry run)',
+      ].join('\n'));
+    });
+
+    it('escapes every bank-supplied field', () => {
+      const c = new DryRunCollector();
+      c.recordAccount(makePreview({
+        bankName: '<i>bank</i>', accountNumber: '12<34>', currency: '&',
+        dateRange: { from: '<u>', to: '2026-02-03' },
+        samples: [{ date: '<s>', description: '<a href="http://a.co">x</a>', amount: -1 }],
+      }));
+      const msg = c.formatTelegram();
+      expect(msg).toContain('&lt;a href="http://a.co"&gt;x&lt;/a&gt;');
+      expect(msg.replaceAll(/<\/?b>/g, '')).not.toMatch(/[<>]/);
+      expect(msg).not.toMatch(/&(?!(?:lt|gt|amp);)/);
+    });
+
+    it('cuts a description to 28 characters before escaping it', () => {
+      const c = new DryRunCollector();
+      c.recordAccount(makePreview({
+        samples: [{ date: '2026-02-01', description: `${'x'.repeat(27)}<b>`, amount: -1 }],
+      }));
+      expect(c.formatTelegram()).toContain(`${'x'.repeat(27)}&lt;  -1.00 ILS`);
+      expect(c.formatText()).toContain(`${'x'.repeat(27)}<  -1.00 ILS`);
+    });
   });
 
   describe('date range edge cases', () => {

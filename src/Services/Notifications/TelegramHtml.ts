@@ -10,24 +10,50 @@ import type { InlineKeyboard } from './TelegramApiClient.js';
 
 const MAX_MESSAGE_LENGTH = 4096;
 const TRUNCATE_RESERVE = 30;
+const TRUNCATED_SUFFIX = '\n\n... (truncated)';
+/** Longest entity part a cut can split: `&`, `#` and ten name or digit characters. */
+const ENTITY_PART_LENGTH = 12;
+/** An entity cut short at the end of the text: no `;` follows the `&`. */
+const PARTIAL_ENTITY_END = /&#?[\da-z]{0,10}$/i;
+/** The rest of an entity at the start of the text, through its `;`. */
+const ENTITY_REST = /^[\d#a-z]{0,11};/i;
 const MAX_DESCRIPTION_LENGTH = 256;
 const COMMAND_PATTERN = /^[a-z0-9_]{1,32}$/;
 const OTP_MIN_DIGITS = 4;
 const OTP_MAX_DIGITS = 8;
 
 /**
- * Truncates an HTML message to Telegram's 4096-character limit,
- * closing any tags left open by the cut.
+ * Truncates an HTML message to Telegram's 4096-character limit, never inside
+ * a tag or an entity, and closes any tags left open by the cut.
  *
  * @param text - The HTML-formatted message body.
  * @returns Message of length ≤ 4096 with all tags balanced.
  */
 export function truncateMessage(text: string): string {
   if (text.length <= MAX_MESSAGE_LENGTH) return text;
-  const trimmed = text.slice(0, MAX_MESSAGE_LENGTH - TRUNCATE_RESERVE);
-  const cut = trimPartialTag(trimmed);
-  const withEllipsis = `${cut}\n\n... (truncated)`;
-  return closeUnclosedTags(withEllipsis);
+  let limit = MAX_MESSAGE_LENGTH - TRUNCATE_RESERVE;
+  let result = closeTruncatedHead(text, limit);
+  while (result.length > MAX_MESSAGE_LENGTH) {
+    limit -= result.length - MAX_MESSAGE_LENGTH;
+    result = closeTruncatedHead(text, limit);
+  }
+  return result;
+}
+
+/**
+ * Keeps the first `limit` characters of a message, marks it truncated, and
+ * closes the tags the cut left open.
+ *
+ * @param text - The HTML-formatted message body.
+ * @param limit - Characters to keep before trimming a cut tag or entity.
+ * @returns The truncated message; closing tags can make it longer than `limit`.
+ */
+function closeTruncatedHead(text: string, limit: number): string {
+  const keep = Math.max(0, limit);
+  const cut = text.slice(0, keep);
+  const withoutTag = trimPartialTag(cut);
+  const head = trimPartialEntity(withoutTag);
+  return closeUnclosedTags(`${head}${TRUNCATED_SUFFIX}`);
 }
 
 /**
@@ -40,6 +66,32 @@ export function trimPartialTag(text: string): string {
   const lastOpen = text.lastIndexOf('<');
   const lastClose = text.lastIndexOf('>');
   return lastOpen > lastClose ? text.slice(0, lastOpen) : text;
+}
+
+/**
+ * Removes a partially-cut HTML entity from the end of a truncated string.
+ *
+ * @param text - The truncated string that may end mid-entity.
+ * @returns String with any partial entity removed.
+ */
+function trimPartialEntity(text: string): string {
+  return text.replace(PARTIAL_ENTITY_END, '');
+}
+
+/**
+ * Moves the start of a kept tail out of the HTML entity it would cut.
+ *
+ * @param text - Escaped HTML text whose tail is kept.
+ * @param start - Index the kept tail would start at.
+ * @returns `start`, or the index just after the entity the cut lands in.
+ */
+export function entitySafeStart(text: string, start: number): number {
+  const from = Math.max(0, start - ENTITY_PART_LENGTH);
+  const before = text.slice(from, start);
+  if (!PARTIAL_ENTITY_END.test(before)) return start;
+  const after = text.slice(start, start + ENTITY_PART_LENGTH);
+  const rest = ENTITY_REST.exec(after);
+  return rest ? start + rest[0].length : start;
 }
 
 /**

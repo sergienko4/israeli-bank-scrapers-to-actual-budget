@@ -8,6 +8,7 @@ import type { IScraperScrapingResult } from '@sergienko4/israeli-bank-scrapers';
 import type { IRetryStrategy } from '../../../Resilience/RetryStrategy.js';
 import type { IBankConfig, IRawScrape, Procedure } from '../../../Types/Index.js';
 import { DEFAULT_RESILIENCE_CONFIG } from '../../../Types/Index.js';
+import { escapeHtml } from '../../../Utils/Index.js';
 import { captureResultToken, isApiDirectBank, sweepTokenLeftovers } from '../../Tokens/AuthFlowCapture.js';
 import type { IDeviceStateWatch } from '../../Tokens/PepperDeviceState.js';
 import forgetRefusedState from '../../Tokens/PepperStateRefusal.js';
@@ -97,7 +98,8 @@ async function refuseOtpRetry(
 ): Promise<Procedure<IRawScrape>> {
   const { bankId } = scrapeOpts;
   scrapeOpts.logger.warn(`  ⚠️  OTP rejected for ${bankId} — this run asks for no new code`);
-  await deps.notificationService.sendMessage(`⚠️ OTP for <b>${bankId}</b> was rejected. `
+  const bankLabel = escapeHtml(bankId);
+  await deps.notificationService.sendMessage(`⚠️ OTP for <b>${bankLabel}</b> was rejected. `
     + 'This run asks for no new code; the next run can ask for a new one.');
   return succeedRawScrape(scrapeOpts, rejected, 1);
 }
@@ -311,6 +313,6 @@ async function retryAfterOtpReject(
  * @returns HTML-safe notification text for the configured notifier.
  */
 function buildOtpRejectMessage(bankId: string): string {
-  return `⚠️ OTP for <b>${bankId}</b> was rejected. `
+  return `⚠️ OTP for <b>${escapeHtml(bankId)}</b> was rejected. `
     + 'A new code will be requested — please check your SMS.';
 }

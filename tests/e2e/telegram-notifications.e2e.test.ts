@@ -57,6 +57,27 @@ describe.runIf(HAS_TELEGRAM)('Telegram Notifications E2E', () => {
     expect(collector.messageIds.length).toBeGreaterThan(0);
   });
 
+  it('re-sends a message Telegram cannot parse as plain text', async () => {
+    collector.startCapturing();
+    const notifier = new TelegramNotifier(config);
+    const text = 'E2E fallback <unknown> tag';
+
+    await notifier.sendMessage(text);
+
+    expect(collector.sentTexts).toEqual([text, text]);
+    expect(collector.messageIds).toHaveLength(1);
+  });
+
+  it('delivers a message cut inside an emoji', async () => {
+    collector.startCapturing();
+    const notifier = new TelegramNotifier(config);
+
+    await notifier.sendMessage('E2E cut emoji \uD83D');
+
+    expect(collector.sentTexts).toEqual(['E2E cut emoji \uFFFD']);
+    expect(collector.messageIds).toHaveLength(1);
+  });
+
   it('registers and verifies bot commands', async () => {
     const notifier = new TelegramNotifier(config);
     await notifier.registerCommands();

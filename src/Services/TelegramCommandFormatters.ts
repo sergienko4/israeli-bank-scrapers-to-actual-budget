@@ -5,11 +5,15 @@
 
 import { getScraperErrorAdvice } from '../Errors/ScraperErrorMessages.js';
 import type { IBankResultsState, IBatchResult } from '../Types/Index.js';
+import { escapeHtml } from '../Utils/Index.js';
 import type { IAuditEntry, IAuditLog } from './AuditLogService.js';
+import { entitySafeStart } from './Notifications/TelegramHtml.js';
 
 const DEFAULT_LOG_COUNT = 50;
 const MAX_TELEGRAM_LENGTH = 4096;
 const PARTIAL_SUCCESS_QUARANTINE_DISPLAY_CAP = 10;
+const ERROR_DISPLAY_LENGTH = 80;
+const OMITTED_PREFIX = '...(earlier entries omitted)\n';
 
 /**
  * Formats a partial-success summary for the Phase-3 quarantine model.
@@ -48,8 +52,9 @@ function formatQuarantineLine(
   entry: IBankResultsState['quarantined'][number],
   auditLog?: IAuditLog
 ): string {
-  const errorMsg = entry.error.message.slice(0, 80);
-  const line = `• ${entry.bankName} [${entry.stage}]: ${errorMsg}`;
+  const shortError = entry.error.message.slice(0, ERROR_DISPLAY_LENGTH);
+  const errorMsg = escapeHtml(shortError);
+  const line = `• ${escapeHtml(entry.bankName)} [${entry.stage}]: ${errorMsg}`;
   const advice = getScraperErrorAdvice(entry.error.message);
   const streakResult = auditLog?.getConsecutiveFailures(entry.bankName);
   const streak = streakResult?.success ? streakResult.data : 0;
@@ -119,8 +124,9 @@ export function formatFailedBankLine(
   error?: string,
   auditLog?: IAuditLog
 ): string {
-  const errorSuffix = error ? `: ${error.slice(0, 80)}` : '';
-  const line = `• ${name}${errorSuffix}`;
+  const shortError = error?.slice(0, ERROR_DISPLAY_LENGTH) ?? '';
+  const errorSuffix = shortError ? `: ${escapeHtml(shortError)}` : '';
+  const line = `• ${escapeHtml(name)}${errorSuffix}`;
   const advice = error ? getScraperErrorAdvice(error) : '';
   const streakResult = auditLog?.getConsecutiveFailures(name);
   const streak = streakResult?.success ? streakResult.data : 0;
@@ -197,20 +203,25 @@ export function parseLogCount(arg?: string): number {
 }
 
 /**
- * Truncates a list of log entries to fit within Telegram's limit.
- * @param entries - Array of log line strings to truncate.
+ * Keeps the newest log entries that fit within Telegram's limit.
+ * @param entries - Log lines, already HTML-escaped.
  * @param reservedLength - Characters used by header/footer wrappers.
- * @returns Truncated log string with an omission notice if needed.
+ * @returns The entries, or their newest whole lines after an omission notice,
+ *   never longer than the space the wrappers leave (empty when not even the
+ *   notice fits) and never starting inside an HTML entity.
  */
 export function truncateForTelegram(
   entries: string[],
   reservedLength: number
 ): string {
-  const maxLength = MAX_TELEGRAM_LENGTH - reservedLength - 20;
+  const budget = MAX_TELEGRAM_LENGTH - reservedLength;
   const text = entries.join('\n');
-  if (text.length <= maxLength) return text;
-  const trimmed = text.slice(-maxLength);
+  if (text.length <= budget) return text;
+  const maxLength = budget - OMITTED_PREFIX.length;
+  if (maxLength < 0) return '';
+  const start = entitySafeStart(text, text.length - maxLength);
+  const trimmed = text.slice(start);
   const firstNewline = trimmed.indexOf('\n');
   const clean = firstNewline > 0 ? trimmed.slice(firstNewline + 1) : trimmed;
-  return `...(earlier entries omitted)\n${clean}`;
+  return `${OMITTED_PREFIX}${clean}`;
 }
