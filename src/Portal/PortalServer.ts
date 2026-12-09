@@ -18,6 +18,7 @@ import registerPortalRoutes from './PortalRoutes.js';
 import {
   type IPortalRuntime, isLegacyProxyHopCount, isNonLoopbackHost, isRejectedProxyConfig,
 } from './PortalRuntime.js';
+import forbidFraming from './PortalSecurityHeaders.js';
 import openPortalStores, { type IPortalStores, sweepPortalStores } from './PortalStores.js';
 import { handlePortalError } from './PortalValidationError.js';
 import requireSessionStores from './SessionStoreInit.js';
@@ -83,6 +84,7 @@ export async function buildPortal(
   const now = Date.now();
   requireSessionStores(stores, now);
   const app = Fastify({ logger: false, trustProxy: rt.trustProxy });
+  app.addHook('onSend', forbidFraming);
   await app.register(rateLimit, {
     max: 100, timeWindow: '1 minute', keyGenerator: limiterKey,
   });
