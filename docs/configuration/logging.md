@@ -261,10 +261,11 @@ in the message and its value in an argument, as in `token: %s`, cannot be
 masked as a pair.
 
 Masking covers stdout, the log files that `/logs` reads, and error alerts on
-Telegram, webhook and push. It also covers each failed bank's reason, in the
-error's name as well as its message, which the import summary sends on those
-same channels and the import history keeps. `/api/status` serves that history
-to the portal and the app, and the reply after a failed import quotes it. A
+Telegram and webhook; a push to the mobile app carries no error text at all. It
+also covers each failed bank's reason, in the error's name as well as its
+message, which the import summary sends on those same channels and the import
+history keeps. `/api/status` serves that history to the portal and the app,
+and the reply after a failed import quotes it. A
 reason that an older release stored with less thorough masking is masked
 again each time the history is read, and is saved masked the next time an
 import is recorded. In the same way, `/logs` masks each message again as it

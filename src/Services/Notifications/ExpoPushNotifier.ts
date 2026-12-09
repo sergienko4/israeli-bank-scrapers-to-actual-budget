@@ -1,8 +1,10 @@
 /**
- * Expo push notification channel. Broadcasts a redacted import summary to the
- * mobile app's registered devices via the Expo Push API. Self-noops when no
- * device is registered, and logs (never throws) on failure so a stale token
- * cannot fail an import run.
+ * Expo push notification channel. Tells the mobile app's registered devices,
+ * via the Expo Push API, that something happened, in fixed words only: no
+ * bank, account, amount, count or caller text leaves through Expo or shows on
+ * a lock screen, and the app reads the details from the portal. Self-noops
+ * when no device is registered, and logs (never throws) on failure so a stale
+ * token cannot fail an import run.
  */
 import { getLogger } from '../../Logger/Index.js';
 import { errorMessage } from '../../Utils/Index.js';
@@ -11,6 +13,21 @@ import type DeviceTokenStore from './DeviceTokenStore.js';
 import type { INotifier } from './INotifier.js';
 
 const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
+
+/** The fixed title and body of one push. */
+interface IPushText {
+  readonly title: string;
+  readonly body: string;
+}
+
+/** Every push's words; nothing a caller passes is added to them. */
+const PUSH_TEXT = {
+  importDone: { title: 'Bank import complete', body: 'Open the app for details.' },
+  importIssues: { title: 'Bank import finished with issues', body: 'Open the app for details.' },
+  error: { title: 'Bank import error', body: 'Check the importer for details.' },
+  message: { title: 'Israeli Bank Importer', body: 'You have a new notification.' },
+  otp: { title: 'OTP required', body: 'A bank needs a one-time code. Open the app to enter it.' },
+} as const satisfies Record<string, IPushText>;
 
 /** A single Expo push message. */
 interface IExpoMessage {
@@ -30,54 +47,49 @@ export default class ExpoPushNotifier implements INotifier {
   constructor(private readonly store: DeviceTokenStore) {}
 
   /**
-   * Sends a redacted import summary to every registered device.
-   * @param summary - The import summary.
+   * Tells every registered device that an import finished, and whether a bank
+   * failed. The counts and bank details stay with the importer.
+   * @param summary - The import summary; only whether a bank failed is sent.
    */
   public async sendSummary(summary: IImportSummary): Promise<void> {
-    const hasFailures = summary.failedBanks > 0;
-    const title = hasFailures ? 'Bank import finished with issues' : 'Bank import complete';
-    const counts = `${String(summary.successfulBanks)}/${String(summary.totalBanks)} banks`;
-    const body = `${counts} · ${String(summary.totalTransactions)} new transactions`;
-    await this.send(title, body);
+    await this.send(summary.failedBanks > 0 ? PUSH_TEXT.importIssues : PUSH_TEXT.importDone);
   }
 
   /**
-   * Sends an error notification to every registered device.
-   * @param error - The error message.
+   * Tells every registered device that an import error happened. Takes no
+   * text: the error stays with the importer.
    */
-  public async sendError(error: string): Promise<void> {
-    await this.send('Bank import error', error);
+  public async sendError(): Promise<void> {
+    await this.send(PUSH_TEXT.error);
   }
 
   /**
-   * Sends a plain message to every registered device.
-   * @param text - The message text.
+   * Tells every registered device there is a new notification. Takes no text:
+   * the message stays with the importer and its other channels.
    */
-  public async sendMessage(text: string): Promise<void> {
-    await this.send('Bank importer', text);
+  public async sendMessage(): Promise<void> {
+    await this.send(PUSH_TEXT.message);
   }
 
   /**
-   * Sends an OTP prompt to every registered device, carrying the request id in
-   * the data payload so the app can deep-link straight to the OTP entry screen.
-   * @param bankId - The bank the OTP is for.
+   * Prompts every registered device for an OTP. The data payload holds only
+   * its type and the request id, never the bank; the app reads the pending
+   * request, bank included, from the portal.
    * @param requestId - The pending OTP request id.
    */
-  public async sendOtpRequest(bankId: string, requestId: string): Promise<void> {
-    const body = `Enter the SMS code for ${bankId}`;
-    await this.send('OTP required', body, { type: 'otp', requestId, bankId });
+  public async sendOtpRequest(requestId: string): Promise<void> {
+    await this.send(PUSH_TEXT.otp, { type: 'otp', requestId });
   }
 
   /**
    * Reads the registered tokens and posts one message to each via Expo Push.
-   * @param title - Notification title.
-   * @param body - Notification body.
+   * @param text - The push's fixed title and body.
    * @param data - Optional data payload delivered with the notification.
    */
-  private async send(title: string, body: string, data?: Record<string, string>): Promise<void> {
+  private async send(text: IPushText, data?: Record<string, string>): Promise<void> {
     const tokens = this.store.list();
     if (tokens.length === 0) return;
-    const content = { title, body, data };
+    const content = { title: text.title, body: text.body, data };
     const messages = tokens.map(
       (token): IExpoMessage => ExpoPushNotifier.buildMessage(token, content),
     );

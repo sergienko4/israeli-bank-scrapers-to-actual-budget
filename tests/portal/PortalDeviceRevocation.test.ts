@@ -144,7 +144,7 @@ async function pushRecipients(): Promise<string[]> {
   const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 });
   vi.stubGlobal('fetch', fetchMock);
   const notifier = new ExpoPushNotifier(openDeviceTokenStore());
-  await notifier.sendOtpRequest('hapoalim', 'req-1');
+  await notifier.sendOtpRequest('req-1');
   const calls = fetchMock.mock.calls as [string, { body: string }][];
   return calls.flatMap(([, init]) => (JSON.parse(init.body) as { to: string }[]).map((m) => m.to));
 }
