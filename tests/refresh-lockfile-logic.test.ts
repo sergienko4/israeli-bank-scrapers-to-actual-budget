@@ -800,6 +800,11 @@ describe('formatRefreshBody with a held pin an override floor moved back', () =>
       expect(body).toContain('never moved back');
     }
   });
+
+  it('claims no kept floor when the check failed with none raised', () => {
+    const body = formatRefreshBody({ ...base, overridesChanged: false, heldMoved: true });
+    expect(body).not.toMatch(/floors\s+are\s+kept/);
+  });
 });
 
 describe('planPinRefresh', () => {

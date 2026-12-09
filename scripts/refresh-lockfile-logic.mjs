@@ -1777,8 +1777,8 @@ function heldMovedSection(heldMoved) {
     '## Held pin moved back by an override floor',
     '',
     'Raising the override floors moved a pin first locked inside the release-age window back',
-    'to an older release, or that could not be checked; the run log names the pin. The floors',
-    'are kept, since each closes an advisory. Auto-merge is withheld and the PR is labelled',
+    'to an older release, or that could not be checked; the run log names the pin. Any floor',
+    'raised is kept, since it closes an advisory. Auto-merge is withheld and the PR is labelled',
     '`needs-manual-review`: a maintainer must confirm the older release before it merges.',
     '',
   ];
