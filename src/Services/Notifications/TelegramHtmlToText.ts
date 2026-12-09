@@ -13,7 +13,7 @@ const LONG_TAGS = [
   'strong', 'em', 'ins', 'strike', 'del', 'code', 'pre', 'blockquote',
   'tg-spoiler', 'tg-emoji', 'tg-time', 'span',
 ];
-const TAG_NAME = String.raw`(?:[${SHORT_TAGS}]|${LONG_TAGS.join('|')})`;
+const TAG_NAME = `(?:[${SHORT_TAGS}]|${LONG_TAGS.join('|')})`;
 /** An opening or closing supported tag, with any attributes. */
 const TAG = String.raw`</?${TAG_NAME}(?:\s[^<>]*)?>`;
 /** A supported named entity, or a decimal or hex numeric entity; captures its name. */
