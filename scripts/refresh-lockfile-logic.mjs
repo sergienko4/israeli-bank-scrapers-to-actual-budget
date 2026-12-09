@@ -1206,11 +1206,12 @@ function bundlingOwner(entries, path) {
 
 /**
  * Lists the copies a changed copy at `path` holds back when it pulls a held
- * one: itself and the copy that ships it in its bundle. The root and a
- * workspace hold back none of their own, as `npm update` never moves them.
+ * one: itself and the copy that ships it in its bundle, before or after the
+ * regeneration, as `shippersOf` finds it. The root and a workspace hold back
+ * none of their own, as `npm update` never moves them.
  */
-function pullerPaths(entries, path) {
-  return [...(isWorkspacePath(path) ? [] : [path]), ...bundlingOwner(entries, path)];
+function pullerPaths(index, path) {
+  return [...(isWorkspacePath(path) ? [] : [path]), ...shippersOf(index, path)];
 }
 
 /** Names the folders of the links that load the copy at `path`, the reverse of `followLink`, as dependants that load a workspace declare it. */
@@ -1263,19 +1264,22 @@ function loadersByCopy(index) {
 
 /**
  * Lists the copies a loader of a held copy now finds on its lookup chain
- * for the name it loads it under, between the held copy, which it loads,
- * and the place of `earlier`, the copy an earlier copy of it loaded: each
- * hides that place from it, whether `earlier` is still there or npm pruned
- * it. A loader that moved out of reach of that place finds none.
+ * for the name it loads it under, past the held copy, which it loads, up
+ * to the place of `earlier`, the copy an earlier copy of it loaded, and
+ * `earlier` itself, whether still there or pruned: each one between hides
+ * that place from it. A loader out of reach of that place lists none, as
+ * nothing done there could move it.
  */
-function hidingCopies(entries, { consumer, name }, earlier) {
+function reachedCopies(entries, { consumer, name }, earlier) {
   const chain = candidatePaths(consumer[0], name);
   const end = chain.findIndex((path) => (followLink(entries, path) ?? path) === earlier);
-  return chain
-    .slice(0, Math.max(end, 0))
+  if (end < 0) return [];
+  const hiding = chain
+    .slice(0, end)
     .filter((path) => entries.has(path))
     .map((path) => followLink(entries, path) ?? path)
     .slice(1);
+  return [...hiding, earlier];
 }
 
 /** Whether the regeneration removed the copy at `path` or put a new copy there. */
@@ -1286,17 +1290,17 @@ function replaced(scope, path) {
 /**
  * Lists the copies a held copy displaced: for each entry that loads it, the
  * copies its earlier copies, as `earlierCopies` picks them, loaded under the
- * same name at another path, and each copy that now hides one of those from
- * it, as `hidingCopies` finds them, that the regeneration removed or
- * replaced. Whatever did so moved the entry onto the held copy. A path that
- * holds the copy it held before displaced nothing: an entry that left it
- * did so on its own.
+ * same name at another path within its reach, and each copy that now hides
+ * one of those from it, as `reachedCopies` finds them, that the
+ * regeneration removed or replaced. Whatever did so moved the entry onto
+ * the held copy. A path that holds the copy it held before displaced
+ * nothing: an entry that left it did so on its own.
  */
 function displacedCopies(scope, held) {
   return (scope.loaders.get(held) ?? []).flatMap((loader) =>
     loadedBefore(scope.before, earlierCopies(scope, loader.consumer), loader.name)
       .filter((copy) => copy !== undefined && copy.path !== held)
-      .flatMap((copy) => [copy.path, ...hidingCopies(scope.after.entries, loader, copy.path)])
+      .flatMap((copy) => reachedCopies(scope.after.entries, loader, copy.path))
       .filter((path) => replaced(scope, path)),
   );
 }
@@ -1332,7 +1336,7 @@ function hold(state, paths, scope) {
  */
 function closeOverPullers(seed, changed, index) {
   const pullers = changed.map((change) => ({
-    holds: pullerPaths(index.after.entries, change[0]),
+    holds: pullerPaths(index, change[0]),
     pulls: pulledCopies(index, change),
   }));
   const scope = { ...index, loaders: loadersByCopy(index.after), renewed: new Set(changed.map(([path]) => path)) };
@@ -1352,11 +1356,12 @@ function closeOverPullers(seed, changed, index) {
 
 /**
  * Lists the packages an update named whose regeneration pulled a lowered
- * pin. Each pin is held, with the copy that ships it in its bundle; then
- * each changed copy that asks anew for a dependency, as `asksAnew` judges
- * it, and loads a held copy through it, or one a held copy displaced, as
- * `displacedCopies` finds it, or had an earlier copy that loaded one
- * through it, is held, with the copy that ships it, and so on. Copies
+ * pin. Each pin is held, with the copy that ships it in its bundle, before
+ * or after the regeneration; then each changed copy that asks anew for a
+ * dependency, as `asksAnew` judges it, and loads a held copy through it, or
+ * one a held copy displaced, as `displacedCopies` finds it, or had an
+ * earlier copy that loaded one through it, is held, with the copy that
+ * ships it, and so on. Copies
  * are named by folder, as `npm update` matches them and as dependants
  * declare them, so an `npm:` alias is held back by its folder, and a pin
  * moved back to a workspace by the folders of the links that load it.
@@ -1368,8 +1373,9 @@ function closeOverPullers(seed, changed, index) {
  * copy loaded under the same name before, or pulls a new copy into its
  * place or between it and the held copy on the dependant's lookup chain,
  * where the new copy hides it: either moved that dependant onto the held
- * copy. So is the copy that ships such a copy in its bundle, as only its
- * new release changes it. A place that still holds the copy it held
+ * copy. A copy out of the dependant's reach now could not move it. So is
+ * the copy that ships such a copy in its bundle, as only its new release
+ * changes it. A place that still holds the copy it held
  * before was left, not taken. A package whose new release still asks
  * for it as before did not pull it, and neither did one that loads it
  * unchanged, nor one that asks anew for a dependency it loads from another
@@ -1387,7 +1393,7 @@ export function holdBackFor(beforeText, afterText, request) {
   const before = lockIndex(beforeText);
   const after = lockIndex(afterText);
   const held = closeOverPullers(
-    request.lowered.flatMap(({ path }) => [path, ...bundlingOwner(after.entries, path)]),
+    request.lowered.flatMap(({ path }) => [path, ...shippersOf({ before, after }, path)]),
     changedEntries(before, after),
     copyIndex(before, after),
   );
