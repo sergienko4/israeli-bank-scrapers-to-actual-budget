@@ -479,11 +479,16 @@ function lookupChain(consumerPath) {
   return [...chain, ''];
 }
 
+/** Lists the paths node tries for `name` from a consumer at `consumerPath`, nearest first. */
+function candidatePaths(consumerPath, name) {
+  return lookupChain(consumerPath).map((base) =>
+    base === '' ? `node_modules/${name}` : `${base}/node_modules/${name}`,
+  );
+}
+
 /** Finds the lockfile path node would load for `name` when `consumerPath` requires it. */
 function resolvePath(entries, consumerPath, name) {
-  return lookupChain(consumerPath)
-    .map((base) => (base === '' ? `node_modules/${name}` : `${base}/node_modules/${name}`))
-    .find((candidate) => entries.has(candidate));
+  return candidatePaths(consumerPath, name).find((candidate) => entries.has(candidate));
 }
 
 /**
@@ -1257,30 +1262,67 @@ function loadersByCopy(index) {
 }
 
 /**
+ * Lists the copies a loader of a held copy now finds on its lookup chain
+ * for the name it loads it under, between the held copy, which it loads,
+ * and the place of `earlier`, the copy an earlier copy of it loaded: each
+ * hides that place from it, whether `earlier` is still there or npm pruned
+ * it. A loader that moved out of reach of that place finds none.
+ */
+function hidingCopies(entries, { consumer, name }, earlier) {
+  const chain = candidatePaths(consumer[0], name);
+  const end = chain.findIndex((path) => (followLink(entries, path) ?? path) === earlier);
+  return chain
+    .slice(0, Math.max(end, 0))
+    .filter((path) => entries.has(path))
+    .map((path) => followLink(entries, path) ?? path)
+    .slice(1);
+}
+
+/** Whether the regeneration removed the copy at `path` or put a new copy there. */
+function replaced(scope, path) {
+  return !scope.after.entries.has(path) || scope.renewed.has(path);
+}
+
+/**
  * Lists the copies a held copy displaced: for each entry that loads it, the
  * copies its earlier copies, as `earlierCopies` picks them, loaded under the
- * same name at another path that now holds a new copy. Whatever took that
- * place moved the entry onto the held copy. A path that holds the copy it
- * held before displaced nothing: an entry that left it did so on its own.
+ * same name at another path, and each copy that now hides one of those from
+ * it, as `hidingCopies` finds them, that the regeneration removed or
+ * replaced. Whatever did so moved the entry onto the held copy. A path that
+ * holds the copy it held before displaced nothing: an entry that left it
+ * did so on its own.
  */
 function displacedCopies(scope, held) {
-  return (scope.loaders.get(held) ?? []).flatMap(({ consumer, name }) =>
-    loadedBefore(scope.before, earlierCopies(scope, consumer), name).flatMap((copy) =>
-      copy !== undefined && copy.path !== held && scope.renewed.has(copy.path) ? [copy.path] : [],
-    ),
+  return (scope.loaders.get(held) ?? []).flatMap((loader) =>
+    loadedBefore(scope.before, earlierCopies(scope, loader.consumer), loader.name)
+      .filter((copy) => copy !== undefined && copy.path !== held)
+      .flatMap((copy) => [copy.path, ...hidingCopies(scope.after.entries, loader, copy.path)])
+      .filter((path) => replaced(scope, path)),
   );
+}
+
+/**
+ * Lists the copies that ship the copy at `path` in their bundle, before
+ * or after the regeneration, as `bundlingOwner` finds them.
+ */
+function shippersOf(scope, path) {
+  return [...bundlingOwner(scope.after.entries, path), ...bundlingOwner(scope.before.entries, path)];
 }
 
 /**
  * Adds `paths` to the held copies of `state`, and each with the copies it
  * displaced, as `displacedCopies` finds them, to those a puller may pull.
+ * A bundled copy changes only with a new release of the copy that ships
+ * it, so the copy that ships one it displaced is held too.
  */
 function hold(state, paths, scope) {
   for (const path of paths) {
     if (state.held.has(path)) continue;
     state.held.add(path);
     state.pulled.add(path);
-    for (const copy of displacedCopies(scope, path)) state.pulled.add(copy);
+    const displaced = displacedCopies(scope, path);
+    for (const copy of displaced) state.pulled.add(copy);
+    hold(state, displaced.flatMap((copy) => shippersOf(scope, copy)), scope);
   }
 }
 
@@ -1322,10 +1364,13 @@ function closeOverPullers(seed, changed, index) {
  * `npm update` re-resolves what a named package loads, so a named package
  * that pulls the lowered pin only through another changed package is held
  * back with it, and so is one that let go of the copy a lower one took the
- * place of. So is one that pulls a new copy into the place of the copy that
- * a dependant of a held copy loaded under the same name before: it moved
- * that dependant onto the held copy. A place that still holds the copy it
- * held before was left, not taken. A package whose new release still asks
+ * place of. So is one that let go of the copy that a dependant of a held
+ * copy loaded under the same name before, or pulls a new copy into its
+ * place or between it and the held copy on the dependant's lookup chain,
+ * where the new copy hides it: either moved that dependant onto the held
+ * copy. So is the copy that ships such a copy in its bundle, as only its
+ * new release changes it. A place that still holds the copy it held
+ * before was left, not taken. A package whose new release still asks
  * for it as before did not pull it, and neither did one that loads it
  * unchanged, nor one that asks anew for a dependency it loads from another
  * copy before and after. The root and workspace folders name no package,
