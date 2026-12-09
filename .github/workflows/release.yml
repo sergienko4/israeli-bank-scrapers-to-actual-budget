@@ -1,14 +1,18 @@
 name: Docker Build & Publish
 
-# Three jobs:
+# Four jobs:
 #   prepare  resolves what this run publishes (a pushed tag, a republished
 #            tag, or a rehearsal) and checks the tag against the manifest.
-#   build    builds each architecture natively on its own runner, pushes it
-#            to GHCR untagged (by digest), and runs the image smoke test on
-#            that exact candidate. Nothing is tagged yet.
-#   publish  runs only when both candidates passed: it joins the two digests
-#            into one tagged multi-arch index, then mirrors to Docker Hub and
-#            writes the SBOM and release notes.
+#   build    builds each architecture natively on its own runner and pushes
+#            it to GHCR untagged (by digest). It can write packages, so it
+#            runs no package code. Nothing is tagged yet.
+#   smoke    pulls each candidate with a read-only token and smoke tests
+#            that exact digest; the image contents E2E installs and runs
+#            the repository's dev dependencies.
+#   publish  runs only when both candidates passed: it joins the two digests,
+#            taken from build and never from smoke, into one tagged
+#            multi-arch index, then mirrors to Docker Hub and writes the SBOM
+#            and release notes.
 # A rehearsal (workflow_dispatch with rehearsal=true) runs the same build and
 # smoke legs from the dispatched commit and tags the result only as GHCR
 # `:rehearsal`; every step that needs the Docker Hub or release secrets is
@@ -117,6 +121,11 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      # Each leg sets only its own architecture's digest; Actions merges the
+      # outputs of a matrix job across its legs.
+      digest_amd64: ${{ steps.digest.outputs.digest_amd64 }}
+      digest_arm64: ${{ steps.digest.outputs.digest_arm64 }}
     strategy:
       # One failed architecture cancels the other: publish needs both.
       fail-fast: true
@@ -133,6 +142,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.ref }}
+          persist-credentials: false
 
       # When republishing an old tag via workflow_dispatch, actions/checkout
       # above rewinds the worktree to that tag — which may pre-date changes
@@ -189,10 +199,93 @@ jobs:
           push-by-digest: 'true'
           load: 'false'
 
+      - name: Report the candidate's compressed layers and free disk
+        id: layers
+        if: always() && steps.build.outputs.digest != ''
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -uo pipefail
+          df -h /
+          raw=$(docker buildx imagetools inspect "${GHCR_IMAGE}@${DIGEST}" --raw) || exit 0
+          platform=$(jq -r --arg arch "$ARCH" '[.manifests[]? | select(.platform.architecture == $arch) | .digest][0] // empty' <<<"$raw")
+          if [ -n "$platform" ]; then
+            raw=$(docker buildx imagetools inspect "${GHCR_IMAGE}@${platform}" --raw) || exit 0
+          fi
+          jq -r '.layers[]? | "\(.size)\t\(.digest)"' <<<"$raw"
+          jq -r '"Compressed total: \([.layers[]?.size] | add // 0) bytes"' <<<"$raw"
+
+      # Publish tags exactly the digests this step hands on. They travel as
+      # job outputs, which only this job can set, so the smoke job, which
+      # runs package code, cannot change what publish tags.
+      - name: Hand on the candidate digest
+        id: digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::The build reported no valid image digest: '${DIGEST}'"
+            exit 1
+          fi
+          echo "digest_${ARCH}=${DIGEST}" >> "$GITHUB_OUTPUT"
+
+  # The image contents E2E installs the repository's dev dependencies and
+  # runs them, so this job gets a token that can only read: package code
+  # here can neither push nor retag an image, and publish takes nothing
+  # from this job but its success.
+  smoke:
+    needs: [prepare, build]
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      # One failed architecture cancels the other: publish needs both.
+      fail-fast: true
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+
+    steps:
+      - name: Checkout code
+        id: checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+          persist-credentials: false
+
+      # As in build: a republished tag may predate the composite actions
+      # this workflow calls, so take .github/actions/ from the workflow
+      # commit and the setup step below matches this workflow.
+      - name: Overlay workflow CI tooling (republish only)
+        id: overlay
+        if: needs.prepare.outputs.overlay == 'true'
+        env:
+          TOOLING_SHA: ${{ github.sha }}
+        run: |
+          git cat-file -e "${TOOLING_SHA}^{commit}" 2>/dev/null \
+            || git fetch --depth=1 origin "${TOOLING_SHA}"
+          git checkout "${TOOLING_SHA}" -- .github/actions/
+          echo "::notice::Overlaid .github/actions/ from workflow commit ${TOOLING_SHA}"
+
+      - name: Login to GHCR
+        id: login_ghcr
+        uses: docker/login-action@v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Pull the candidate for the smoke test
         id: candidate
         env:
-          DIGEST: ${{ steps.build.outputs.digest }}
+          DIGEST: ${{ needs.build.outputs[format('digest_{0}', matrix.arch)] }}
         run: |
           set -euo pipefail
           if ! [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
@@ -240,49 +333,18 @@ jobs:
               console.log('Scraper API smoke test passed');
             "
 
-      - name: Report the candidate's compressed layers and free disk
-        id: layers
-        if: always() && steps.build.outputs.digest != ''
-        env:
-          DIGEST: ${{ steps.build.outputs.digest }}
-          ARCH: ${{ matrix.arch }}
-        run: |
-          set -uo pipefail
-          df -h /
-          raw=$(docker buildx imagetools inspect "${GHCR_IMAGE}@${DIGEST}" --raw) || exit 0
-          platform=$(jq -r --arg arch "$ARCH" '[.manifests[]? | select(.platform.architecture == $arch) | .digest][0] // empty' <<<"$raw")
-          if [ -n "$platform" ]; then
-            raw=$(docker buildx imagetools inspect "${GHCR_IMAGE}@${platform}" --raw) || exit 0
-          fi
-          jq -r '.layers[]? | "\(.size)\t\(.digest)"' <<<"$raw"
-          jq -r '"Compressed total: \([.layers[]?.size] | add // 0) bytes"' <<<"$raw"
-
-      - name: Record the candidate digest
-        id: digest
-        env:
-          DIGEST: ${{ steps.build.outputs.digest }}
-        run: |
-          mkdir -p "${RUNNER_TEMP}/digests"
-          touch "${RUNNER_TEMP}/digests/${DIGEST#sha256:}"
-
-      - name: Upload the candidate digest
-        id: upload_digest
-        uses: actions/upload-artifact@v7
-        with:
-          name: digest-${{ matrix.arch }}
-          path: ${{ runner.temp }}/digests/*
-          if-no-files-found: error
-          retention-days: 1
-
   publish:
-    needs: [prepare, build]
+    needs: [prepare, build, smoke]
     runs-on: ubuntu-latest
     permissions:
-      # sbom-action attaches its SBOM to the release with the job token.
-      contents: write
+      # The job token pushes to GHCR only: gh_release writes the release
+      # with RELEASE_TOKEN, so the job token cannot change the release.
+      contents: read
       packages: write
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
+      DIGEST_AMD64: ${{ needs.build.outputs.digest_amd64 }}
+      DIGEST_ARM64: ${{ needs.build.outputs.digest_arm64 }}
 
     steps:
       - name: Checkout code
@@ -292,6 +354,7 @@ jobs:
           ref: ${{ needs.prepare.outputs.ref }}
           # The release notes count commits since the previous tag.
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Login to GHCR
         id: login_ghcr
@@ -320,27 +383,20 @@ jobs:
           images: ${{ env.GHCR_IMAGE }}
           tags: ${{ needs.prepare.outputs.version }}
 
-      - name: Download the candidate digests
+      # The two digests come from build's job outputs, never from the smoke
+      # job, so publish tags exactly what build pushed.
+      - name: Check both candidate digests
         id: digests
-        uses: actions/download-artifact@v8
-        with:
-          path: ${{ runner.temp }}/digests
-          pattern: digest-*
-          merge-multiple: true
-
-      - name: Check both candidate digests arrived
-        id: digest_count
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          files=("${RUNNER_TEMP}"/digests/*)
-          count=0
-          for path in "${files[@]}"; do
-            if [[ -f "$path" && "${path##*/}" =~ ^[0-9a-f]{64}$ ]]; then count=$((count + 1)); fi
+          for digest in "$DIGEST_AMD64" "$DIGEST_ARM64"; do
+            if ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::expected 2 platform digests from build, got '${DIGEST_AMD64}' and '${DIGEST_ARM64}'"
+              exit 1
+            fi
           done
-          # The index step joins every file here, so a stray file must fail too.
-          if [ "${#files[@]}" -ne 2 ] || [ "$count" -ne 2 ]; then
-            echo "::error::expected 2 platform digests, found ${count} among ${#files[@]} files"
+          if [ "$DIGEST_AMD64" = "$DIGEST_ARM64" ]; then
+            echo "::error::both platforms report the same digest ${DIGEST_AMD64}"
             exit 1
           fi
 
@@ -352,7 +408,6 @@ jobs:
       # that writes a tag; everything before it is untagged.
       - name: Tag the multi-arch index on GHCR
         id: index
-        working-directory: ${{ runner.temp }}/digests
         env:
           TAGS: ${{ steps.meta_ghcr.outputs.tags }}
         run: |
@@ -365,9 +420,7 @@ jobs:
             echo "::error::metadata-action produced no GHCR tag"
             exit 1
           fi
-          sources=()
-          for digest in *; do sources+=("${GHCR_IMAGE}@sha256:${digest}"); done
-          docker buildx imagetools create "${tag_args[@]}" "${sources[@]}"
+          docker buildx imagetools create "${tag_args[@]}" "${GHCR_IMAGE}@${DIGEST_AMD64}" "${GHCR_IMAGE}@${DIGEST_ARM64}"
           docker buildx imagetools inspect "${GHCR_IMAGE}:${VERSION}"
 
       # Docker Hub is the secondary, BEST-EFFORT target. Failure here does NOT
@@ -437,12 +490,17 @@ jobs:
         if: needs.prepare.outputs.mode != 'rehearsal'
         # Generate SBOM from the GHCR image (always available since GHCR push
         # is required). Anchore pulls the image to scan it; using GHCR avoids
-        # any Docker Hub dependency in the SBOM path.
+        # any Docker Hub dependency in the SBOM path. The SBOM reaches the
+        # release only through gh_release: smoke can write this run's
+        # artifacts, and this action would otherwise upload the SBOM under a
+        # name smoke could take first, then attach every run artifact
+        # matching that name to the release.
         uses: anchore/sbom-action@v0
         with:
           image: ${{ env.GHCR_IMAGE }}:${{ needs.prepare.outputs.version }}
           output-file: sbom.spdx.json
-          artifact-name: sbom-${{ needs.prepare.outputs.version }}.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
 
       - name: Build enriched release notes
         id: notes

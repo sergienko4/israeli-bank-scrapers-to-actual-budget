@@ -3,11 +3,12 @@
  *
  * Each architecture builds on its own native runner and pushes an untagged
  * candidate; the image is tagged only after both candidates passed their
- * smoke test. A rehearsal runs the same legs but must never reach Docker Hub
- * or the release secrets. The behavioural cases lift a step's `run:` script
- * and run it the way Actions runs a bash step, with `docker` replaced by a
- * fake that logs its calls; the structural cases pin the job graph that the
- * scripts cannot see.
+ * smoke test. The smoke test installs and runs package code, so it holds no
+ * write scope and publish takes nothing from it. A rehearsal runs the same
+ * legs but must never reach Docker Hub or the release secrets. The
+ * behavioural cases lift a step's `run:` script and run it the way Actions
+ * runs a bash step, with `docker` replaced by a fake that logs its calls; the
+ * structural cases pin the job graph that the scripts cannot see.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -25,6 +26,7 @@ const GHCR_IMAGE = 'ghcr.io/sergienko4/israeli-bank-importer';
 const SHA = 'b'.repeat(40);
 const AMD64_DIGEST = 'a'.repeat(64);
 const ARM64_DIGEST = 'c'.repeat(64);
+const BOTH_DIGESTS = { DIGEST_AMD64: `sha256:${AMD64_DIGEST}`, DIGEST_ARM64: `sha256:${ARM64_DIGEST}` };
 const NOT_REHEARSAL = "needs.prepare.outputs.mode != 'rehearsal'";
 
 /** bash runs every step; CI must have it, a laptop may lack it. */
@@ -40,6 +42,7 @@ interface IStep {
   readonly if?: string;
   readonly uses?: string;
   readonly run?: string;
+  readonly env?: Readonly<Record<string, string>>;
   readonly with?: Readonly<Record<string, string | boolean>>;
 }
 
@@ -47,6 +50,8 @@ interface IStep {
 interface IJob {
   readonly needs?: string | readonly string[];
   readonly permissions?: Readonly<Record<string, string>>;
+  readonly outputs?: Readonly<Record<string, string>>;
+  readonly env?: Readonly<Record<string, string>>;
   readonly 'runs-on'?: string;
   readonly strategy?: {
     readonly 'fail-fast'?: boolean;
@@ -153,14 +158,13 @@ function parseOutputs(text: string): Record<string, string> {
  * Runs a step's script the way Actions runs a bash step.
  * @param target - The step to run.
  * @param env - Environment the step sees.
- * @param cwd - Working directory; the scratch folder when omitted.
  * @returns Exit status, outputs and the fake docker calls.
  */
-function runStep(target: IStep, env: Readonly<Record<string, string>>, cwd = work): IStepRun {
+function runStep(target: IStep, env: Readonly<Record<string, string>>): IStepRun {
   const outputFile = join(work, 'github-output');
   writeFileSync(outputFile, '');
   const result = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', target.run ?? 'exit 99'], {
-    cwd,
+    cwd: work,
     encoding: 'utf8',
     env: {
       PATH: `${bin}:${process.env.PATH ?? ''}`,
@@ -194,18 +198,6 @@ function resolveMode(env: Readonly<Record<string, string>>): IStepRun {
     INPUT_REHEARSAL: '',
     ...env,
   });
-}
-
-/**
- * Stages digest files the way the download step leaves them.
- * @param names - File names to create in the digests folder.
- * @returns The digests folder.
- */
-function stageDigests(names: readonly string[]): string {
-  const dir = join(work, 'digests');
-  mkdirSync(dir, { recursive: true });
-  for (const name of names) writeFileSync(join(dir, name), '');
-  return dir;
 }
 
 describe.runIf(CAN_RUN)('release workflow scripts', () => {
@@ -247,7 +239,25 @@ describe.runIf(CAN_RUN)('release workflow scripts', () => {
       writeFileSync(join(work, file), '');
     }
 
-    expect(runStep(step('build', 'smoke_mode'), {}).outputs).toEqual({ mode });
+    expect(runStep(step('smoke', 'smoke_mode'), {}).outputs).toEqual({ mode });
+  });
+
+  it('hands on the built digest under its own architecture only', () => {
+    const run = runStep(step('build', 'digest'), { DIGEST: `sha256:${ARM64_DIGEST}`, ARCH: 'arm64' });
+
+    expect(run.status).toBe(0);
+    expect(run.outputs).toEqual({ digest_arm64: `sha256:${ARM64_DIGEST}` });
+  });
+
+  it.each([
+    { label: 'no digest', digest: '' },
+    { label: 'a digest without its algorithm', digest: AMD64_DIGEST },
+    { label: 'a digest that writes a second output', digest: `sha256:${AMD64_DIGEST}\ndigest_arm64=sha256:${ARM64_DIGEST}` },
+  ])('hands on nothing for $label', ({ digest }) => {
+    const run = runStep(step('build', 'digest'), { DIGEST: digest, ARCH: 'amd64' });
+
+    expect(run.status).toBe(1);
+    expect(run.outputs).toEqual({});
   });
 
   it.each([
@@ -255,14 +265,14 @@ describe.runIf(CAN_RUN)('release workflow scripts', () => {
     { label: 'a short digest', digest: 'sha256:abc' },
     { label: 'a digest without its algorithm', digest: AMD64_DIGEST },
   ])('refuses to smoke test $label', ({ digest }) => {
-    const run = runStep(step('build', 'candidate'), { DIGEST: digest });
+    const run = runStep(step('smoke', 'candidate'), { DIGEST: digest });
 
     expect(run.status).toBe(1);
     expect(run.dockerCalls).toEqual([]);
   });
 
   it('smoke tests exactly the pushed digest under the E2E image name', () => {
-    const run = runStep(step('build', 'candidate'), { DIGEST: `sha256:${AMD64_DIGEST}` });
+    const run = runStep(step('smoke', 'candidate'), { DIGEST: `sha256:${AMD64_DIGEST}` });
 
     expect(run.status).toBe(0);
     expect(run.dockerCalls).toEqual([
@@ -273,25 +283,20 @@ describe.runIf(CAN_RUN)('release workflow scripts', () => {
   });
 
   it.each([
-    { label: 'one digest', names: [AMD64_DIGEST] },
-    { label: 'a stray file beside both digests', names: [AMD64_DIGEST, ARM64_DIGEST, 'notes.txt'] },
-    { label: 'two files that are not digests', names: ['amd64', 'arm64'] },
-  ])('refuses to publish with $label', ({ names }) => {
-    stageDigests(names);
-
-    expect(runStep(step('publish', 'digest_count'), {}).status).toBe(1);
+    { label: 'one digest', amd64: `sha256:${AMD64_DIGEST}`, arm64: '' },
+    { label: 'a short digest', amd64: 'sha256:abc', arm64: `sha256:${ARM64_DIGEST}` },
+    { label: 'a digest without its algorithm', amd64: `sha256:${AMD64_DIGEST}`, arm64: ARM64_DIGEST },
+    { label: 'one digest twice', amd64: `sha256:${AMD64_DIGEST}`, arm64: `sha256:${AMD64_DIGEST}` },
+  ])('refuses to publish with $label', ({ amd64, arm64 }) => {
+    expect(runStep(step('publish', 'digests'), { DIGEST_AMD64: amd64, DIGEST_ARM64: arm64 }).status).toBe(1);
   });
 
   it('accepts exactly the two platform digests', () => {
-    stageDigests([AMD64_DIGEST, ARM64_DIGEST]);
-
-    expect(runStep(step('publish', 'digest_count'), {}).status).toBe(0);
+    expect(runStep(step('publish', 'digests'), BOTH_DIGESTS).status).toBe(0);
   });
 
   it('tags one index from both digests with every metadata tag', () => {
-    const dir = stageDigests([AMD64_DIGEST, ARM64_DIGEST]);
-
-    const run = runStep(step('publish', 'index'), { TAGS: `${GHCR_IMAGE}:v1.44.0\n`, VERSION: 'v1.44.0' }, dir);
+    const run = runStep(step('publish', 'index'), { ...BOTH_DIGESTS, TAGS: `${GHCR_IMAGE}:v1.44.0\n`, VERSION: 'v1.44.0' });
 
     expect(run.status).toBe(0);
     expect(run.dockerCalls).toEqual([
@@ -301,9 +306,7 @@ describe.runIf(CAN_RUN)('release workflow scripts', () => {
   });
 
   it('writes no index when metadata produced no tag', () => {
-    const dir = stageDigests([AMD64_DIGEST, ARM64_DIGEST]);
-
-    const run = runStep(step('publish', 'index'), { TAGS: '\n', VERSION: 'v1.44.0' }, dir);
+    const run = runStep(step('publish', 'index'), { ...BOTH_DIGESTS, TAGS: '\n', VERSION: 'v1.44.0' });
 
     expect(run.status).toBe(1);
     expect(run.dockerCalls).toEqual([]);
@@ -344,11 +347,22 @@ describe('release workflow job graph', () => {
     expect(workflow().permissions).toEqual({ contents: 'read' });
     expect(jobs().prepare?.permissions).toEqual({ contents: 'read' });
     expect(jobs().build?.permissions).toEqual({ contents: 'read', packages: 'write' });
-    expect(jobs().publish?.permissions).toEqual({ contents: 'write', packages: 'write' });
+    expect(jobs().smoke?.permissions).toEqual({ contents: 'read', packages: 'read' });
+    expect(jobs().publish?.permissions).toEqual({ contents: 'read', packages: 'write' });
   });
 
-  it('publishes only after both builds, and builds only after prepare', () => {
-    expect(jobs().publish?.needs).toEqual(['prepare', 'build']);
+  it('leaves the job token out of every checkout', () => {
+    const checkouts = Object.values(jobs())
+      .flatMap((job) => job.steps)
+      .filter((candidate) => candidate.uses?.startsWith('actions/checkout@'));
+
+    expect(checkouts.length).toBeGreaterThan(0);
+    for (const checkout of checkouts) expect(checkout.with?.['persist-credentials'], checkout.id).toBe(false);
+  });
+
+  it('publishes only after both smoke legs, which run only after both builds', () => {
+    expect(jobs().publish?.needs).toEqual(['prepare', 'build', 'smoke']);
+    expect(jobs().smoke?.needs).toEqual(['prepare', 'build']);
     expect(jobs().build?.needs).toBe('prepare');
   });
 
@@ -363,6 +377,11 @@ describe('release workflow job graph', () => {
     expect(build?.strategy?.['fail-fast']).toBe(true);
   });
 
+  it('smoke tests each candidate on the runner that built it', () => {
+    expect(jobs().smoke?.['runs-on']).toBe(jobs().build?.['runs-on']);
+    expect(jobs().smoke?.strategy).toEqual(jobs().build?.strategy);
+  });
+
   it('emulates no architecture and builds one platform per leg', () => {
     const allSteps = Object.values(jobs()).flatMap((job) => job.steps);
 
@@ -375,25 +394,49 @@ describe('release workflow job graph', () => {
     expect(step('build', 'build').with).not.toHaveProperty('push');
   });
 
-  it('picks the smoke test before installing for it, and installs only for the modern one', () => {
-    const ids = stepIds('build');
-
-    expect(ids.indexOf('smoke_mode')).toBeGreaterThan(ids.indexOf('candidate'));
-    expect(ids.indexOf('smoke_mode')).toBeLessThan(ids.indexOf('setup'));
-    expect(step('build', 'setup').uses).toBe('./.github/actions/ci/setup');
-    expect(step('build', 'setup').if).toBe("steps.smoke_mode.outputs.mode == 'modern'");
-    expect(step('build', 'smoke').if).toBe("steps.smoke_mode.outputs.mode == 'modern'");
-    expect(step('build', 'smoke_legacy').if).toBe("steps.smoke_mode.outputs.mode == 'legacy'");
+  it('hands on the digest the build of its own leg pushed, once that build passed', () => {
+    expect(stepIds('build')).toEqual(['checkout', 'overlay', 'login_ghcr', 'meta', 'build', 'layers', 'digest']);
+    expect(step('build', 'digest').if).toBeUndefined();
+    expect(step('build', 'digest').env).toEqual({ DIGEST: '${{ steps.build.outputs.digest }}', ARCH: '${{ matrix.arch }}' });
   });
 
-  it('hands publish a digest only after its smoke test passed', () => {
-    const ids = stepIds('build');
+  it('checks out and pulls the candidate before picking the smoke test, and picks it before installing for it', () => {
+    expect(stepIds('smoke')).toEqual(['checkout', 'overlay', 'login_ghcr', 'candidate', 'smoke_mode', 'setup', 'smoke', 'smoke_legacy']);
+  });
 
-    for (const id of ['digest', 'upload_digest']) {
-      expect(ids.indexOf(id), id).toBeGreaterThan(ids.indexOf('smoke'));
-      expect(ids.indexOf(id), id).toBeGreaterThan(ids.indexOf('smoke_legacy'));
-      expect(step('build', id).if, id).toBeUndefined();
+  it('installs only for the modern smoke test', () => {
+    expect(step('smoke', 'setup').uses).toBe('./.github/actions/ci/setup');
+    expect(step('smoke', 'setup').if).toBe("steps.smoke_mode.outputs.mode == 'modern'");
+    expect(step('smoke', 'smoke').if).toBe("steps.smoke_mode.outputs.mode == 'modern'");
+    expect(step('smoke', 'smoke_legacy').if).toBe("steps.smoke_mode.outputs.mode == 'legacy'");
+  });
+
+  it('smoke tests the prepared ref with the CI tooling of this workflow', () => {
+    expect(step('smoke', 'checkout').with?.ref).toBe('${{ needs.prepare.outputs.ref }}');
+    expect(step('smoke', 'overlay').if).toBe(step('build', 'overlay').if);
+  });
+
+  it('takes the digests publish tags from build alone, which runs no package code', () => {
+    const arches = jobs().build?.strategy?.matrix?.include?.map((leg) => leg.arch) ?? [];
+    const read = [...JSON.stringify(jobs().publish).matchAll(/needs\.([\w-]+)\.outputs/g)].map((match) => match[1]);
+
+    expect(arches.length).toBeGreaterThan(0);
+    for (const arch of arches) {
+      expect(jobs().build?.outputs?.[`digest_${arch}`], arch).toBe(`\${{ steps.digest.outputs.digest_${arch} }}`);
+      expect(jobs().publish?.env?.[`DIGEST_${arch.toUpperCase()}`], arch).toBe(`\${{ needs.build.outputs.digest_${arch} }}`);
     }
+    expect(step('smoke', 'candidate').env?.DIGEST).toBe("${{ needs.build.outputs[format('digest_{0}', matrix.arch)] }}");
+    expect(new Set(read)).toEqual(new Set(['prepare', 'build']));
+    expect(jobs().smoke?.outputs).toBeUndefined();
+    expect(stepIds('publish').indexOf('digests')).toBeLessThan(stepIds('publish').indexOf('index'));
+  });
+
+  it('neither reads nor writes an artifact in publish, since smoke can write the run artifacts', () => {
+    const publish = jobs().publish?.steps ?? [];
+
+    expect(publish.length).toBeGreaterThan(0);
+    expect(publish.filter((candidate) => /^actions\/(upload|download)-artifact@/.test(candidate.uses ?? ''))).toEqual([]);
+    expect(step('publish', 'sbom').with).toMatchObject({ 'upload-artifact': false, 'upload-release-assets': false });
   });
 
   it('logs in and tags GHCR before the Docker Hub mirror, from full history', () => {

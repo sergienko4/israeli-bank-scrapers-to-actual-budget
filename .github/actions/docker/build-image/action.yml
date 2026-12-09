@@ -47,9 +47,9 @@ inputs:
   sbom:
     description: |
       SBOM attestation embedded in the image index. `false` disables.
-      Empty string keeps build-push-action@v7's default. The repo-level
-      SBOM attached to the GitHub release via `anchore/sbom-action` is
-      independent of this input.
+      Empty string keeps build-push-action@v7's default. The SBOM that
+      `anchore/sbom-action` writes for the GitHub release is independent
+      of this input.
     default: ''
 
 outputs:
