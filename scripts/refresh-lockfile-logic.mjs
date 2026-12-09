@@ -1015,17 +1015,25 @@ function lostReleases(index, held) {
 }
 
 /**
- * Maps each package among `releases` to its highest release. A release that
- * does not parse outranks every other, so the check fails closed whatever
- * order the lockfile lists the releases in.
+ * Picks the highest of `versions`, if any. A version that does not parse
+ * may be any release, so it outranks every version that parses, and the
+ * first listed of several that do not wins.
  */
-function highestPerPackage(releases) {
-  const tops = new Map();
-  for (const { pkg, version } of releases) {
-    const top = tops.get(pkg);
-    if (top === undefined || (SEMVER_PARTS.test(top) && movesBack(version, top))) tops.set(pkg, version);
+function highestRelease(versions) {
+  let top;
+  for (const version of versions) {
+    if (top === undefined || (SEMVER_PARTS.test(top) && movesBack(version, top))) top = version;
   }
-  return tops;
+  return top;
+}
+
+/** Groups by package the `lost` releases that no dependant kept, as `heldEdges` keys them. */
+function abandonedReleases(lost, kept) {
+  const abandoned = new Map();
+  for (const { pkg, version } of lost) {
+    if (!kept.has(releaseKey(pkg, version))) abandoned.set(pkg, [...(abandoned.get(pkg) ?? []), version]);
+  }
+  return abandoned;
 }
 
 /**
@@ -1033,17 +1041,18 @@ function highestPerPackage(releases) {
  * release of its package the regeneration abandoned, on any release line,
  * as moved back from the highest such release. A release is abandoned when
  * `lostReleases` lists it and no dependant that loaded it now loads it or a
- * higher release.
+ * higher release. A bundled copy holds no release, so it may sit at one
+ * abandoned release and still below another.
  */
 function supplantingCopies(before, after, held) {
   const index = copyIndex(before, after);
   const lost = lostReleases(index, held);
   if (lost.length === 0) return [];
   const { fresh, kept } = heldEdges(index, held);
-  const abandoned = highestPerPackage(lost.filter(({ pkg, version }) => !kept.has(releaseKey(pkg, version))));
+  const abandoned = abandonedReleases(lost, kept);
   return fresh.flatMap(({ path, version: to, pkg }) => {
-    const from = abandoned.get(pkg);
-    return from !== undefined && movesBack(from, to) ? [{ path, from, to }] : [];
+    const from = highestRelease((abandoned.get(pkg) ?? []).filter((version) => movesBack(version, to)));
+    return from === undefined ? [] : [{ path, from, to }];
   });
 }
 
@@ -1072,7 +1081,7 @@ function supplantingCopies(before, after, held) {
  * that pins it lower, which no dependant present before loads. So a release
  * no copy holds any more, and that no dependant which loaded it now loads or
  * moved up from, is abandoned, and a copy a dependant newly loads is listed
- * when it sits below the highest abandoned release of that package, on any
+ * when it sits below an abandoned release of that package, on any
  * release line. A bundled copy, which ships inside its parent's tarball and
  * which the plan never holds, holds no release; what a dependant loads from
  * one still counts. A dependant newly loads a copy when none of its earlier

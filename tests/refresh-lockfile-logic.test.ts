@@ -2229,6 +2229,56 @@ describe('findLoweredPins', () => {
     expect(findLoweredPins(before, after, ['c'])).toEqual([{ path: 'node_modules/c', from: '2.0.0', to: '1.0.0' }]);
   });
 
+  it.each([
+    ['an abandoned release that parses', ['2.0.0', '1.0.0-01'], '2.0.0'],
+    ['another abandoned invalid version listed after it', ['1.0.0-01', '1.0.0-02'], '1.0.0-02'],
+    ['another abandoned invalid version listed before it', ['1.0.0-02', '1.0.0-01'], '1.0.0-02'],
+  ])('reports a new bundled copy at an abandoned invalid version below %s', (_case, [first, second], from) => {
+    const before = lockfile({
+      '': { name: 'root', dependencies: { x: '^1.0.0', y: '^1.0.0', q: '^1.0.0' } },
+      'node_modules/x': { version: '1.0.0', dependencies: { c: first } },
+      'node_modules/x/node_modules/c': { version: first },
+      'node_modules/y': { version: '1.0.0', dependencies: { c: second } },
+      'node_modules/y/node_modules/c': { version: second },
+      'node_modules/q': { version: '1.0.0' },
+    });
+    const after = lockfile({
+      '': { name: 'root', dependencies: { x: '^1.0.0', y: '^1.0.0', q: '^1.0.0' } },
+      'node_modules/x': { version: '1.1.0' },
+      'node_modules/y': { version: '1.1.0' },
+      'node_modules/q': { version: '1.1.0', dependencies: { c: '1.0.0-01' } },
+      'node_modules/q/node_modules/c': { version: '1.0.0-01', inBundle: true },
+    });
+
+    expect(findLoweredPins(before, after, ['c'])).toEqual([
+      { path: 'node_modules/q/node_modules/c', from, to: '1.0.0-01' },
+    ]);
+  });
+
+  it.each([
+    ['the lower listed first', ['2.0.0', '3.0.0'], '3.0.0'],
+    ['an invalid version listed first', ['1.0.0-02', '3.0.0'], '1.0.0-02'],
+    ['an invalid version listed last', ['3.0.0', '1.0.0-02'], '1.0.0-02'],
+  ])('reports a new copy below two abandoned releases, %s, as moved back from the highest', (_case, [first, second], from) => {
+    const before = lockfile({
+      '': { name: 'root', dependencies: { x: '^1.0.0', y: '^1.0.0', q: '^1.0.0' } },
+      'node_modules/x': { version: '1.0.0', dependencies: { c: first } },
+      'node_modules/x/node_modules/c': { version: first },
+      'node_modules/y': { version: '1.0.0', dependencies: { c: second } },
+      'node_modules/y/node_modules/c': { version: second },
+      'node_modules/q': { version: '1.0.0' },
+    });
+    const after = lockfile({
+      '': { name: 'root', dependencies: { x: '^1.0.0', y: '^1.0.0', q: '^1.0.0' } },
+      'node_modules/x': { version: '1.1.0' },
+      'node_modules/y': { version: '1.1.0' },
+      'node_modules/q': { version: '1.1.0', dependencies: { c: '1.0.0' } },
+      'node_modules/c': { version: '1.0.0' },
+    });
+
+    expect(findLoweredPins(before, after, ['c'])).toEqual([{ path: 'node_modules/c', from, to: '1.0.0' }]);
+  });
+
   it('reports an older release a new package nests once a copy with no recorded version that loaded the held release gives way to a new major', () => {
     const before = lockfile({
       '': { name: 'root', dependencies: { a: '^1.0.0', q: '^1.0.0' } },
@@ -2876,6 +2926,24 @@ describe('findLoweredPins', () => {
     });
 
     expect(findLoweredPins(tree(), after, ['q'])).toEqual([]);
+  });
+
+  it('ignores a new copy of a held package below a release another held package lost', () => {
+    const before = lockfile({
+      '': { name: 'root', dependencies: { c: '^1.0.0', x: '^1.0.0', q: '^1.0.0' } },
+      'node_modules/c': { version: '1.0.0' },
+      'node_modules/x': { version: '1.0.0', dependencies: { d: '^3.0.0' } },
+      'node_modules/d': { version: '3.0.0' },
+      'node_modules/q': { version: '1.0.0' },
+    });
+    const after = lockfile({
+      '': { name: 'root', dependencies: { c: '^1.0.0', x: '^1.0.0', q: '^1.0.0' } },
+      'node_modules/c': { version: '1.0.0' },
+      'node_modules/x': { version: '1.1.0' },
+      'node_modules/q': { version: '1.1.0', dependencies: { c: '1.0.0' } },
+    });
+
+    expect(findLoweredPins(before, after, ['c', 'd'])).toEqual([]);
   });
 
   it.each([
