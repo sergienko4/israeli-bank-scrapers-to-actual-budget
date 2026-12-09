@@ -7,7 +7,8 @@
  * call. The suite
  * proves what only the process boundary can show: which commit stands for the
  * aged lockfile, that only pins it already held are regenerated, with the
- * release-age window on, and that every failure fails the run.
+ * release-age window on, that a safe refresh is kept, and that every failure
+ * fails the run.
  */
 
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -26,7 +27,8 @@ const GATE = ['--package-lock-only', '--ignore-scripts', '--min-release-age=3', 
  * The npm stand-in: logs its arguments and exits FAKE_NPM_STATUS. When
  * FAKE_NPM_LOWER_WITH names a package it was asked to update, or is `*`, it
  * writes the lockfile at FAKE_NPM_LOWERED first, as a parent release that
- * pins a held package lower would.
+ * pins a held package lower would. Otherwise it writes the lockfile at
+ * FAKE_NPM_REFRESHED, when set, as a safe refresh would.
  */
 const FAKE_NPM = `
 const fs = require('node:fs');
@@ -35,6 +37,8 @@ fs.appendFileSync(process.env.FAKE_NPM_LOG, args.join(' ') + '\\n');
 const trigger = process.env.FAKE_NPM_LOWER_WITH;
 if (trigger !== undefined && (trigger === '*' || args.includes(trigger))) {
   fs.copyFileSync(process.env.FAKE_NPM_LOWERED, 'package-lock.json');
+} else if (process.env.FAKE_NPM_REFRESHED !== undefined) {
+  fs.copyFileSync(process.env.FAKE_NPM_REFRESHED, 'package-lock.json');
 }
 process.exit(Number(process.env.FAKE_NPM_STATUS ?? '0'));
 `;
@@ -304,6 +308,22 @@ describe('refresh-transitive-pins CLI holding pins in place', () => {
     expect(npmCalls()).toEqual([['update', 'p', 's', 'x', ...GATE].join(' '), ['update', 's', 'x', ...GATE].join(' ')]);
     expect(JSON.parse(run.stdout)).toEqual({ aged, named: 2, held: ['c'], deferred: ['p'] });
     expect(readFileSync(join(repo, 'package-lock.json'), 'utf8')).toBe(current);
+  });
+
+  it.each([
+    ['at once', {}, 2, []],
+    ['after holding a package back', { FAKE_NPM_LOWER_WITH: 'p' }, 1, ['p']],
+  ])('keeps the lockfile a safe refresh wrote %s', (_when, lowering, named, deferred) => {
+    const { aged } = stageLowering();
+    const refreshed = lockText({ ...HELD, 'node_modules/s': { version: '1.0.1' } });
+    writeFileSync(join(work, 'refreshed.json'), refreshed);
+    const env = { ...lowering, FAKE_NPM_LOWERED: join(work, 'lowered.json'), FAKE_NPM_REFRESHED: join(work, 'refreshed.json') };
+
+    const run = runCli({ env });
+
+    expect(run.status).toBe(0);
+    expect(JSON.parse(run.stdout)).toEqual({ aged, named, held: ['c'], deferred });
+    expect(readFileSync(join(repo, 'package-lock.json'), 'utf8')).toBe(refreshed);
   });
 
   it('fails with the lockfile put back when a held pin still moves back without them', () => {
