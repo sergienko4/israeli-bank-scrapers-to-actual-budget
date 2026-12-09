@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import StorageError from '../../src/Errors/StorageError.js';
 import TimeoutError from '../../src/Errors/TimeoutError.js';
+import type DeviceTokenStore from '../../src/Services/Notifications/DeviceTokenStore.js';
+import ExpoPushNotifier from '../../src/Services/Notifications/ExpoPushNotifier.js';
 import AppOtpPrompter from '../../src/Services/TwoFactor/AppOtpPrompter.js';
 import OtpRequestStore from '../../src/Services/TwoFactor/OtpRequestStore.js';
 import createNodeFileSystem from '../../src/Storage/NodeFileSystem.js';
@@ -16,8 +18,8 @@ let store: OtpRequestStore;
 
 /** A push sender that records every prompt it is asked to send. */
 interface IRecordingPush {
-  readonly pushed: { bankId: string; requestId: string }[];
-  sendOtpRequest(bankId: string, requestId: string): Promise<void>;
+  readonly pushed: { requestId: string }[];
+  sendOtpRequest(requestId: string): Promise<void>;
 }
 
 /**
@@ -25,11 +27,11 @@ interface IRecordingPush {
  * @returns The recording sender.
  */
 function recordingPush(): IRecordingPush {
-  const pushed: { bankId: string; requestId: string }[] = [];
+  const pushed: { requestId: string }[] = [];
   return {
     pushed,
-    sendOtpRequest: async (bankId: string, requestId: string): Promise<void> => {
-      pushed.push({ bankId, requestId });
+    sendOtpRequest: async (requestId: string): Promise<void> => {
+      pushed.push({ requestId });
     },
   };
 }
@@ -49,6 +51,7 @@ describe('AppOtpPrompter', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -102,12 +105,19 @@ describe('AppOtpPrompter', () => {
     }
   });
 
-  it('passes the bank id to the push sender', async () => {
-    const push = recordingPush();
-    const prompter = new AppOtpPrompter(store, push, { defaultTimeoutSeconds: 300, pollIntervalMs: 5 });
+  it('never sends the bank the code is for to Expo', async () => {
+    const posted: string[] = [];
+    vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => {
+      posted.push(String(init?.body));
+      return Promise.resolve({ ok: true, status: 200 } as Response);
+    }));
+    const devices = { list: () => ['ExponentPushToken[a]'] } as unknown as DeviceTokenStore;
+    const prompter = new AppOtpPrompter(store, new ExpoPushNotifier(devices), { pollIntervalMs: 5 });
 
     await expect(prompter.createOtpRetriever('discount', 0.02)()).rejects.toBeInstanceOf(TimeoutError);
-    expect(push.pushed.map((sent) => sent.bankId)).toEqual(['discount']);
+
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).not.toContain('discount');
   });
 
   it('reports a failure to record the expiry as a storage failure, not a timeout', async () => {
@@ -128,7 +138,7 @@ describe('AppOtpPrompter', () => {
     fileSystem.seedDirectory('/data');
     const failing = new OtpRequestStore(fileSystem, '/data/otp-requests.json');
     const answerThenLockOut = {
-      sendOtpRequest: async (_bankId: string, requestId: string): Promise<void> => {
+      sendOtpRequest: async (requestId: string): Promise<void> => {
         failing.submit(requestId, '123456');
         fileSystem.forcedFailures.set('openForRead', 'EACCES');
       },

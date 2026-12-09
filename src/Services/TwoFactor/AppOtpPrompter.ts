@@ -20,11 +20,11 @@ import type { IOtpRequest, OtpPoll } from './OtpRequestStore.js';
 /** Pushes an OTP prompt to the registered devices. Best-effort (never throws). */
 export interface IOtpPushSender {
   /**
-   * Sends an OTP prompt for a pending request.
-   * @param bankId - The bank the OTP is for.
+   * Sends an OTP prompt for a pending request. The prompt names no bank; the
+   * app reads it from the pending request.
    * @param requestId - The pending OTP request id.
    */
-  sendOtpRequest(bankId: string, requestId: string): Promise<void>;
+  sendOtpRequest(requestId: string): Promise<void>;
 }
 
 /** Tuning options for {@link AppOtpPrompter}. */
@@ -61,7 +61,8 @@ export default class AppOtpPrompter implements ITwoFactorPrompter {
 
   /**
    * Returns an async function that prompts the app for an OTP and waits for it.
-   * @param bankName - Bank id shown to the user in the prompt.
+   * @param bankName - Bank id recorded on the pending request; the app shows it
+   *   on its code screen, and the push names no bank.
    * @param timeoutSeconds - Optional per-bank timeout override in seconds.
    * @returns Async function that blocks until an OTP is received.
    */
@@ -70,7 +71,7 @@ export default class AppOtpPrompter implements ITwoFactorPrompter {
     return async () => {
       const request = this.store.create(bankName, ttlMs);
       getLogger().info(`  🔐 Waiting for app OTP for ${bankName}...`);
-      await this.push.sendOtpRequest(bankName, request.id);
+      await this.push.sendOtpRequest(request.id);
       return await this.waitForCode(bankName, request, ttlMs);
     };
   }
