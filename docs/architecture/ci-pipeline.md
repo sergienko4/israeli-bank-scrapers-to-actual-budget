@@ -523,9 +523,9 @@ opens a PR when anything moved:
 - **Pushes with `RELEASE_TOKEN`**, because a PR opened with `GITHUB_TOKEN`
   raises no `pull_request` event — every gate in `pr.yml` would be skipped.
 - **Audit fixes stay inside declared ranges.** `--force` is never passed, so
-  no declared range is raised. If the fix wants to edit `package.json`, both
-  files are restored to their post-`npm update` state: raising a declared
-  range is a reviewed change. The step never fails the job.
+  no declared range is raised. If a fix wants to edit `package.json`, both
+  files are restored to their state before it: raising a declared range is
+  a reviewed change. The step never fails the job.
 - **Both commands take only releases at least three days old.**
   `--min-release-age=3` (the scraper fork exempt) keeps a release that is
   published and pulled within days off `main`. Under that window

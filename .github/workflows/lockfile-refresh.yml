@@ -420,9 +420,9 @@ jobs:
       # unfixed here fails that gate, so auto-merge never lands it. Advisories
       # outside every parent's range are the floor step's job, below.
       #
-      # If the fix needs package.json, both files are put back to their state
-      # after `npm update`. Restoring only package.json would leave the
-      # lockfile's root entry declaring ranges package.json does not.
+      # If a fix needs package.json, both files are put back to their state
+      # before it. Restoring only package.json would leave the lockfile's
+      # root entry declaring ranges package.json does not.
       #
       # The first pass takes only releases older than the release-age window.
       # Like the update above, it can move a pin that step held back to an
