@@ -1127,24 +1127,27 @@ function changedEntries(before, after) {
   );
 }
 
-/** The range an entry declares for `name`, from the first dependency field that names it. */
-function declaredRange(entry, name) {
-  const field = DEPENDENCY_FIELDS.find((candidate) => isRecord(entry[candidate]) && Object.hasOwn(entry[candidate], name));
-  return field === undefined ? undefined : entry[field][name];
+/** The ranges an entry declares for `name`, one per dependency field, as one key. */
+function declaredRanges(entry, name) {
+  return JSON.stringify(
+    DEPENDENCY_FIELDS.map((field) => (isRecord(entry[field]) && Object.hasOwn(entry[field], name) ? entry[field][name] : null)),
+  );
 }
 
 /**
- * Whether the range a changed entry declares for `name`, one of its
- * dependencies, is one no earlier copy of it declared, under either way
- * `findLoweredPins` matches a dependant with its earlier copies: those
- * `priorConsumers` picks or those `movedFrom` picks. So every dependency it
- * reads as new is one the hold-back follows. A package new to the lockfile
- * has no earlier copy, so any range it declares is new.
+ * Whether a changed entry asks anew for `name`, one of its dependencies: it
+ * has no earlier copy, or one earlier copy declared other ranges for it, in
+ * any dependency field, under either way `findLoweredPins` matches a
+ * dependant with its earlier copies: those `priorConsumers` picks or those
+ * `movedFrom` picks. `findLoweredPins` flags a copy that one earlier copy
+ * loaded higher, so one that asked otherwise is enough, and every
+ * dependency it reads as new is one the hold-back follows.
  */
 function asksAnew(index, [path, entry], name) {
-  const range = declaredRange(entry, name);
-  const declared = (prior) => declaredRange(index.before.entries.get(prior), name) === range;
-  return !priorConsumers(index.before, path, entry).some(declared) || !movedFrom(index, path).some(declared);
+  const ranges = declaredRanges(entry, name);
+  const differs = (priors) =>
+    priors.length === 0 || priors.some((prior) => declaredRanges(index.before.entries.get(prior), name) !== ranges);
+  return differs(priorConsumers(index.before, path, entry)) || differs(movedFrom(index, path));
 }
 
 /** Adds to `names` the folder of each changed entry that asks anew for one of them, until none is added. */
@@ -1165,12 +1168,26 @@ function closeOverPullers(names, changed, index) {
 }
 
 /**
+ * Names the folder of the package that bundles the copy at `path`: the
+ * nearest enclosing copy not itself bundled, as a bundled copy ships in its
+ * tarball, so only a new release of it moves one. The root names none.
+ */
+function bundlingFolder(entries, path) {
+  if (entries.get(path)?.inBundle !== true) return [];
+  const owner = lookupChain(path)
+    .slice(1)
+    .find((base) => entries.has(base) && entries.get(base)?.inBundle !== true);
+  return owner === undefined || owner === '' ? [] : [packageNameFromPath(owner)];
+}
+
+/**
  * Lists the packages an update named whose regeneration pulled a lowered
  * pin: each changed copy whose new release declares the lowered pin's folder
- * name with a range none of its earlier copies declared, as `asksAnew`
- * judges it, then each changed copy that asks anew for one of those, and so
- * on. Names are folder names, as `npm update` matches them and as
- * dependants declare them, so an `npm:` alias is held back by its folder.
+ * name otherwise than one of its earlier copies did, as `asksAnew` judges
+ * it, or ships it in its bundle, then each changed copy that asks anew for
+ * one of those, and so on. Names are folder names, as `npm update` matches
+ * them and as dependants declare them, so an `npm:` alias is held back by
+ * its folder.
  *
  * `npm update` re-resolves what a named package loads, so a named package
  * that pulls the lowered pin only through another changed package is held
@@ -1188,7 +1205,7 @@ export function holdBackFor(beforeText, afterText, request) {
   const before = lockIndex(beforeText);
   const after = lockIndex(afterText);
   const pulling = closeOverPullers(
-    request.lowered.map((change) => packageNameFromPath(change.path)),
+    request.lowered.flatMap(({ path }) => [packageNameFromPath(path), ...bundlingFolder(after.entries, path)]),
     changedEntries(before, after),
     copyIndex(before, after),
   );

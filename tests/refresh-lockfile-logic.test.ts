@@ -3108,6 +3108,111 @@ describe('holdBackFor', () => {
       expect(holdBackFor(fieldBefore, fieldAfter, { update: ['p'], lowered })).toEqual(['p']);
     },
   );
+
+  it.each([
+    ['adds a range for it in another field', { dependencies: { c: '^1.0.0' } }, { dependencies: { c: '^1.0.0' }, peerDependencies: { c: '1.0.0' } }],
+    ['moves its range to another field', { optionalDependencies: { c: '^1.0.0' } }, { dependencies: { c: '^1.0.0' } }],
+  ])('holds back a package whose new release %s', (_case, was, now) => {
+    const fieldBefore = lockfile({
+      '': { name: 'root', dependencies: { p: '^1.0.0' } },
+      'node_modules/p': { version: '1.0.0', ...was },
+      'node_modules/c': { version: '1.0.1' },
+    });
+    const fieldAfter = lockfile({
+      '': { name: 'root', dependencies: { p: '^1.0.0' } },
+      'node_modules/p': { version: '1.1.0', ...now },
+      'node_modules/c': { version: '1.0.0' },
+    });
+
+    expect(holdBackFor(fieldBefore, fieldAfter, { update: ['p'], lowered })).toEqual(['p']);
+  });
+
+  it('holds back a dependant whose new release asks for the lowered pin as only one of its earlier copies did', () => {
+    const linesBefore = lockfile({
+      '': { name: 'root', dependencies: { a: '^1.0.0', b: '^1.0.0' } },
+      'node_modules/a': { version: '1.0.0', dependencies: { p: '1.0.0' } },
+      'node_modules/a/node_modules/p': { version: '1.0.0', dependencies: { c: '1.0.0' } },
+      'node_modules/a/node_modules/c': { version: '1.0.0' },
+      'node_modules/b': { version: '1.0.0', dependencies: { p: '1.1.0' } },
+      'node_modules/p': { version: '1.1.0', dependencies: { c: '^1.0.0' } },
+      'node_modules/c': { version: '1.0.1' },
+    });
+    const linesAfter = lockfile({
+      '': { name: 'root', dependencies: { a: '^1.0.0', b: '^1.0.0' } },
+      'node_modules/a': { version: '1.0.0', dependencies: { p: '1.0.0' } },
+      'node_modules/a/node_modules/p': { version: '1.0.0', dependencies: { c: '1.0.0' } },
+      'node_modules/a/node_modules/c': { version: '1.0.0' },
+      'node_modules/b': { version: '1.1.0', dependencies: { p: '1.2.0' } },
+      'node_modules/b/node_modules/p': { version: '1.2.0', dependencies: { c: '1.0.0' } },
+      'node_modules/b/node_modules/c': { version: '1.0.0' },
+      'node_modules/p': { version: '1.1.0', dependencies: { c: '^1.0.0' } },
+      'node_modules/c': { version: '1.0.1' },
+    });
+    const reported = findLoweredPins(linesBefore, linesAfter, ['c']);
+
+    expect(reported).toEqual([{ path: 'node_modules/b/node_modules/c', from: '1.0.1', to: '1.0.0' }]);
+    expect(holdBackFor(linesBefore, linesAfter, { update: ['a', 'b', 'p'], lowered: reported })).toEqual(['b', 'p']);
+  });
+
+  it('holds back the package whose new release bundles the lowered pin, though it asks for it as before', () => {
+    const bundleBefore = lockfile({
+      '': { name: 'root', dependencies: { p: '^1.0.0' } },
+      'node_modules/p': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+      'node_modules/c': { version: '1.0.1' },
+    });
+    const bundleAfter = lockfile({
+      '': { name: 'root', dependencies: { p: '^1.0.0' } },
+      'node_modules/p': { version: '1.1.0', dependencies: { c: '^1.0.0' } },
+      'node_modules/p/node_modules/c': { version: '1.0.0', inBundle: true },
+      'node_modules/c': { version: '1.0.1' },
+    });
+    const reported = findLoweredPins(bundleBefore, bundleAfter, ['c']);
+
+    expect(reported).toEqual([{ path: 'node_modules/p/node_modules/c', from: '1.0.1', to: '1.0.0' }]);
+    expect(holdBackFor(bundleBefore, bundleAfter, { update: ['p'], lowered: reported })).toEqual(['p']);
+  });
+
+  it('holds back the package that bundles the copy whose own bundled copy is the lowered pin', () => {
+    const bundleBefore = lockfile({
+      '': { name: 'root', dependencies: { p: '^1.0.0' } },
+      'node_modules/p': { version: '1.0.0', dependencies: { q: '^1.0.0' } },
+      'node_modules/p/node_modules/q': { version: '1.0.0', dependencies: { c: '^1.0.0' }, inBundle: true },
+      'node_modules/c': { version: '1.0.1' },
+    });
+    const bundleAfter = lockfile({
+      '': { name: 'root', dependencies: { p: '^1.0.0' } },
+      'node_modules/p': { version: '1.1.0', dependencies: { q: '^1.0.0' } },
+      'node_modules/p/node_modules/q': { version: '1.0.0', dependencies: { c: '^1.0.0' }, inBundle: true },
+      'node_modules/p/node_modules/q/node_modules/c': { version: '1.0.0', inBundle: true },
+      'node_modules/c': { version: '1.0.1' },
+    });
+    const reported = findLoweredPins(bundleBefore, bundleAfter, ['c']);
+
+    expect(reported).toEqual([{ path: 'node_modules/p/node_modules/q/node_modules/c', from: '1.0.1', to: '1.0.0' }]);
+    expect(holdBackFor(bundleBefore, bundleAfter, { update: ['p'], lowered: reported })).toEqual(['p']);
+  });
+
+  it('does not hold back the unchanged package a lowered pin is nested under but not bundled in', () => {
+    const nestedBefore = lockfile({
+      '': { name: 'root', dependencies: { q: '^1.0.0', x: '^2.0.0' } },
+      'node_modules/q': { version: '1.0.0', dependencies: { c: '^1.0.0', x: '^1.0.0' } },
+      'node_modules/q/node_modules/x': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+      'node_modules/x': { version: '2.0.0' },
+      'node_modules/c': { version: '1.0.1' },
+    });
+    const nestedAfter = lockfile({
+      '': { name: 'root', dependencies: { q: '^1.0.0', x: '^2.0.0' } },
+      'node_modules/q': { version: '1.0.0', dependencies: { c: '^1.0.0', x: '^1.0.0' } },
+      'node_modules/q/node_modules/x': { version: '1.1.0', dependencies: { c: '1.0.0' } },
+      'node_modules/q/node_modules/c': { version: '1.0.0' },
+      'node_modules/x': { version: '2.0.0' },
+      'node_modules/c': { version: '1.0.1' },
+    });
+    const reported = findLoweredPins(nestedBefore, nestedAfter, ['c']);
+
+    expect(reported).toEqual([{ path: 'node_modules/q/node_modules/c', from: '1.0.1', to: '1.0.0' }]);
+    expect(holdBackFor(nestedBefore, nestedAfter, { update: ['q', 'x'], lowered: reported })).toEqual(['x']);
+  });
 });
 
 describe('formatLoweredPins', () => {
