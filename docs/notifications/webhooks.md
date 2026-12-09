@@ -15,10 +15,27 @@ Send import summaries to any HTTP endpoint — Slack, Discord, or a generic JSON
 | Format | Target | Payload shape |
 |--------|--------|---------------|
 | `slack` | Slack Incoming Webhook | `{ "text": "✅ *Import Summary*..." }` |
-| `discord` | Discord Webhook | `{ "content": "✅ **Import Summary**..." }` |
+| `discord` | Discord Webhook | `{ "content": "✅ **Import Summary**...", "allowed_mentions": { "parse": [] } }` |
 | `plain` | Any HTTP endpoint | `{ "event": "import_complete", "totalTransactions": 5, ... }` |
 
 Webhooks can run **alongside** the Telegram bot — both channels fire independently.
+
+## Bank text cannot ping or hide a link
+
+Bank names, errors, payees and transaction descriptions come from outside the
+importer, so the `slack` and `discord` formats never let them ping anyone or
+disguise a link:
+
+- Messages show the same text Telegram shows, without its formatting.
+- Slack: `&`, `<` and `>` are sent as `&amp;`, `&lt;` and `&gt;`, so text such as
+  `<!channel>` or `<https://example.com|Bank>` cannot ping a channel or hide a link.
+- Discord: inline markdown, mention and link characters are escaped with a
+  backslash, so text such as `[Bank](https://example.com)` cannot hide a link, and
+  every payload sets `allowed_mentions` so no message pings anyone.
+- Formatting that cannot ping or link may still show, such as Slack `*bold*` or
+  `>` quotes and Discord `#` headings or `-` lists.
+- `plain` sends the text unchanged (`message` events carry Telegram HTML); escape it
+  in your consumer if it renders markup.
 
 ## Slack
 
