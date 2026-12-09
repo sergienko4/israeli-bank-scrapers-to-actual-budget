@@ -67,11 +67,15 @@ function parseLockfile(lockText) {
   }
 }
 
-/** Lists the `[path, entry]` pairs of every package recorded in a lockfile. */
-function packageEntries(lockText) {
-  const parsed = parseLockfile(lockText);
+/** Lists the `[path, entry]` pairs of every package a parsed lockfile records. */
+function recordedEntries(parsed) {
   const packages = isRecord(parsed) && isRecord(parsed.packages) ? parsed.packages : {};
   return Object.entries(packages).filter(([, entry]) => isRecord(entry));
+}
+
+/** Lists the `[path, entry]` pairs of every package recorded in a lockfile. */
+function packageEntries(lockText) {
+  return recordedEntries(parseLockfile(lockText));
 }
 
 /**
@@ -415,9 +419,16 @@ function movesBack(from, to) {
  * Indexes a lockfile by path: every entry, root included, and the version of
  * every non-root entry. The root records the project itself, so it has no
  * version worth comparing but its declared dependencies still matter.
+ *
+ * A lockfile with no `packages` map, as lockfileVersion 1 writes it, is
+ * refused: read as an empty tree, it would pass every comparison.
  */
 function lockIndex(lockText) {
-  const entries = new Map(packageEntries(lockText));
+  const parsed = parseLockfile(lockText);
+  if (!isRecord(parsed?.packages)) {
+    throw new Error('package-lock.json has no packages map; lockfileVersion 2 or later is required');
+  }
+  const entries = new Map(recordedEntries(parsed));
   const named = [...entries].filter(([path]) => path !== '');
   return { entries, versions: new Map(named.map(([path, entry]) => [path, recordedVersion(entry, path)])) };
 }

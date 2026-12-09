@@ -19,7 +19,7 @@
  * packages that pulled it (`holdBackFor`), reported as deferred. If none
  * pulled it, or a held pin still moves back, the lockfile is put back and
  * the run fails; it is put back too when npm fails or leaves a lockfile
- * that does not parse.
+ * that does not parse or records no packages map.
  *
  * Usage (run from the repository root, with full history):
  *   node scripts/refresh-transitive-pins.mjs
@@ -94,13 +94,14 @@ function updatePins(names) {
 
 /**
  * Regenerates the named packages, then puts the lockfile back when that moved
- * a held pin back, or when npm failed or left a lockfile that does not parse.
+ * a held pin back, or when npm failed or left a lockfile that does not parse
+ * or records no packages map.
  *
  * @param {string} original The lockfile before the regeneration.
  * @param {readonly string[]} update The packages to regenerate.
  * @param {readonly string[]} held The held names.
  * @returns {{ regenerated: string, lowered: object[] }} The regenerated lockfile and the held pins it moved back.
- * @throws {Error} When npm fails or the lockfile it leaves does not parse, with the lockfile put back.
+ * @throws {Error} When npm fails or the lockfile it leaves does not parse or records no packages map, with the lockfile put back.
  */
 function regenerate(original, update, held) {
   try {
@@ -181,7 +182,7 @@ function heldNames(reportPath) {
  * @param {string} beforePath The lockfile as it stood before the regeneration.
  * @param {string} reportPath The refresh report naming the held packages.
  * @returns {void}
- * @throws {Error} Naming every held pin that moved back.
+ * @throws {Error} Naming every held pin that moved back, or when either lockfile records no packages map.
  */
 function check(beforePath, reportPath) {
   const held = heldNames(reportPath);

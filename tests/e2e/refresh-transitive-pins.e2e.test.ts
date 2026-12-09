@@ -267,6 +267,7 @@ describe('refresh-transitive-pins CLI holding pins in place', () => {
   it.each([
     ['npm fails after writing it', 1, lockText(LOWERED)],
     ['npm writes one that does not parse', 0, '{'],
+    ['npm writes one with no packages map', 0, JSON.stringify({ lockfileVersion: 1, dependencies: {} })],
   ])('fails with the lockfile put back when %s', (_case, npmStatus, written) => {
     const { current } = stageLowering();
     writeFileSync(join(work, 'lowered.json'), written);
@@ -284,14 +285,14 @@ describe('refresh-transitive-pins --check', () => {
   /**
    * Runs the check over a regenerated lockfile, against HELD as it stood before.
    *
-   * @param after The regenerated lockfile's entries.
+   * @param after The regenerated lockfile's entries, or its raw text.
    * @param report The pins report the held names are read from.
    * @returns The run.
    */
-  function check(after: Record<string, unknown>, report: unknown): ICliRun {
+  function check(after: Record<string, unknown> | string, report: unknown): ICliRun {
     writeFileSync(join(work, 'before.json'), lockText(HELD));
     writeFileSync(join(work, 'pins.json'), JSON.stringify(report));
-    writeFileSync(join(repo, 'package-lock.json'), lockText(after));
+    writeFileSync(join(repo, 'package-lock.json'), typeof after === 'string' ? after : lockText(after));
     return runCli({ args: ['--check', join(work, 'before.json'), join(work, 'pins.json')] });
   }
 
@@ -305,6 +306,13 @@ describe('refresh-transitive-pins --check', () => {
 
   it('passes a lockfile that kept every held pin', () => {
     expect(check(HELD, { held: ['c'] }).status).toBe(0);
+  });
+
+  it('fails a lockfile with no packages map rather than reading it as an empty tree', () => {
+    const run = check(JSON.stringify({ lockfileVersion: 1, dependencies: {} }), { held: ['c'] });
+
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('has no packages map');
   });
 
   it('fails when the pins report lacks the held list', () => {

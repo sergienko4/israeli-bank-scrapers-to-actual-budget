@@ -3345,6 +3345,25 @@ describe('holdBackFor', () => {
   });
 });
 
+describe('comparing two lockfiles', () => {
+  const valid = lockfile({ '': { name: 'root' }, 'node_modules/c': { version: '1.0.0' } });
+  const comparisons: [string, (beforeText: string, afterText: string) => unknown][] = [
+    ['findMajorBumps', (beforeText, afterText) => findMajorBumps(beforeText, afterText)],
+    ['findLoweredPins', (beforeText, afterText) => findLoweredPins(beforeText, afterText, ['c'])],
+    ['holdBackFor', (beforeText, afterText) => holdBackFor(beforeText, afterText, { update: ['c'], lowered: [] })],
+  ];
+  const shapes: [string, string][] = [
+    ['no packages map, as lockfileVersion 1 writes it', JSON.stringify({ lockfileVersion: 1, dependencies: {} })],
+    ['a packages list', JSON.stringify({ lockfileVersion: 3, packages: [] })],
+  ];
+  const cases = comparisons.flatMap(([name, compare]) => shapes.map(([shape, text]) => ({ name, shape, text, compare })));
+
+  it.each(cases)('$name refuses a lockfile with $shape on either side, rather than reading it as an empty tree', ({ text, compare }) => {
+    expect(() => compare(text, valid)).toThrow('has no packages map');
+    expect(() => compare(valid, text)).toThrow('has no packages map');
+  });
+});
+
 describe('formatLoweredPins', () => {
   it('names each moved pin by package, move and folder, and never prints a missing version as text', () => {
     const moved = [
