@@ -863,32 +863,63 @@ function copyIndex(before, after) {
   return { before: { ...before, byName: versionsByName(before) }, after, left: versionsByName(after) };
 }
 
+/**
+ * Keys the release line a copy is matched on: its breaking line or, for a
+ * version that does not parse, the version itself, so two such copies share
+ * a line only when their versions are equal. A copy with no recorded
+ * version has no line.
+ */
+function copyLine(version) {
+  if (version === undefined) return undefined;
+  return breakingKey(version) ?? `=${version}`;
+}
+
 /** Keeps the earlier copies of package `name` on release lines that no copy of it holds any more. */
 function copiesOnEmptiedLines(index, name, copies) {
-  const remaining = new Set([...(index.left.get(name)?.keys() ?? [])].map(breakingKey));
-  return copies.filter((path) => !remaining.has(breakingKey(index.before.versions.get(path))));
+  const remaining = new Set([...(index.left.get(name)?.keys() ?? [])].map(copyLine));
+  return copies.filter((path) => {
+    const line = copyLine(index.before.versions.get(path));
+    return line !== undefined && !remaining.has(line);
+  });
+}
+
+/**
+ * Picks the earlier copies of package `name` that a copy at `version` may
+ * have been: those at that version, as npm hoists a copy unchanged, else
+ * those on its release line, else those on lines no copy holds any more.
+ */
+function closestEarlierCopies(index, name, version) {
+  const versions = index.before.byName.get(name);
+  const same = versions?.get(version);
+  if (same !== undefined) return same;
+  const copies = [...(versions?.values() ?? [])].flat();
+  const line = copyLine(version);
+  const onLine = copies.filter((path) => copyLine(index.before.versions.get(path)) === line);
+  return onLine.length > 0 ? onLine : copiesOnEmptiedLines(index, name, copies);
 }
 
 /**
  * Lists the earlier copies a consumer stands for when what it loads of a held
- * package is judged: the consumer itself when its path held the same package
- * on the same release line, else every earlier copy of that package on that
- * line, else the copies on release lines no copy holds any more. The
- * lockfiles cannot tell which copy npm moved, so any copy on the line
- * matches, which keeps a hoisted copy from looking new. A copy on a line some
- * copy still holds never matches, so a new major beside an old one newly
- * loads what it loads, which is the side that reports.
+ * package is judged. The root and the workspaces are matched by path, as
+ * their versions are the project's own. Any other consumer is its path's
+ * earlier copy when that held the same package on the same release line,
+ * else the earlier copies `closestEarlierCopies` picks. The lockfiles cannot
+ * tell which copy npm moved, so any such copy matches, which keeps a hoisted
+ * copy from looking new. A copy on another line that some copy still holds
+ * never matches, so a new major beside an old one newly loads what it loads,
+ * which is the side that reports. A consumer with no recorded version has no
+ * earlier copy, so the check fails closed.
  */
 function movedFrom(index, consumer) {
   const { before, after } = index;
-  const line = breakingKey(after.versions.get(consumer));
-  const onLine = (path) => breakingKey(before.versions.get(path)) === line;
   const entry = after.entries.get(consumer);
-  if (samePackage(consumer, before.entries.get(consumer), entry) && onLine(consumer)) return [consumer];
-  const name = installedPackage(consumer, entry);
-  const copies = [...(before.byName.get(name)?.values() ?? [])].flat();
-  const sameLine = copies.filter(onLine);
-  return sameLine.length > 0 ? sameLine : copiesOnEmptiedLines(index, name, copies);
+  const same = samePackage(consumer, before.entries.get(consumer), entry);
+  if (isWorkspacePath(consumer)) return same ? [consumer] : [];
+  const version = after.versions.get(consumer);
+  const line = copyLine(version);
+  if (line === undefined) return [];
+  if (same && copyLine(before.versions.get(consumer)) === line) return [consumer];
+  return closestEarlierCopies(index, installedPackage(consumer, entry), version);
 }
 
 /**
@@ -1016,15 +1047,19 @@ function supplantingCopies(before, after, held) {
  * no copy holds any more, and that no dependant which loaded it now loads or
  * moved up from, is abandoned, and a copy a dependant newly loads is listed
  * when it sits below the highest abandoned release of that package, on any
- * release line. A dependant newly loads a copy when no earlier copy of it on
- * its release line loaded that package or, with none there, no earlier copy
- * on a line the regeneration emptied. A workspace holds no release of the
- * registry package, so a new dependant that loads one in a held package's
- * place is never compared with the abandoned releases. An older copy a new
- * package nests beside a held copy that stays or rises is not listed, and
- * neither is a held copy that stays or rises. A version that does not parse
- * counts as lower, and as the highest when it is abandoned. Each path is
- * listed once, sorted.
+ * release line. A dependant newly loads a copy when none of its earlier
+ * copies loaded that package: its path's earlier copy when that held the
+ * same package on the same release line, else the copies at its version,
+ * else those on its release line, else those on lines the regeneration
+ * emptied. The root and the workspaces are matched by path; otherwise a
+ * version that does not parse shares a line only with the same version, and
+ * a copy with no recorded version matches none. A workspace holds no
+ * release of the registry package, so a new dependant that loads one in a
+ * held package's place is never compared with the abandoned releases. While
+ * no release of a held package is abandoned, an older copy a new package
+ * nests beside a held copy that stays or rises is not listed. A version
+ * that does not parse counts as lower, and as the highest when it is
+ * abandoned. Each path is listed once, sorted.
  *
  * @param {string} beforeText The lockfile before the regeneration.
  * @param {string} afterText The regenerated lockfile.
