@@ -1116,6 +1116,98 @@ export function findLoweredPins(beforeText, afterText, held) {
   return uniqueByPath([...moved, ...supplanted]).sort((a, b) => a.path.localeCompare(b.path));
 }
 
+/**
+ * Lists the entries of the regenerated lockfile that hold a new copy: at a
+ * path that held none, another package or another version.
+ */
+function changedEntries(before, after) {
+  return [...after.entries].filter(
+    ([path, entry]) =>
+      !samePackage(path, before.entries.get(path), entry) || before.versions.get(path) !== after.versions.get(path),
+  );
+}
+
+/** The range an entry declares for `name`, from the first dependency field that names it. */
+function declaredRange(entry, name) {
+  const field = DEPENDENCY_FIELDS.find((candidate) => isRecord(entry[candidate]) && Object.hasOwn(entry[candidate], name));
+  return field === undefined ? undefined : entry[field][name];
+}
+
+/**
+ * Whether the range a changed entry declares for `name`, one of its
+ * dependencies, is one no earlier copy of it declared, under either way
+ * `findLoweredPins` matches a dependant with its earlier copies: those
+ * `priorConsumers` picks or those `movedFrom` picks. So every dependency it
+ * reads as new is one the hold-back follows. A package new to the lockfile
+ * has no earlier copy, so any range it declares is new.
+ */
+function asksAnew(index, [path, entry], name) {
+  const range = declaredRange(entry, name);
+  const declared = (prior) => declaredRange(index.before.entries.get(prior), name) === range;
+  return !priorConsumers(index.before, path, entry).some(declared) || !movedFrom(index, path).some(declared);
+}
+
+/** Adds to `names` the folder of each changed entry that asks anew for one of them, until none is added. */
+function closeOverPullers(names, changed, index) {
+  const closed = new Set(names);
+  let grown = true;
+  while (grown) {
+    grown = false;
+    for (const change of changed) {
+      const folder = packageNameFromPath(change[0]);
+      if (closed.has(folder)) continue;
+      if (!declaredNames(change[1]).some((name) => closed.has(name) && asksAnew(index, change, name))) continue;
+      closed.add(folder);
+      grown = true;
+    }
+  }
+  return closed;
+}
+
+/**
+ * Lists the packages an update named whose regeneration pulled a lowered
+ * pin: each changed copy whose new release declares the lowered pin's folder
+ * name with a range none of its earlier copies declared, as `asksAnew`
+ * judges it, then each changed copy that asks anew for one of those, and so
+ * on. Names are folder names, as `npm update` matches them and as
+ * dependants declare them, so an `npm:` alias is held back by its folder.
+ *
+ * `npm update` re-resolves what a named package loads, so a named package
+ * that pulls the lowered pin only through another changed package is held
+ * back with it. A package whose new release still asks for it as before did
+ * not pull it, and neither did one that loads it unchanged. A pin moved back
+ * to a workspace folder names no dependency, so it holds nothing back.
+ * Sorted.
+ *
+ * @param {string} beforeText The lockfile before the regeneration.
+ * @param {string} afterText The regenerated lockfile.
+ * @param {{ update: readonly string[], lowered: readonly { path: string }[] }} request The names the update named and the pins it moved back.
+ * @returns {string[]} The named packages to leave out of a retry.
+ */
+export function holdBackFor(beforeText, afterText, request) {
+  const before = lockIndex(beforeText);
+  const after = lockIndex(afterText);
+  const pulling = closeOverPullers(
+    request.lowered.map((change) => packageNameFromPath(change.path)),
+    changedEntries(before, after),
+    copyIndex(before, after),
+  );
+  return request.update.filter((name) => pulling.has(name)).sort();
+}
+
+/**
+ * Renders held pins a regeneration moved back on one line: the package, the
+ * move and the folder of each, `; `-separated.
+ *
+ * @param {readonly { path: string, from: string | undefined, to: string | undefined }[]} lowered The pins moved back.
+ * @returns {string} The rendered pins.
+ */
+export function formatLoweredPins(lowered) {
+  return lowered
+    .map(({ path, from, to }) => `${packageNameFromPath(path)} ${from ?? 'unversioned'} → ${to ?? 'unversioned'} at ${path}`)
+    .join('; ');
+}
+
 /** Describes one pin movement in a form a reviewer can scan without the diff. */
 function describeChange(change) {
   const name = packageNameFromPath(change.path);

@@ -131,3 +131,15 @@ export function planPinRefresh(agedText: string, currentText: string, exempt: re
  * more and no dependant still loads or moved up from.
  */
 export function findLoweredPins(beforeText: string, afterText: string, held: readonly string[]): IVersionChange[];
+
+/** The folder names a regeneration updated, and the held pins it moved back. */
+export interface IHoldBackRequest {
+  update: readonly string[];
+  lowered: readonly IVersionChange[];
+}
+
+/** Lists the named packages whose new release asks anew for a lowered pin, directly or through another changed package. */
+export function holdBackFor(beforeText: string, afterText: string, request: IHoldBackRequest): string[];
+
+/** Renders held pins a regeneration moved back on one line. */
+export function formatLoweredPins(lowered: readonly IVersionChange[]): string;
