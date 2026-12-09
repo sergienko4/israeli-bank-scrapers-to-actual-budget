@@ -131,14 +131,17 @@ exit 0
  * package.json the way a script that half-wrote the manifest would. The
  * held-pin check exits FAKE_NODE_CHECK_STATUS instead, 0 by default, and 1
  * while package-lock.json holds FAKE_NODE_LOWERED_LOCK, a lockfile that moved
- * a held pin back.
+ * a held pin back. The audit gate copies the lockfile it judged to
+ * audited-lock.
  */
 const FAKE_NODE = `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "\${FAKE_DIR}/node-calls.log"
 printf '%s\\n' "\${PWD}" >> "\${FAKE_DIR}/node-cwd.log"
-case "$*" in 'scripts/refresh-transitive-pins.mjs --check '*)
-  [ -z "\${FAKE_NODE_LOWERED_LOCK:-}" ] || [ "$(cat package-lock.json)" != "\${FAKE_NODE_LOWERED_LOCK}" ] || exit 1
-  exit "\${FAKE_NODE_CHECK_STATUS:-0}" ;;
+case "$*" in
+  'scripts/refresh-transitive-pins.mjs --check '*)
+    [ -z "\${FAKE_NODE_LOWERED_LOCK:-}" ] || [ "$(cat package-lock.json)" != "\${FAKE_NODE_LOWERED_LOCK}" ] || exit 1
+    exit "\${FAKE_NODE_CHECK_STATUS:-0}" ;;
+  config/check-audit.mjs) cp package-lock.json "\${FAKE_DIR}/audited-lock" 2>/dev/null ;;
 esac
 [ -z "\${FAKE_NODE_MANIFEST:-}" ] || printf '%s' "\${FAKE_NODE_MANIFEST}" > package.json
 cat "\${FAKE_DIR}/node-output"
@@ -1026,13 +1029,19 @@ describe.skipIf(!CAN_RUN)('lockfile refresh release-age window', () => {
    * Runs the audit-fix step over a fixture lockfile and manifest, after
    * earlier steps moved the lockfile on from the committed one.
    * @param env - Step environment.
-   * @returns The run and the lockfile it left behind.
+   * @returns The run, the lockfile it left behind and the one the audit gate
+   * judged, if the gate ran.
    */
-  function fixAudit(env: Readonly<Record<string, string>>): { run: IStepRun; lock: string } {
+  function fixAudit(env: Readonly<Record<string, string>>): { run: IStepRun; lock: string; audited?: string } {
     writeFileSync(join(work, 'package-lock.json'), LOCK);
     writeFileSync(join(work, 'package.json'), '{}');
     const run = runStep(auditFix, { env, tempFiles: { 'before.json': COMMITTED } });
-    return { run, lock: readFileSync(join(work, 'package-lock.json'), 'utf8') };
+    const audited = join(work, 'audited-lock');
+    return {
+      run,
+      lock: readFileSync(join(work, 'package-lock.json'), 'utf8'),
+      audited: existsSync(audited) ? readFileSync(audited, 'utf8') : undefined,
+    };
   }
 
   it('checks out full history, so the lockfile from before the window can be read', () => {
@@ -1122,19 +1131,21 @@ describe.skipIf(!CAN_RUN)('lockfile refresh release-age window', () => {
   });
 
   it('discards a gated fix that moves a held pin back, before the audit gate judges the tree', () => {
-    const { run, lock } = fixAudit({ FAKE_NPM_GATED_LOCK: FIXED, FAKE_NODE_LOWERED_LOCK: FIXED });
+    const { run, lock, audited } = fixAudit({ FAKE_NPM_GATED_LOCK: FIXED, FAKE_NODE_LOWERED_LOCK: FIXED });
 
     expect(run.status).toBe(0);
     expect(run.nodeCalls).toEqual([heldCheck(run), 'config/check-audit.mjs']);
     expect(run.outputs).toEqual({ ungated_fix: 'false' });
     expect(lock).toBe(LOCK);
+    expect(audited).toBe(LOCK);
   });
 
   it('discards a gated fix that could not be checked', () => {
-    const { run, lock } = fixAudit({ FAKE_NPM_GATED_LOCK: FIXED, FAKE_NODE_CHECK_STATUS: '1' });
+    const { run, lock, audited } = fixAudit({ FAKE_NPM_GATED_LOCK: FIXED, FAKE_NODE_CHECK_STATUS: '1' });
 
     expect(run.status).toBe(0);
     expect(lock).toBe(LOCK);
+    expect(audited).toBe(LOCK);
   });
 
   it('retries without the window while an advisory blocks, and reports a fix that took a younger release', () => {
@@ -1163,11 +1174,12 @@ describe.skipIf(!CAN_RUN)('lockfile refresh release-age window', () => {
   });
 
   it('discards a gated fix that wanted to edit package.json and keeps the updated lockfile', () => {
-    const { run, lock } = fixAudit({ FAKE_NPM_GATED_LOCK: FIXED, FAKE_NPM_GATED_EDITS: 'package.json' });
+    const { run, lock, audited } = fixAudit({ FAKE_NPM_GATED_LOCK: FIXED, FAKE_NPM_GATED_EDITS: 'package.json' });
 
     expect(run.status).toBe(0);
     expect(run.outputs).toEqual({ ungated_fix: 'false' });
     expect(lock).toBe(LOCK);
+    expect(audited).toBe(LOCK);
     expect(run.gitCalls.filter((call) => call === 'checkout -- package.json')).toHaveLength(1);
   });
 
