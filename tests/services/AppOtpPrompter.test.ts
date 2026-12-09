@@ -62,7 +62,8 @@ describe('AppOtpPrompter', () => {
     const codePromise = prompter.createOtpRetriever('leumi', 5)();
 
     await vi.waitFor(() => { expect(push.pushed).toHaveLength(1); });
-    expect(store.pending().map((request) => request.id)).toEqual([push.pushed[0].requestId]);
+    expect(store.pending().map(({ id, bankId }) => ({ id, bankId })))
+      .toEqual([{ id: push.pushed[0].requestId, bankId: 'leumi' }]);
     expect(store.submit(push.pushed[0].requestId, '123456')).toBe(true);
 
     await expect(codePromise).resolves.toBe('123456');
@@ -116,7 +117,14 @@ describe('AppOtpPrompter', () => {
 
     await expect(prompter.createOtpRetriever('discount', 0.02)()).rejects.toBeInstanceOf(TimeoutError);
 
-    expect(posted).toHaveLength(1);
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+    expect(posted.map((body): unknown => JSON.parse(body))).toEqual([[{
+      to: 'ExponentPushToken[a]',
+      title: 'OTP required',
+      body: 'A bank needs a one-time code. Open the app to enter it.',
+      sound: 'default',
+      data: { type: 'otp', requestId: expect.stringMatching(uuid) },
+    }]]);
     expect(posted[0]).not.toContain('discount');
   });
 

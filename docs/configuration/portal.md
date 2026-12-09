@@ -632,8 +632,8 @@ the portal:
 | Any other message | `Israeli Bank Importer` | `You have a new notification.` |
 | OTP needed | `OTP required` | `A bank needs a one-time code. Open the app to enter it.` |
 
-An OTP push's data holds only `"type": "otp"` and the request id, which the
-app uses to open its code screen.
+An OTP push's data holds only `"type": "otp"` and the request id, never the
+bank; the app reads the pending request, bank included, from the portal.
 
 The portal writes the device list and the importer reads it, at
 **`DEVICE_TOKENS_PATH`** (default `/app/data/devices.json`, on the shared data

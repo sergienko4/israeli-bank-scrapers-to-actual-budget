@@ -72,9 +72,9 @@ export default class ExpoPushNotifier implements INotifier {
   }
 
   /**
-   * Prompts every registered device for an OTP. The data payload carries only
-   * the request id, so the app can open its OTP screen; the app reads which
-   * bank asks from the pending request on the portal.
+   * Prompts every registered device for an OTP. The data payload holds only
+   * its type and the request id, never the bank; the app reads the pending
+   * request, bank included, from the portal.
    * @param requestId - The pending OTP request id.
    */
   public async sendOtpRequest(requestId: string): Promise<void> {
