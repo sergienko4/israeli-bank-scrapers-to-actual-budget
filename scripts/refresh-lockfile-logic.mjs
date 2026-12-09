@@ -865,13 +865,13 @@ function copyIndex(before, after) {
 
 /**
  * Keys the release line a copy is matched on: its breaking line or, for a
- * version that does not parse, the version itself, so two such copies share
- * a line only when their versions are equal. A copy with no recorded
+ * version that is not valid SemVer, the version itself, so two such copies
+ * share a line only when their versions are equal. A copy with no recorded
  * version has no line.
  */
 function copyLine(version) {
   if (version === undefined) return undefined;
-  return breakingKey(version) ?? `=${version}`;
+  return SEMVER_PARTS.test(version) ? breakingKey(version) : `=${version}`;
 }
 
 /** Keeps the earlier copies of package `name` on release lines that no copy of it holds any more. */

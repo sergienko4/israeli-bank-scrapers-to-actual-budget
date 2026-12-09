@@ -2123,6 +2123,8 @@ describe('findLoweredPins', () => {
 
   it.each([
     ['at another version that does not parse', { version: 'canary-1' }, { version: 'canary-2' }],
+    ['at another invalid version whose prerelease has a leading zero', { version: '1.0.0-01' }, { version: '1.0.0-02' }],
+    ['at another invalid version whose release numbers have a leading zero', { version: '01.0.0' }, { version: '01.0.1' }],
     ['with no recorded version, like the earlier copy', {}, {}],
   ])('reports a held pin its last dependant dropped for a new copy of a package %s', (_case, earlier, added) => {
     const before = lockfile({
