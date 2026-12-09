@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import WebhookNotifier from '../../../src/Services/Notifications/WebhookNotifier.js';
-import { IImportSummary } from '../../../src/Services/MetricsService.js';
+import { IBankMetrics, IImportSummary } from '../../../src/Services/MetricsService.js';
+import escapeHtml from '../../../src/Utils/HtmlEscape.js';
+import { fakeBankMetrics, fakeImportSummary } from '../../helpers/factories.js';
+import { DISCORD_MARKUP, SLACK_LIVE, discordLive, discordShows, slackShows } from '../../helpers/WebhookDisplay.js';
 
 const makeSummary = (overrides: Partial<IImportSummary> = {}): IImportSummary => ({
   totalBanks: 2, successfulBanks: 2, failedBanks: 0,
@@ -136,6 +139,107 @@ describe('WebhookNotifier', () => {
       const body = JSON.parse(fetchMock.mock.calls[0][1].body);
       expect(body.text).toContain('discount');
       expect(body.text).toContain('0.0s');
+    });
+  });
+
+  describe('untrusted text', () => {
+    /** Every printable ASCII character, so every Slack and Discord markup character. */
+    const ASCII = Array.from({ length: 95 }, (_, i) => String.fromCodePoint(32 + i)).join('');
+    const failedBank = (): IBankMetrics => fakeBankMetrics({
+      bankName: ASCII, status: 'failure', error: ASCII, transactionsImported: 0, duration: 3000,
+    });
+    const hook = (format: 'slack' | 'discord' | 'plain'): WebhookNotifier =>
+      new WebhookNotifier({ url: 'https://example.com/hook', format });
+
+    /**
+     * Parses the JSON body of the first webhook request.
+     * @returns The request body.
+     */
+    function sentBody(): { text: string; content: string; message: string; allowed_mentions?: unknown } {
+      return JSON.parse(fetchMock.mock.calls[0][1].body);
+    }
+
+    describe('slack', () => {
+      it('shows a bank name and error as written and keeps its own markup', async () => {
+        await hook('slack').sendSummary(fakeImportSummary({ banks: [failedBank()] }));
+        const [header, , line] = sentBody().text.split('\n');
+        expect(header).toBe('✅ *Import Summary*');
+        expect(slackShows(line)).toBe(`❌ ${ASCII}: 0 txns 3.0s — ${ASCII}`);
+        expect(line).not.toMatch(SLACK_LIVE);
+      });
+
+      it('shows an error as written', async () => {
+        await hook('slack').sendError(ASCII);
+        const [title, detail] = sentBody().text.split('\n');
+        expect(title).toBe('🚨 *Import Failed*');
+        expect(slackShows(detail)).toBe(ASCII);
+        expect(detail).not.toMatch(SLACK_LIVE);
+      });
+
+      it('shows a Telegram HTML message as Telegram does', async () => {
+        await hook('slack').sendMessage(`<b>Leumi</b> ${escapeHtml(ASCII)}`);
+        const { text } = sentBody();
+        expect(slackShows(text)).toBe(`Leumi ${ASCII}`);
+        expect(text).not.toMatch(SLACK_LIVE);
+      });
+
+      it.each([
+        ['raw', '<!channel> <https://e.co|Bank> &'],
+        ['HTML-escaped', '&lt;!channel&gt; &lt;https://e.co|Bank&gt; &amp;'],
+      ])('escapes %s mentions and links in a message', async (_kind, text) => {
+        await hook('slack').sendMessage(text);
+        expect(sentBody().text).toBe('&lt;!channel&gt; &lt;https://e.co|Bank&gt; &amp;');
+      });
+    });
+
+    describe('discord', () => {
+      it.each([
+        ['summary', (n: WebhookNotifier): Promise<void> => n.sendSummary(fakeImportSummary())],
+        ['error', (n: WebhookNotifier): Promise<void> => n.sendError('<@42> @everyone')],
+        ['message', (n: WebhookNotifier): Promise<void> => n.sendMessage('&lt;@42&gt; @everyone')],
+      ])('lets a %s ping no one', async (_kind, send) => {
+        await send(hook('discord'));
+        expect(sentBody().allowed_mentions).toEqual({ parse: [] });
+      });
+
+      it('shows a bank name and error as written and keeps its own markup', async () => {
+        await hook('discord').sendSummary(fakeImportSummary({ banks: [failedBank()] }));
+        const [header, , line] = sentBody().content.split('\n');
+        expect(header).toBe('✅ **Import Summary**');
+        expect(discordShows(line)).toBe(`❌ ${ASCII}: 0 txns 3.0s — ${ASCII}`);
+        expect(discordLive(line)).not.toMatch(DISCORD_MARKUP);
+      });
+
+      it('shows an error as written', async () => {
+        await hook('discord').sendError(ASCII);
+        const [title, detail] = sentBody().content.split('\n');
+        expect(title).toBe('🚨 **Import Failed**');
+        expect(discordShows(detail)).toBe(ASCII);
+        expect(discordLive(detail)).not.toMatch(DISCORD_MARKUP);
+      });
+
+      it('shows a Telegram HTML message as Telegram does', async () => {
+        await hook('discord').sendMessage(`<b>Leumi</b> ${escapeHtml(ASCII)}`);
+        const { content } = sentBody();
+        expect(discordShows(content)).toBe(`Leumi ${ASCII}`);
+        expect(discordLive(content)).not.toMatch(DISCORD_MARKUP);
+      });
+
+      it.each([
+        ['raw', '<@42> [Bank](https://e.co) &'],
+        ['HTML-escaped', '&lt;@42&gt; [Bank](https://e.co) &amp;'],
+      ])('escapes %s mentions and masked links in a message', async (_kind, text) => {
+        await hook('discord').sendMessage(text);
+        expect(sentBody().content).toBe(String.raw`\<@42\> \[Bank\]\(https://e.co\) &`);
+      });
+    });
+
+    it.each([
+      ['message', (n: WebhookNotifier): Promise<void> => n.sendMessage(ASCII)],
+      ['error', (n: WebhookNotifier): Promise<void> => n.sendError(ASCII)],
+    ])('sends a plain %s unchanged', async (_kind, send) => {
+      await send(hook('plain'));
+      expect(sentBody().message).toBe(ASCII);
     });
   });
 
