@@ -763,9 +763,9 @@ Reach your own importer over a **private tunnel** instead:
 - A server error never carries its cause: it answers a fixed message such as
   `Internal server error` or `Failed to persist configuration`, and the cause
   (a file path, an error code) goes to the portal log.
-- No other page can show the portal in a frame: every answer carries
-  `X-Frame-Options: DENY` and the policy `frame-ancestors 'none'`, so a page
-  cannot load the signed-in portal out of sight and steer a click onto
+- No other page can show the portal in a frame: every page and route answer
+  carries `X-Frame-Options: DENY` and the policy `frame-ancestors 'none'`, so a
+  page cannot load the signed-in portal out of sight and steer a click onto
   *Save changes* or *Approve* (clickjacking). That includes a page on another
   port of the same host, which the browser sends the session cookie to. A
   reverse proxy may add its own `Content-Security-Policy`, but it must keep

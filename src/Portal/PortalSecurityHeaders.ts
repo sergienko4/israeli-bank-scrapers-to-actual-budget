@@ -3,9 +3,12 @@
  *
  * A page that frames the signed-in portal can hide it and steer a click onto
  * Save changes or Approve (clickjacking). SameSite does not stop a page on
- * another port of the same host, so every reply forbids framing itself:
- * `X-Frame-Options: DENY` for older browsers, CSP `frame-ancestors 'none'`
- * for current ones.
+ * another port of the same host, so every page and route answer forbids
+ * framing itself: `X-Frame-Options: DENY` for older browsers, CSP
+ * `frame-ancestors 'none'` for current ones. Fastify's own early errors (a
+ * malformed URL, an over-long path parameter, a request while shutting down)
+ * are written before any hook runs and carry neither header; they are bare
+ * JSON with nothing to click.
  */
 
 import type { FastifyReply, FastifyRequest } from 'fastify';

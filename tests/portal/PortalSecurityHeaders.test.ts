@@ -1,8 +1,9 @@
 /**
- * Every portal answer forbids any page from framing it, by both standard
- * headers. A page on another port of the portal's host is same-site, so the
- * browser sends the session cookie into its frame and SameSite cannot stop a
- * clickjacking overlay; only the portal's own headers can.
+ * Every page and route answer of the portal forbids any page from framing it,
+ * by both standard headers. A page on another port of the portal's host is
+ * same-site, so the browser sends the session cookie into its frame and
+ * SameSite cannot stop a clickjacking overlay; only the portal's own headers
+ * can.
  */
 
 import { rmSync } from 'node:fs';

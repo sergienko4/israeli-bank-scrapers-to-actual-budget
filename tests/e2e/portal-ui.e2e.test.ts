@@ -413,9 +413,17 @@ describe('Portal UI E2E', () => {
       await loginOk(page, PORTAL_PASSWORD);
       const started = await startFramer(server.baseUrl);
       framer = started.framer;
+      const portalPage = `${server.baseUrl}/`;
 
-      await page.goto(started.url, { waitUntil: 'load' });
+      const [answer] = await Promise.all([
+        page.waitForResponse((res) => res.url() === portalPage),
+        page.goto(started.url, { waitUntil: 'load' }),
+      ]);
+      const sent = await answer.request().allHeaders();
 
+      // The sign-in already loaded this page, so the browser may revalidate it.
+      expect([200, 304]).toContain(answer.status());
+      expect(sent.cookie).toContain('portal_session=');
       expect(await page.frameLocator('#control-frame').locator('#inner').count()).toBe(1);
       expect(await page.frameLocator('#portal-frame').locator('#app').count()).toBe(0);
     } finally {
