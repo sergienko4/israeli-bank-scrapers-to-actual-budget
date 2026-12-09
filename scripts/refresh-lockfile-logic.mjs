@@ -787,6 +787,15 @@ export function findMajorBumps(beforeText, afterText) {
 }
 
 /**
+ * Whether a lockfile path holds a copy `npm update` resolves: one inside
+ * `node_modules` that is neither a link nor bundled, as a bundled copy ships
+ * inside its parent's tarball.
+ */
+function isLockedCopy(path, entry) {
+  return path.includes('node_modules/') && entry.link !== true && entry.inBundle !== true;
+}
+
+/**
  * Lists every installed copy a lockfile records: the folder name `npm update`
  * matches, the registry package installed there (an `npm:` alias installs a
  * package under another name) and its version. The root, workspace folders,
@@ -801,7 +810,7 @@ export function findMajorBumps(beforeText, afterText) {
  */
 function lockedCopies(lockText) {
   return packageEntries(lockText)
-    .filter(([path, entry]) => path.includes('node_modules/') && entry.link !== true && entry.inBundle !== true)
+    .filter(([path, entry]) => isLockedCopy(path, entry))
     .filter(([path, entry]) => recordedVersion(entry, path) !== undefined)
     .map(([path, entry]) => {
       const name = packageNameFromPath(path);
@@ -979,15 +988,30 @@ function heldEdges(index, held) {
 }
 
 /**
+ * Maps each held package to the releases its copies hold in one lockfile.
+ * Only a copy `lockedCopies` lists holds a release, as the plan holds it, so
+ * a bundled copy and a copy with no recorded version hold none.
+ */
+function heldReleases(index, held) {
+  const releases = new Map();
+  for (const [path, version] of index.versions) {
+    const entry = index.entries.get(path);
+    if (version === undefined || !isLockedCopy(path, entry)) continue;
+    const pkg = installedPackage(path, entry);
+    if (held.has(pkg)) releases.set(pkg, (releases.get(pkg) ?? new Set()).add(version));
+  }
+  return releases;
+}
+
+/**
  * Lists the releases that copies of a held package held before the
- * regeneration and no copy holds after. A copy with no recorded version
- * holds no release.
+ * regeneration and no copy holds after, as `heldReleases` counts them.
  */
 function lostReleases(index, held) {
-  return [...index.before.byName]
-    .filter(([pkg]) => held.has(pkg))
-    .flatMap(([pkg, versions]) => [...versions.keys()].map((version) => ({ pkg, version })))
-    .filter(({ pkg, version }) => version !== undefined && index.left.get(pkg)?.has(version) !== true);
+  const left = heldReleases(index.after, held);
+  return [...heldReleases(index.before, held)].flatMap(([pkg, versions]) =>
+    [...versions].filter((version) => left.get(pkg)?.has(version) !== true).map((version) => ({ pkg, version })),
+  );
 }
 
 /**
@@ -1008,8 +1032,8 @@ function highestPerPackage(releases) {
  * Lists each `fresh` copy, as `heldEdges` sorts them, that sits below a
  * release of its package the regeneration abandoned, on any release line,
  * as moved back from the highest such release. A release is abandoned when
- * no copy holds it any more and no dependant that loaded it now loads it or
- * a higher release.
+ * `lostReleases` lists it and no dependant that loaded it now loads it or a
+ * higher release.
  */
 function supplantingCopies(before, after, held) {
   const index = copyIndex(before, after);
@@ -1049,7 +1073,9 @@ function supplantingCopies(before, after, held) {
  * no copy holds any more, and that no dependant which loaded it now loads or
  * moved up from, is abandoned, and a copy a dependant newly loads is listed
  * when it sits below the highest abandoned release of that package, on any
- * release line. A dependant newly loads a copy when none of its earlier
+ * release line. A bundled copy, which ships inside its parent's tarball and
+ * which the plan never holds, holds no release; what a dependant loads from
+ * one still counts. A dependant newly loads a copy when none of its earlier
  * copies loaded that package: its path's earlier copy when that held the
  * same package on the same release line, else the copies of its package
  * under any name at its version, else on its release line, else on lines

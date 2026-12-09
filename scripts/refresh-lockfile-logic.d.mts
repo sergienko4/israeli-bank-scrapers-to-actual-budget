@@ -127,7 +127,7 @@ export function planPinRefresh(agedText: string, currentText: string, exempt: re
 
 /**
  * Lists the held pins a regeneration moved back: each copy a dependant present before now loads below a release it
- * loaded, and each copy a dependant newly loads below a release of the held package that no copy holds any more and
- * no dependant moved up from.
+ * loaded, and each copy a dependant newly loads below a release of the held package that no unbundled copy holds any
+ * more and no dependant still loads or moved up from.
  */
 export function findLoweredPins(beforeText: string, afterText: string, held: readonly string[]): IVersionChange[];

@@ -2209,6 +2209,26 @@ describe('findLoweredPins', () => {
     expect(findLoweredPins(before, after, ['c'])).toEqual([{ path: 'node_modules/c', from: '2.0.0', to: '1.0.0' }]);
   });
 
+  it('reports a held pin its last dependant dropped for a new copy below it while a new package bundles that release', () => {
+    const before = lockfile({
+      '': { name: 'root', dependencies: { x: '^1.0.0', q: '^1.0.0', r: '^1.0.0' } },
+      'node_modules/x': { version: '1.0.0', dependencies: { c: '^2.0.0' } },
+      'node_modules/c': { version: '2.0.0' },
+      'node_modules/q': { version: '1.0.0' },
+      'node_modules/r': { version: '1.0.0' },
+    });
+    const after = lockfile({
+      '': { name: 'root', dependencies: { x: '^1.0.0', q: '^1.0.0', r: '^1.0.0' } },
+      'node_modules/x': { version: '1.1.0' },
+      'node_modules/q': { version: '1.1.0', dependencies: { c: '1.0.0' } },
+      'node_modules/c': { version: '1.0.0' },
+      'node_modules/r': { version: '1.1.0', dependencies: { c: '^2.0.0' } },
+      'node_modules/r/node_modules/c': { version: '2.0.0', inBundle: true },
+    });
+
+    expect(findLoweredPins(before, after, ['c'])).toEqual([{ path: 'node_modules/c', from: '2.0.0', to: '1.0.0' }]);
+  });
+
   it('reports an older release a new package nests once a copy with no recorded version that loaded the held release gives way to a new major', () => {
     const before = lockfile({
       '': { name: 'root', dependencies: { a: '^1.0.0', q: '^1.0.0' } },
@@ -2788,6 +2808,23 @@ describe('findLoweredPins', () => {
         'node_modules/c': { version: '1.0.1' },
         'node_modules/p': { version: '1.1.0', dependencies: { vendor: 'npm:d@1.0.0' } },
         'node_modules/vendor': { name: 'd', version: '1.0.0' },
+      },
+    ],
+    [
+      'an older copy a dependant newly nests beside a held copy that stays, while a higher bundled copy leaves with its parent',
+      {
+        '': { name: 'root', dependencies: { c: '^1.0.0', p: '^1.0.0', q: '^1.0.0' } },
+        'node_modules/c': { version: '1.0.1' },
+        'node_modules/p': { version: '1.0.0', dependencies: { c: '^5.0.0' } },
+        'node_modules/p/node_modules/c': { version: '5.0.0', inBundle: true },
+        'node_modules/q': { version: '1.0.0' },
+      },
+      {
+        '': { name: 'root', dependencies: { c: '^1.0.0', p: '^1.0.0', q: '^1.0.0' } },
+        'node_modules/c': { version: '1.0.1' },
+        'node_modules/p': { version: '1.1.0' },
+        'node_modules/q': { version: '1.1.0', dependencies: { c: '1.0.0' } },
+        'node_modules/q/node_modules/c': { version: '1.0.0' },
       },
     ],
   ])('ignores %s', (_case, before, after) => {
