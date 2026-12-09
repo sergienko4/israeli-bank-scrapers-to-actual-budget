@@ -3372,6 +3372,73 @@ describe('holdBackFor', () => {
     expect(holdBackFor(hoistBefore, hoistAfter, { update: ['a', 'b', 'd'], lowered: reported })).toEqual(['b']);
   });
 
+  it('holds back a package whose new release took the place of the copy a dependant of the lowered pin loaded before', () => {
+    const displacedBefore = lockfile({
+      '': { name: 'root', dependencies: { a: '^1.0.0', d: '^1.0.0' } },
+      'node_modules/a': { version: '1.0.0', dependencies: { c: '^1.0.1' } },
+      'node_modules/c': { version: '1.0.1' },
+      'node_modules/d': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+    });
+    const displacedAfter = lockfile({
+      '': { name: 'root', dependencies: { a: '^1.0.0', d: '^1.0.0' } },
+      'node_modules/a': { version: '1.1.0', dependencies: { c: '^2.0.0' } },
+      'node_modules/c': { version: '2.0.0' },
+      'node_modules/d': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+      'node_modules/d/node_modules/c': { version: '1.0.0' },
+    });
+    const reported = findLoweredPins(displacedBefore, displacedAfter, ['c']);
+
+    expect(reported).toEqual([{ path: 'node_modules/d/node_modules/c', from: '1.0.1', to: '1.0.0' }]);
+    expect(holdBackFor(displacedBefore, displacedAfter, { update: ['a', 'd'], lowered: reported })).toEqual(['a']);
+  });
+
+  it('holds back a package whose new release took the place of the copy a dependant of a held-back copy loaded before', () => {
+    const displacedBefore = lockfile({
+      '': { name: 'root', dependencies: { a: '^1.0.0', d: '^1.0.0', e: '^1.0.0' } },
+      'node_modules/a': { version: '1.0.0', dependencies: { b: '^1.0.1' } },
+      'node_modules/b': { version: '1.0.1', dependencies: { c: '^1.0.1' } },
+      'node_modules/c': { version: '1.0.1' },
+      'node_modules/d': { version: '1.0.0', dependencies: { b: '^1.0.0' } },
+      'node_modules/e': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+    });
+    const displacedAfter = lockfile({
+      '': { name: 'root', dependencies: { a: '^1.0.0', d: '^1.0.0', e: '^1.0.0' } },
+      'node_modules/a': { version: '1.1.0', dependencies: { b: '^2.0.0' } },
+      'node_modules/b': { version: '2.0.0' },
+      'node_modules/c': { version: '1.0.0' },
+      'node_modules/d': { version: '1.0.0', dependencies: { b: '^1.0.0' } },
+      'node_modules/d/node_modules/b': { version: '1.0.0', dependencies: { c: '1.0.0' } },
+      'node_modules/e': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+    });
+    const reported = findLoweredPins(displacedBefore, displacedAfter, ['c']);
+
+    expect(reported).toEqual([{ path: 'node_modules/c', from: '1.0.1', to: '1.0.0' }]);
+    expect(holdBackFor(displacedBefore, displacedAfter, { update: ['a', 'b', 'd', 'e'], lowered: reported })).toEqual([
+      'a',
+      'b',
+    ]);
+  });
+
+  it('holds back no package whose new release asks anew for the unchanged copy a dependant of the lowered pin left', () => {
+    const leftBefore = lockfile({
+      '': { name: 'root', dependencies: { d: '^1.0.0', e: '^1.0.0' } },
+      'node_modules/c': { version: '1.0.1' },
+      'node_modules/d': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+      'node_modules/e': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+    });
+    const leftAfter = lockfile({
+      '': { name: 'root', dependencies: { d: '^1.0.0', e: '^1.0.0' } },
+      'node_modules/c': { version: '1.0.1' },
+      'node_modules/d': { version: '1.1.0', dependencies: { c: '1.0.0' } },
+      'node_modules/d/node_modules/c': { version: '1.0.0' },
+      'node_modules/e': { version: '1.1.0', dependencies: { c: '^1.0.1' } },
+    });
+    const reported = findLoweredPins(leftBefore, leftAfter, ['c']);
+
+    expect(reported).toEqual([{ path: 'node_modules/d/node_modules/c', from: '1.0.1', to: '1.0.0' }]);
+    expect(holdBackFor(leftBefore, leftAfter, { update: ['d', 'e'], lowered: reported })).toEqual(['d']);
+  });
+
   it('holds back no package whose new release adds a dependency it loads from its own copy, though a lowered pin sat on its path', () => {
     const addedBefore = lockfile({
       '': { name: 'root', dependencies: { a: '^1.0.0', d: '^1.0.0' } },

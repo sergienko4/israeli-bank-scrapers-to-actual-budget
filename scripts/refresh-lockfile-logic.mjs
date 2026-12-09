@@ -1208,47 +1208,99 @@ function loadedBefore(before, earlier, name) {
     .map((prior) => resolvedCopy(before, prior, name));
 }
 
+/** Lists the earlier copies of an entry, as `findLoweredPins` matches a dependant with them: those `priorConsumers` picks and those `movedFrom` picks. */
+function earlierCopies(index, [path, entry]) {
+  return [...priorConsumers(index.before, path, entry), ...movedFrom(index, path)];
+}
+
 /**
  * Lists the copies a changed entry pulls: for each dependency it asks anew
  * for, as `asksAnew` judges it, the copy it loads now and those its earlier
- * copies that declared it loaded, as `priorConsumers` and `movedFrom` pick
- * them. A copy that let go of another may have freed its place for a lower
- * one, so the copy it loaded counts too.
+ * copies that declared it loaded, as `earlierCopies` picks them. A copy that
+ * let go of another may have freed its place for a lower one, so the copy
+ * it loaded counts too.
  */
 function pulledCopies(index, change) {
-  const [path, entry] = change;
-  const earlier = [...priorConsumers(index.before, path, entry), ...movedFrom(index, path)];
-  return declaredNames(entry)
+  const earlier = earlierCopies(index, change);
+  return declaredNames(change[1])
     .filter((name) => asksAnew(index, change, name))
-    .flatMap((name) => [resolvedCopy(index.after, path, name), ...loadedBefore(index.before, earlier, name)])
+    .flatMap((name) => [resolvedCopy(index.after, change[0], name), ...loadedBefore(index.before, earlier, name)])
     .flatMap((copy) => (copy === undefined ? [] : [copy.path]));
 }
 
-/** Adds to `seed`, the held copies, those `pullerPaths` gives each changed entry that pulls one of them, until none is added. */
+/** Maps each copy of a lockfile to the entries that load it, each with the dependency name it loads it under. */
+function loadersByCopy(index) {
+  const loaders = new Map();
+  for (const consumer of index.entries) {
+    for (const name of new Set(declaredNames(consumer[1]))) {
+      const path = resolvedCopy(index, consumer[0], name)?.path;
+      if (path === undefined) continue;
+      if (!loaders.has(path)) loaders.set(path, []);
+      loaders.get(path).push({ consumer, name });
+    }
+  }
+  return loaders;
+}
+
+/**
+ * Lists the copies a held copy displaced: for each entry that loads it, the
+ * copies its earlier copies, as `earlierCopies` picks them, loaded under the
+ * same name at another path that now holds a new copy. Whatever took that
+ * place moved the entry onto the held copy. A path that holds the copy it
+ * held before displaced nothing: an entry that left it did so on its own.
+ */
+function displacedCopies(scope, held) {
+  return (scope.loaders.get(held) ?? []).flatMap(({ consumer, name }) =>
+    loadedBefore(scope.before, earlierCopies(scope, consumer), name).flatMap((copy) =>
+      copy !== undefined && copy.path !== held && scope.renewed.has(copy.path) ? [copy.path] : [],
+    ),
+  );
+}
+
+/**
+ * Adds `paths` to the held copies of `state`, and each with the copies it
+ * displaced, as `displacedCopies` finds them, to those a puller may pull.
+ */
+function hold(state, paths, scope) {
+  for (const path of paths) {
+    if (state.held.has(path)) continue;
+    state.held.add(path);
+    state.pulled.add(path);
+    for (const copy of displacedCopies(scope, path)) state.pulled.add(copy);
+  }
+}
+
+/**
+ * Holds `seed`, then the copies `pullerPaths` gives each changed entry that
+ * pulls a held copy or one a held copy displaced, until none is added.
+ */
 function closeOverPullers(seed, changed, index) {
   const pullers = changed.map((change) => ({
     holds: pullerPaths(index.after.entries, change[0]),
     pulls: pulledCopies(index, change),
   }));
-  const closed = new Set(seed);
+  const scope = { ...index, loaders: loadersByCopy(index.after), renewed: new Set(changed.map(([path]) => path)) };
+  const state = { held: new Set(), pulled: new Set() };
+  hold(state, seed, scope);
   let grown = true;
   while (grown) {
     grown = false;
     for (const { holds, pulls } of pullers) {
-      if (holds.every((path) => closed.has(path)) || !pulls.some((path) => closed.has(path))) continue;
-      for (const path of holds) closed.add(path);
+      if (holds.every((path) => state.held.has(path)) || !pulls.some((path) => state.pulled.has(path))) continue;
+      hold(state, holds, scope);
       grown = true;
     }
   }
-  return closed;
+  return state.held;
 }
 
 /**
  * Lists the packages an update named whose regeneration pulled a lowered
  * pin. Each pin is held, with the copy that ships it in its bundle; then
  * each changed copy that asks anew for a dependency, as `asksAnew` judges
- * it, and loads a held copy through it, or had an earlier copy that loaded
- * one through it, is held, with the copy that ships it, and so on. Copies
+ * it, and loads a held copy through it, or one a held copy displaced, as
+ * `displacedCopies` finds it, or had an earlier copy that loaded one
+ * through it, is held, with the copy that ships it, and so on. Copies
  * are named by folder, as `npm update` matches them and as dependants
  * declare them, so an `npm:` alias is held back by its folder, and a pin
  * moved back to a workspace by the folders of the links that load it.
@@ -1256,12 +1308,16 @@ function closeOverPullers(seed, changed, index) {
  * `npm update` re-resolves what a named package loads, so a named package
  * that pulls the lowered pin only through another changed package is held
  * back with it, and so is one that let go of the copy a lower one took the
- * place of. A package whose new release still asks for it as before did not
- * pull it, and neither did one that loads it unchanged, nor one that asks
- * anew for a dependency it loads from another copy before and after. The
- * root and workspace folders name no package, even one that shares a
- * folder's name: `npm update` never moves them, so one that pulls a pin, or
- * ships a copy that does, holds back nothing of its own. Sorted.
+ * place of. So is one that pulls a new copy into the place of the copy that
+ * a dependant of a held copy loaded under the same name before: it moved
+ * that dependant onto the held copy. A place that still holds the copy it
+ * held before was left, not taken. A package whose new release still asks
+ * for it as before did not pull it, and neither did one that loads it
+ * unchanged, nor one that asks anew for a dependency it loads from another
+ * copy before and after. The root and workspace folders name no package,
+ * even one that shares a folder's name: `npm update` never moves them, so
+ * one that pulls a pin, or ships a copy that does, holds back nothing of
+ * its own. Sorted.
  *
  * @param {string} beforeText The lockfile before the regeneration.
  * @param {string} afterText The regenerated lockfile.
