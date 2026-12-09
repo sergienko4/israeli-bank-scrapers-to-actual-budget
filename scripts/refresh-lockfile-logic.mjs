@@ -79,6 +79,20 @@ function packageEntries(lockText) {
 }
 
 /**
+ * Lists the `[path, entry]` pairs of every package recorded in a lockfile
+ * that is compared with another. A lockfile with no `packages` map, as
+ * lockfileVersion 1 writes it, is refused: read as an empty tree, it would
+ * pass every comparison.
+ */
+function comparedEntries(lockText) {
+  const parsed = parseLockfile(lockText);
+  if (!isRecord(parsed?.packages)) {
+    throw new Error('package-lock.json has no packages map; lockfileVersion 2 or later is required');
+  }
+  return recordedEntries(parsed);
+}
+
+/**
  * Reads the version a lockfile entry records. An entry with no version, or no
  * entry at all, reads as `undefined`.
  *
@@ -282,10 +296,11 @@ export function auditLockfile(lockText) {
  *
  * The root entry is skipped: it records the project itself, so its `version`
  * tracks releases rather than dependency drift and would report a change on
- * every version bump.
+ * every version bump. A lockfile with no `packages` map is refused, as
+ * `comparedEntries` refuses it.
  */
 function versionIndex(lockText, wantDev) {
-  const named = packageEntries(lockText).filter(([path]) => path !== '');
+  const named = comparedEntries(lockText).filter(([path]) => path !== '');
   const matching = named.filter(([, entry]) => (entry.dev === true) === wantDev);
   return new Map(matching.map(([path, entry]) => [path, recordedVersion(entry, path)]));
 }
@@ -306,7 +321,8 @@ function diffVersions(before, after) {
  * through a release. `.github/workflows/lockfile-refresh.yml` therefore takes
  * its commit type from here rather than hard-coding `chore`, which would let
  * a runtime change ship silently — the precise failure
- * scripts/release-signal-logic.mjs exists to prevent.
+ * scripts/release-signal-logic.mjs exists to prevent. A lockfile with no
+ * `packages` map is refused, as `comparedEntries` refuses it.
  */
 export function summarizeRefresh(beforeText, afterText) {
   const runtimeChanges = diffVersions(versionIndex(beforeText, false), versionIndex(afterText, false));
@@ -420,15 +436,11 @@ function movesBack(from, to) {
  * every non-root entry. The root records the project itself, so it has no
  * version worth comparing but its declared dependencies still matter.
  *
- * A lockfile with no `packages` map, as lockfileVersion 1 writes it, is
- * refused: read as an empty tree, it would pass every comparison.
+ * A lockfile with no `packages` map is refused, as `comparedEntries`
+ * refuses it.
  */
 function lockIndex(lockText) {
-  const parsed = parseLockfile(lockText);
-  if (!isRecord(parsed?.packages)) {
-    throw new Error('package-lock.json has no packages map; lockfileVersion 2 or later is required');
-  }
-  const entries = new Map(recordedEntries(parsed));
+  const entries = new Map(comparedEntries(lockText));
   const named = [...entries].filter(([path]) => path !== '');
   return { entries, versions: new Map(named.map(([path, entry]) => [path, recordedVersion(entry, path)])) };
 }
@@ -814,13 +826,14 @@ function isLockedCopy(path, entry) {
  * copy ships inside its parent's tarball, so `npm update` never resolves it.
  * A copy whose version is not a string is refused, as `recordedVersion`
  * refuses it, rather than skipped: a held package must never drop out of the
- * checks unseen.
+ * checks unseen. So is a lockfile with no `packages` map, as
+ * `comparedEntries` refuses it.
  *
  * @param {string} lockText The raw lockfile.
  * @returns {{ name: string, release: string, pkg: string }[]} One item per locked copy, `release` as `pkg@version`.
  */
 function lockedCopies(lockText) {
-  return packageEntries(lockText)
+  return comparedEntries(lockText)
     .filter(([path, entry]) => isLockedCopy(path, entry))
     .filter(([path, entry]) => recordedVersion(entry, path) !== undefined)
     .map(([path, entry]) => {
@@ -847,6 +860,7 @@ function lockedCopies(lockText) {
  * @param {string} currentText The lockfile being refreshed.
  * @param {readonly string[]} exempt Names the window never applies to.
  * @returns {{ update: string[], held: string[] }} The packages to regenerate and those to hold.
+ * @throws {Error} When either lockfile records no packages map, as `comparedEntries` refuses it.
  */
 export function planPinRefresh(agedText, currentText, exempt) {
   const aged = new Set(lockedCopies(agedText).map(({ release }) => release));

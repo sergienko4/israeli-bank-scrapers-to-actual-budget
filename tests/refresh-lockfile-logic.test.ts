@@ -3580,6 +3580,8 @@ describe('comparing two lockfiles', () => {
     ['findMajorBumps', (beforeText, afterText) => findMajorBumps(beforeText, afterText)],
     ['findLoweredPins', (beforeText, afterText) => findLoweredPins(beforeText, afterText, ['c'])],
     ['holdBackFor', (beforeText, afterText) => holdBackFor(beforeText, afterText, { update: ['c'], lowered: [] })],
+    ['planPinRefresh', (beforeText, afterText) => planPinRefresh(beforeText, afterText, [])],
+    ['summarizeRefresh', (beforeText, afterText) => summarizeRefresh(beforeText, afterText)],
   ];
   const shapes: [string, string][] = [
     ['no packages map, as lockfileVersion 1 writes it', JSON.stringify({ lockfileVersion: 1, dependencies: {} })],

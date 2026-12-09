@@ -33,7 +33,8 @@
  * The npm call goes through `assertAllowedNpmArgs` and execFileSync, never a
  * shell; its output goes to stderr. Exit 0 on success; exit 1 with nothing
  * on stdout on any failure, including when no commit is older than the
- * window, as in a shallow clone.
+ * window, as in a shallow clone, or the aged or current lockfile records no
+ * packages map, which would otherwise read as an empty tree.
  */
 
 import { execFileSync } from 'node:child_process';

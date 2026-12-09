@@ -185,6 +185,18 @@ describe('refresh-transitive-pins CLI', () => {
     expect(npmCalls()).toEqual([]);
   });
 
+  it('fails, running no npm, when the aged lockfile has no packages map rather than holding every pin', () => {
+    commitText(JSON.stringify({ lockfileVersion: 1, dependencies: {} }), 10);
+    commitLock({ semver: '7.7.1' }, 1);
+
+    const run = runCli();
+
+    expect(run.status).toBe(1);
+    expect(run.stdout).toBe('');
+    expect(run.stderr).toContain('has no packages map');
+    expect(npmCalls()).toEqual([]);
+  });
+
   it('fails when npm fails, so the run never reads as nothing to refresh', () => {
     commitLock({ semver: '7.7.1' }, 10);
 
