@@ -1178,6 +1178,18 @@ function pullerNames(entries, path) {
   return [...folderName(path), ...bundlingFolder(entries, path)];
 }
 
+/** Names the folders of the links that load the copy at `path`, the reverse of `followLink`, as dependants that load a workspace declare it. */
+function linkFolders(entries, path) {
+  return [...entries]
+    .filter(([linkPath, entry]) => entry.link === true && followLink(entries, linkPath) === path)
+    .flatMap(([linkPath]) => folderName(linkPath));
+}
+
+/** Names what a lowered pin at `path` holds back: those `pullerNames` gives it, and the folders of the links that load it. */
+function loweredNames(entries, path) {
+  return [...pullerNames(entries, path), ...linkFolders(entries, path)];
+}
+
 /** Adds to `names` those `pullerNames` gives each changed entry that asks anew for one of them, until none is added. */
 function closeOverPullers(names, changed, index) {
   const closed = new Set(names);
@@ -1197,21 +1209,21 @@ function closeOverPullers(names, changed, index) {
 
 /**
  * Lists the packages an update named whose regeneration pulled a lowered
- * pin: each changed copy whose new release declares the lowered pin's folder
- * name otherwise than one of its earlier copies did, as `asksAnew` judges
- * it, or ships it in its bundle, then each changed copy that asks anew for
- * one of those, and so on; a bundled copy that does names the package that
- * ships it too. Names are folder names, as `npm update` matches them and as
- * dependants declare them, so an `npm:` alias is held back by its folder.
+ * pin: the pin itself and the package that ships it in its bundle, then
+ * each changed copy whose new release declares one of those otherwise than
+ * one of its earlier copies did, as `asksAnew` judges it, and so on; a
+ * bundled copy that does names the package that ships it too. Names are
+ * folder names, as `npm update` matches them and as dependants declare
+ * them, so an `npm:` alias is held back by its folder, and a pin moved back
+ * to a workspace by the folders of the links that load it.
  *
  * `npm update` re-resolves what a named package loads, so a named package
  * that pulls the lowered pin only through another changed package is held
  * back with it. A package whose new release still asks for it as before did
  * not pull it, and neither did one that loads it unchanged. The root and
- * workspaces name no dependency, even when a registry package shares a
- * workspace folder's name: a pin moved back to one holds nothing back, and
- * one that pulls a pin, or bundles a copy that does, adds no name of its
- * own. Sorted.
+ * workspace folders name no package, even one that shares a folder's name:
+ * `npm update` never moves them, so one that pulls a pin, or bundles a copy
+ * that does, adds no name of its own. Sorted.
  *
  * @param {string} beforeText The lockfile before the regeneration.
  * @param {string} afterText The regenerated lockfile.
@@ -1222,7 +1234,7 @@ export function holdBackFor(beforeText, afterText, request) {
   const before = lockIndex(beforeText);
   const after = lockIndex(afterText);
   const pulling = closeOverPullers(
-    request.lowered.flatMap(({ path }) => pullerNames(after.entries, path)),
+    request.lowered.flatMap(({ path }) => loweredNames(after.entries, path)),
     changedEntries(before, after),
     copyIndex(before, after),
   );

@@ -3254,7 +3254,7 @@ describe('holdBackFor', () => {
     expect(holdBackFor(twinBefore, twinAfter, { update: ['b', 'z'], lowered: reported })).toEqual(['b', 'z']);
   });
 
-  it('holds back no registry package for a pin moved back to a workspace whose folder it is named after', () => {
+  it('names a pin moved back to a workspace by the link that loads it, not by the folder a registry package shares', () => {
     const swapBefore = lockfile({
       '': { name: 'root', workspaces: ['foo'], dependencies: { foo: '^1.0.0', x: '^1.0.0' } },
       foo: { name: 'ws', version: '2.0.0' },
@@ -3273,7 +3273,31 @@ describe('holdBackFor', () => {
     const reported = findLoweredPins(swapBefore, swapAfter, ['ws']);
 
     expect(reported).toEqual([{ path: 'foo', from: '1.0.1', to: '2.0.0' }]);
-    expect(holdBackFor(swapBefore, swapAfter, { update: ['foo', 'x'], lowered: reported })).toEqual([]);
+    expect(holdBackFor(swapBefore, swapAfter, { update: ['foo', 'ws', 'x'], lowered: reported })).toEqual(['ws', 'x']);
+  });
+
+  it('names a pin moved back to a workspace only by the links that load it, not by links to other workspaces', () => {
+    const linkedBefore = lockfile({
+      '': { name: 'root', workspaces: ['foo', 'bar'], dependencies: { x: '^1.0.0' } },
+      foo: { name: 'ws', version: '2.0.0' },
+      bar: { name: 'other', version: '1.0.0' },
+      'node_modules/ws': { resolved: 'foo', link: true },
+      'node_modules/other': { resolved: 'bar', link: true },
+      'node_modules/x': { version: '1.0.0', dependencies: { ws: '^1.0.0' } },
+      'node_modules/x/node_modules/ws': { version: '1.0.1' },
+    });
+    const linkedAfter = lockfile({
+      '': { name: 'root', workspaces: ['foo', 'bar'], dependencies: { x: '^1.0.0' } },
+      foo: { name: 'ws', version: '2.0.0' },
+      bar: { name: 'other', version: '1.0.0' },
+      'node_modules/ws': { resolved: 'foo', link: true },
+      'node_modules/other': { resolved: 'bar', link: true },
+      'node_modules/x': { version: '1.1.0', dependencies: { ws: '^2.0.0' } },
+    });
+    const reported = findLoweredPins(linkedBefore, linkedAfter, ['ws']);
+
+    expect(reported).toEqual([{ path: 'foo', from: '1.0.1', to: '2.0.0' }]);
+    expect(holdBackFor(linkedBefore, linkedAfter, { update: ['other', 'ws', 'x'], lowered: reported })).toEqual(['ws', 'x']);
   });
 
   it('holds back no registry package for a copy bundled in a workspace whose folder it is named after', () => {
