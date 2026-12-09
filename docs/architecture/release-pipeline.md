@@ -138,9 +138,10 @@ test, so a broken image never reaches a user.
 > Docker Hub auth or push fails, the release still succeeds and the notes
 > advertise only the GHCR pull command.
 
-Each job gets only the token permissions it needs: `build` can write
-packages, `smoke` can only read them, and only `publish` can write release
-contents. The smoke test installs and runs the repository's dev
+Each job gets only the token permissions it needs: `build` and `publish`
+can write packages, `smoke` can only read them, and no job token can write
+repository contents, since `publish` writes the GitHub Release with
+`RELEASE_TOKEN`. The smoke test installs and runs the repository's dev
 dependencies, so it runs apart from `build`: package code there holds no
 token that can push or retag an image, and `publish` takes the digests it
 tags from `build`, never from `smoke`. `publish` also neither reads nor
@@ -226,7 +227,7 @@ Camoufox browser and never skips.
 
 | Secret | Used by |
 |--------|---------|
-| `GITHUB_TOKEN` (built-in) | GHCR login, Pages, SBOM |
+| `GITHUB_TOKEN` (built-in) | GHCR login, Pages |
 | `RELEASE_TOKEN` | `release-please.yml`, `release.yml` (release edits) |
 | `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` | `release.yml` (Docker Hub mirror + description) |
 | `GIST_SECRET` | `release-please.yml` → `update-badge` |

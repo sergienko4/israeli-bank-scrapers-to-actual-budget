@@ -337,8 +337,9 @@ jobs:
     needs: [prepare, build, smoke]
     runs-on: ubuntu-latest
     permissions:
-      # sbom-action attaches its SBOM to the release with the job token.
-      contents: write
+      # The job token pushes to GHCR only: gh_release writes the release
+      # with RELEASE_TOKEN, so the job token cannot change the release.
+      contents: read
       packages: write
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
@@ -489,14 +490,17 @@ jobs:
         if: needs.prepare.outputs.mode != 'rehearsal'
         # Generate SBOM from the GHCR image (always available since GHCR push
         # is required). Anchore pulls the image to scan it; using GHCR avoids
-        # any Docker Hub dependency in the SBOM path. It ships as a release
-        # asset only: smoke can write this run's artifacts, so an artifact
-        # upload here could fail on a name smoke took first.
+        # any Docker Hub dependency in the SBOM path. The SBOM reaches the
+        # release only through gh_release: smoke can write this run's
+        # artifacts, and this action would otherwise upload the SBOM under a
+        # name smoke could take first, then attach every run artifact
+        # matching that name to the release.
         uses: anchore/sbom-action@v0
         with:
           image: ${{ env.GHCR_IMAGE }}:${{ needs.prepare.outputs.version }}
           output-file: sbom.spdx.json
           upload-artifact: false
+          upload-release-assets: false
 
       - name: Build enriched release notes
         id: notes

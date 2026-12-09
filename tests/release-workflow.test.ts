@@ -348,7 +348,7 @@ describe('release workflow job graph', () => {
     expect(jobs().prepare?.permissions).toEqual({ contents: 'read' });
     expect(jobs().build?.permissions).toEqual({ contents: 'read', packages: 'write' });
     expect(jobs().smoke?.permissions).toEqual({ contents: 'read', packages: 'read' });
-    expect(jobs().publish?.permissions).toEqual({ contents: 'write', packages: 'write' });
+    expect(jobs().publish?.permissions).toEqual({ contents: 'read', packages: 'write' });
   });
 
   it('leaves the job token out of every checkout', () => {
@@ -436,7 +436,7 @@ describe('release workflow job graph', () => {
 
     expect(publish.length).toBeGreaterThan(0);
     expect(publish.filter((candidate) => /^actions\/(upload|download)-artifact@/.test(candidate.uses ?? ''))).toEqual([]);
-    expect(step('publish', 'sbom').with?.['upload-artifact']).toBe(false);
+    expect(step('publish', 'sbom').with).toMatchObject({ 'upload-artifact': false, 'upload-release-assets': false });
   });
 
   it('logs in and tags GHCR before the Docker Hub mirror, from full history', () => {
