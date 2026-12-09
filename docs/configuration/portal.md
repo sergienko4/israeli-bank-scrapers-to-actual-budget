@@ -763,6 +763,13 @@ Reach your own importer over a **private tunnel** instead:
 - A server error never carries its cause: it answers a fixed message such as
   `Internal server error` or `Failed to persist configuration`, and the cause
   (a file path, an error code) goes to the portal log.
+- No other page can show the portal in a frame: every answer carries
+  `X-Frame-Options: DENY` and the policy `frame-ancestors 'none'`, so a page
+  cannot load the signed-in portal out of sight and steer a click onto
+  *Save changes* or *Approve* (clickjacking). That includes a page on another
+  port of the same host, which the browser sends the session cookie to. A
+  reverse proxy may add its own `Content-Security-Policy`, but it must keep
+  the portal's.
 - Session cookies are HMAC-signed with `sessionSecret`; the portal refuses to
   start on a missing/weak secret (under 16 chars or a known placeholder).
 - Sessions are bound to the credentials in force when you signed in: changing the

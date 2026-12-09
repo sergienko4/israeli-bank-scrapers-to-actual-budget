@@ -14,6 +14,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, rmSync } from 'node:fs';
 
+import Fastify, { type FastifyInstance } from 'fastify';
 import type { Browser, BrowserContext, Locator, Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -193,6 +194,23 @@ async function loginOk(page: Page, password: string): Promise<void> {
 async function reopen(page: Page, server: IPortalServer): Promise<void> {
   await page.goto(server.baseUrl, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#app', { state: 'visible' });
+}
+
+/**
+ * Starts a page on another port of the portal's host that frames the portal
+ * next to a control frame of its own. The host is the same, so the browser
+ * treats the page as same-site and sends the portal's session cookie into the
+ * frame: only the portal's own headers can keep it out.
+ * @param portalUrl - Base URL of the running portal.
+ * @returns The framing server and the URL of its page.
+ */
+async function startFramer(portalUrl: string): Promise<{ framer: FastifyInstance; url: string }> {
+  const framer = Fastify({ logger: false });
+  const page = `<iframe id="control-frame" src="/inner"></iframe><iframe id="portal-frame" src="${portalUrl}/"></iframe>`;
+  framer.get('/', (_req, reply) => reply.type('text/html').send(page));
+  framer.get('/inner', (_req, reply) => reply.type('text/html').send('<p id="inner">framed</p>'));
+  const url = await framer.listen({ host: '127.0.0.1', port: 0 });
+  return { framer, url };
 }
 
 /**
@@ -379,6 +397,29 @@ describe('Portal UI E2E', () => {
 
       expect(openDeviceTokenStore().list()).not.toContain(PHONE_TOKEN);
     } finally {
+      await teardown(server, context);
+    }
+  }, 120_000);
+
+  it('refuses to show the signed-in portal inside a frame on another port of its host', async () => {
+    let server: IPortalServer | undefined;
+    let context: BrowserContext | undefined;
+    let framer: FastifyInstance | undefined;
+    try {
+      server = await startSeededPortal(seedConfig());
+      const opened = await openLogin(server);
+      context = opened.context;
+      const { page } = opened;
+      await loginOk(page, PORTAL_PASSWORD);
+      const started = await startFramer(server.baseUrl);
+      framer = started.framer;
+
+      await page.goto(started.url, { waitUntil: 'load' });
+
+      expect(await page.frameLocator('#control-frame').locator('#inner').count()).toBe(1);
+      expect(await page.frameLocator('#portal-frame').locator('#app').count()).toBe(0);
+    } finally {
+      await framer?.close();
       await teardown(server, context);
     }
   }, 120_000);
