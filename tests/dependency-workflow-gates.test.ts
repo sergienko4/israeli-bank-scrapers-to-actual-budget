@@ -101,9 +101,9 @@ fi
 /**
  * Logs every call. `rev-parse HEAD:<file>` prints that file's blob from
  * FAKE_MANIFEST_BLOB or FAKE_LOCK_BLOB, any other `rev-parse` the head
- * commit. FAKE_GIT_DIFF lists the modified files, space-separated:
- * `diff --name-only` prints them, and `diff --quiet -- <paths>` fails when
- * any named path is among them.
+ * commit. The modified files are FAKE_GIT_DIFF's, space-separated, and any a
+ * fake npm pass edited since the last `checkout`: `diff --name-only` prints
+ * them, and `diff --quiet -- <paths>` fails when any named path is among them.
  */
 const FAKE_GIT = `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "\${FAKE_DIR}/git-calls.log"
@@ -115,10 +115,12 @@ case "$1" in
       *) echo "\${FAKE_HEAD_SHA}" ;;
     esac ;;
   diff)
-    [ "\${2:-}" != --name-only ] || { printf '%s\\n' \${FAKE_GIT_DIFF:-}; exit 0; }
+    modified="\${FAKE_GIT_DIFF:-} $(cat "\${FAKE_DIR}/npm-edits" 2>/dev/null)"
+    [ "\${2:-}" != --name-only ] || { printf '%s\\n' \${modified}; exit 0; }
     for path in "$@"; do
-      case " \${FAKE_GIT_DIFF:-} " in *" \${path} "*) exit 1 ;; esac
+      case " \${modified} " in *" \${path} "*) exit 1 ;; esac
     done ;;
+  checkout) rm -f "\${FAKE_DIR}/npm-edits" ;;
 esac
 exit 0
 `;
@@ -148,7 +150,9 @@ exit "\${FAKE_NODE_STATUS:-0}"
  * `npm --version` reports it unless FAKE_NPM_VERSION overrides the answer.
  * An `npm audit` without `--min-release-age=` writes FAKE_NPM_UNGATED_LOCK,
  * when set, over package-lock.json, as a fix that took a younger release would;
- * one with it writes FAKE_NPM_GATED_LOCK, when set.
+ * one with it writes FAKE_NPM_GATED_LOCK, when set. Each pass also marks the
+ * files FAKE_NPM_UNGATED_EDITS or FAKE_NPM_GATED_EDITS name as modified, as a
+ * fix that wanted to raise a declared range would.
  */
 const FAKE_NPM = `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "\${FAKE_DIR}/npm-calls.log"
@@ -157,9 +161,11 @@ case "$1" in
   --version) if [ -n "\${FAKE_NPM_VERSION:-}" ]; then echo "\${FAKE_NPM_VERSION}"; else cat "\${FAKE_DIR}/npm-installed"; fi ;;
   audit)
     case " $* " in
-      *' --min-release-age='*) [ -z "\${FAKE_NPM_GATED_LOCK:-}" ] || printf '%s' "\${FAKE_NPM_GATED_LOCK}" > package-lock.json ;;
-      *) [ -z "\${FAKE_NPM_UNGATED_LOCK:-}" ] || printf '%s' "\${FAKE_NPM_UNGATED_LOCK}" > package-lock.json ;;
-    esac ;;
+      *' --min-release-age='*) lock="\${FAKE_NPM_GATED_LOCK:-}" edits="\${FAKE_NPM_GATED_EDITS:-}" ;;
+      *) lock="\${FAKE_NPM_UNGATED_LOCK:-}" edits="\${FAKE_NPM_UNGATED_EDITS:-}" ;;
+    esac
+    [ -z "\${lock}" ] || printf '%s' "\${lock}" > package-lock.json
+    [ -z "\${edits}" ] || printf '%s' "\${edits}" > "\${FAKE_DIR}/npm-edits" ;;
 esac
 `;
 
@@ -1156,13 +1162,27 @@ describe.skipIf(!CAN_RUN)('lockfile refresh release-age window', () => {
     expect(run.outputs).toEqual({ ungated_fix: 'false' });
   });
 
-  it('discards a retry that wanted to edit package.json and keeps the gated lockfile', () => {
-    const { run, lock } = fixAudit({ FAKE_NODE_STATUS: '1', FAKE_NPM_UNGATED_LOCK: YOUNGER, FAKE_GIT_DIFF: 'package.json' });
+  it('discards a gated fix that wanted to edit package.json and keeps the updated lockfile', () => {
+    const { run, lock } = fixAudit({ FAKE_NPM_GATED_LOCK: FIXED, FAKE_NPM_GATED_EDITS: 'package.json' });
 
     expect(run.status).toBe(0);
     expect(run.outputs).toEqual({ ungated_fix: 'false' });
     expect(lock).toBe(LOCK);
-    expect(run.gitCalls.filter((call) => call === 'checkout -- package.json')).toHaveLength(2);
+    expect(run.gitCalls.filter((call) => call === 'checkout -- package.json')).toHaveLength(1);
+  });
+
+  it('discards a retry that wanted to edit package.json and keeps the gated lockfile', () => {
+    const { run, lock } = fixAudit({
+      FAKE_NPM_GATED_LOCK: FIXED,
+      FAKE_NODE_STATUS: '1',
+      FAKE_NPM_UNGATED_LOCK: YOUNGER,
+      FAKE_NPM_UNGATED_EDITS: 'package.json',
+    });
+
+    expect(run.status).toBe(0);
+    expect(run.outputs).toEqual({ ungated_fix: 'false' });
+    expect(lock).toBe(FIXED);
+    expect(run.gitCalls.filter((call) => call === 'checkout -- package.json')).toHaveLength(1);
   });
 
   it('discards a retry that moves a held pin back and keeps the gated lockfile', () => {
