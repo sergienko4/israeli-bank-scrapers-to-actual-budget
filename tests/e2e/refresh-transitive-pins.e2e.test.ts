@@ -263,6 +263,21 @@ describe('refresh-transitive-pins CLI holding pins in place', () => {
     expect(npmCalls()).toEqual([['update', 'p', 's', ...GATE].join(' ')]);
     expect(readFileSync(join(repo, 'package-lock.json'), 'utf8')).toBe(current);
   });
+
+  it.each([
+    ['npm fails after writing it', 1, lockText(LOWERED)],
+    ['npm writes one that does not parse', 0, '{'],
+  ])('fails with the lockfile put back when %s', (_case, npmStatus, written) => {
+    const { current } = stageLowering();
+    writeFileSync(join(work, 'lowered.json'), written);
+
+    const run = runCli({ npmStatus, env: { FAKE_NPM_LOWER_WITH: '*', FAKE_NPM_LOWERED: join(work, 'lowered.json') } });
+
+    expect(run.status).toBe(1);
+    expect(run.stdout).toBe('');
+    expect(npmCalls()).toEqual([['update', 'p', 's', ...GATE].join(' ')]);
+    expect(readFileSync(join(repo, 'package-lock.json'), 'utf8')).toBe(current);
+  });
 });
 
 describe('refresh-transitive-pins --check', () => {

@@ -18,7 +18,8 @@
  * lockfile is put back and the update runs once more without the named
  * packages that pulled it (`holdBackFor`), reported as deferred. If none
  * pulled it, or a held pin still moves back, the lockfile is put back and
- * the run fails.
+ * the run fails; it is put back too when npm fails or leaves a lockfile
+ * that does not parse.
  *
  * Usage (run from the repository root, with full history):
  *   node scripts/refresh-transitive-pins.mjs
@@ -93,19 +94,25 @@ function updatePins(names) {
 
 /**
  * Regenerates the named packages, then puts the lockfile back when that moved
- * a held pin back.
+ * a held pin back, or when npm failed or left a lockfile that does not parse.
  *
  * @param {string} original The lockfile before the regeneration.
  * @param {readonly string[]} update The packages to regenerate.
  * @param {readonly string[]} held The held names.
  * @returns {{ regenerated: string, lowered: object[] }} The regenerated lockfile and the held pins it moved back.
+ * @throws {Error} When npm fails or the lockfile it leaves does not parse, with the lockfile put back.
  */
 function regenerate(original, update, held) {
-  updatePins(update);
-  const regenerated = readFileSync(LOCKFILE, 'utf8');
-  const lowered = findLoweredPins(original, regenerated, held);
-  if (lowered.length > 0) writeFileSync(LOCKFILE, original);
-  return { regenerated, lowered };
+  try {
+    updatePins(update);
+    const regenerated = readFileSync(LOCKFILE, 'utf8');
+    const lowered = findLoweredPins(original, regenerated, held);
+    if (lowered.length > 0) writeFileSync(LOCKFILE, original);
+    return { regenerated, lowered };
+  } catch (error) {
+    writeFileSync(LOCKFILE, original);
+    throw error;
+  }
 }
 
 /**
