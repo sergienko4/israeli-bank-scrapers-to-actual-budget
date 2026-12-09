@@ -853,10 +853,148 @@ function heldPackages(lockText, held) {
   return new Set(lockedCopies(lockText).filter(({ name }) => names.has(name)).map(({ pkg }) => pkg));
 }
 
+/** Keys one release of a package: JSON keeps a missing version apart from every string. */
+function releaseKey(pkg, version) {
+  return JSON.stringify([pkg, version]);
+}
+
+/** Indexes a regeneration so that each consumer can be matched to its earlier copies. */
+function copyIndex(before, after) {
+  return { before: { ...before, byName: versionsByName(before) }, after, left: versionsByName(after) };
+}
+
+/** Keeps the earlier copies of package `name` on release lines that no copy of it holds any more. */
+function copiesOnEmptiedLines(index, name, copies) {
+  const remaining = new Set([...(index.left.get(name)?.keys() ?? [])].map(breakingKey));
+  return copies.filter((path) => !remaining.has(breakingKey(index.before.versions.get(path))));
+}
+
+/**
+ * Lists the earlier copies a consumer stands for when what it loads of a held
+ * package is judged: the consumer itself when its path held the same package
+ * on the same release line, else every earlier copy of that package on that
+ * line, else the copies on release lines no copy holds any more. The
+ * lockfiles cannot tell which copy npm moved, so any copy on the line
+ * matches, which keeps a hoisted copy from looking new. A copy on a line some
+ * copy still holds never matches, so a new major beside an old one newly
+ * loads what it loads, which is the side that reports.
+ */
+function movedFrom(index, consumer) {
+  const { before, after } = index;
+  const line = breakingKey(after.versions.get(consumer));
+  const onLine = (path) => breakingKey(before.versions.get(path)) === line;
+  const entry = after.entries.get(consumer);
+  if (samePackage(consumer, before.entries.get(consumer), entry) && onLine(consumer)) return [consumer];
+  const name = installedPackage(consumer, entry);
+  const copies = [...(before.byName.get(name)?.values() ?? [])].flat();
+  const sameLine = copies.filter(onLine);
+  return sameLine.length > 0 ? sameLine : copiesOnEmptiedLines(index, name, copies);
+}
+
+/**
+ * Lists the releases of `wanted.pkg` that one earlier copy of a consumer
+ * loaded: through `wanted.name` when that dependency loaded the package, as
+ * `priorLowering` binds it, so another name rising past a release that only
+ * a dropped `npm:` alias loaded does not keep that release; else through any
+ * dependency that did, because an `npm:` alias loads a package under another
+ * name, so a consumer can swap one for the other and still load it.
+ */
+function loadedVersions(before, prior, wanted) {
+  const declared = declaredNames(before.entries.get(prior));
+  const loaded = (names) =>
+    names.map((name) => resolvedCopy(before, prior, name)).filter((copy) => copy?.pkg === wanted.pkg);
+  const named = declared.includes(wanted.name) ? loaded([wanted.name]) : [];
+  return (named.length > 0 ? named : loaded(declared)).map((copy) => copy.version);
+}
+
+/** Lists the copies of held packages a consumer loads, each with the dependency name it loads it under. */
+function heldLoads(after, consumer, held) {
+  return [...new Set(declaredNames(after.entries.get(consumer)))]
+    .map((name) => ({ name, now: resolvedCopy(after, consumer, name) }))
+    .filter(({ now }) => now !== undefined && held.has(now.pkg));
+}
+
+/**
+ * Files one held copy a consumer loads, `load.now` under `load.name`, into
+ * `found`: into `found.fresh` when none of the consumer's earlier copies,
+ * `load.priors`, loaded that package, and each release one of them loaded
+ * that the consumer still loads or moved up from into `found.kept`.
+ */
+function fileHeldLoad(before, load, found) {
+  const { name, now, priors } = load;
+  const was = priors.flatMap((prior) => loadedVersions(before, prior, { name, pkg: now.pkg }));
+  if (was.length === 0) found.fresh.push(now);
+  for (const from of was) if (!movesBack(from, now.version)) found.kept.add(releaseKey(now.pkg, from));
+}
+
+/**
+ * Sorts what dependants load of the held packages into `fresh`, the copies
+ * they load of a package no earlier copy of them loaded, each with its
+ * version and the package installed there, and `kept`, the releases an
+ * earlier copy loaded that they still load or moved up from, as `releaseKey`
+ * keys them.
+ */
+function heldEdges(index, held) {
+  const found = { fresh: [], kept: new Set() };
+  for (const consumer of index.after.entries.keys()) {
+    const loads = heldLoads(index.after, consumer, held);
+    if (loads.length === 0) continue;
+    const priors = movedFrom(index, consumer);
+    for (const load of loads) fileHeldLoad(index.before, { ...load, priors }, found);
+  }
+  return found;
+}
+
+/**
+ * Lists the releases that copies of a held package held before the
+ * regeneration and no copy holds after. A copy with no recorded version
+ * holds no release.
+ */
+function lostReleases(index, held) {
+  return [...index.before.byName]
+    .filter(([pkg]) => held.has(pkg))
+    .flatMap(([pkg, versions]) => [...versions.keys()].map((version) => ({ pkg, version })))
+    .filter(({ pkg, version }) => version !== undefined && index.left.get(pkg)?.has(version) !== true);
+}
+
+/**
+ * Maps each package among `releases` to its highest release. A release that
+ * does not parse outranks every other, so the check fails closed whatever
+ * order the lockfile lists the releases in.
+ */
+function highestPerPackage(releases) {
+  const tops = new Map();
+  for (const { pkg, version } of releases) {
+    const top = tops.get(pkg);
+    if (top === undefined || (SEMVER_PARTS.test(top) && movesBack(version, top))) tops.set(pkg, version);
+  }
+  return tops;
+}
+
+/**
+ * Lists each copy of a held package that a dependant newly loads below a
+ * release of that package the regeneration abandoned, on any release line,
+ * as moved back from the highest such release. A release is abandoned when
+ * no copy holds it any more and no dependant that loaded it now loads it or
+ * a higher release.
+ */
+function supplantingCopies(before, after, held) {
+  const index = copyIndex(before, after);
+  const lost = lostReleases(index, held);
+  if (lost.length === 0) return [];
+  const { fresh, kept } = heldEdges(index, held);
+  const abandoned = highestPerPackage(lost.filter(({ pkg, version }) => !kept.has(releaseKey(pkg, version))));
+  return fresh.flatMap(({ path, version: to, pkg }) => {
+    const from = abandoned.get(pkg);
+    return from !== undefined && movesBack(from, to) ? [{ path, from, to }] : [];
+  });
+}
+
 /**
  * Lists the held pins a regeneration moved back: each copy of a held package
  * that a dependant present before now loads at a lower release than an
- * earlier copy of that dependant loaded.
+ * earlier copy of that dependant loaded, and each copy a dependant newly
+ * loads below a release of that package the regeneration abandoned.
  *
  * `npm update <name>` re-resolves what the named package loads, so a
  * parent's new release can pin a held package, which no command named,
@@ -871,10 +1009,22 @@ function heldPackages(lockText, held) {
  * package a dependant now loads lower under another name. A dependant that
  * swaps a held package for a workspace under the same name is listed
  * whatever the versions, since a workspace's version is never a release of
- * the registry package. A dependant is compared only on a held package it
- * loaded before, so an older copy a new package nests beside a held copy is
- * not listed, and neither is a held copy that stays or rises. A version that
- * does not parse counts as lower. Each path is listed once, sorted.
+ * the registry package.
+ *
+ * A parent's new release can also drop the held package for a new package
+ * that pins it lower, which no dependant present before loads. So a release
+ * no copy holds any more, and that no dependant which loaded it now loads or
+ * moved up from, is abandoned, and a copy a dependant newly loads is listed
+ * when it sits below the highest abandoned release of that package, on any
+ * release line. A dependant newly loads a copy when no earlier copy of it on
+ * its release line loaded that package or, with none there, no earlier copy
+ * on a line the regeneration emptied. A workspace holds no release of the
+ * registry package, so a new dependant that loads one in a held package's
+ * place is never compared with the abandoned releases. An older copy a new
+ * package nests beside a held copy that stays or rises is not listed, and
+ * neither is a held copy that stays or rises. A version that does not parse
+ * counts as lower, and as the highest when it is abandoned. Each path is
+ * listed once, sorted.
  *
  * @param {string} beforeText The lockfile before the regeneration.
  * @param {string} afterText The regenerated lockfile.
@@ -883,8 +1033,10 @@ function heldPackages(lockText, held) {
  */
 export function findLoweredPins(beforeText, afterText, held) {
   const before = { ...lockIndex(beforeText), held: heldPackages(beforeText, held) };
-  const lowered = consumerChanges(before, lockIndex(afterText), priorLowering);
-  return uniqueByPath(lowered).sort((a, b) => a.path.localeCompare(b.path));
+  const after = lockIndex(afterText);
+  const moved = consumerChanges(before, after, priorLowering);
+  const supplanted = supplantingCopies(before, after, before.held);
+  return uniqueByPath([...moved, ...supplanted]).sort((a, b) => a.path.localeCompare(b.path));
 }
 
 /** Describes one pin movement in a form a reviewer can scan without the diff. */
