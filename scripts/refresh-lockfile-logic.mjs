@@ -1233,19 +1233,59 @@ function earlierCopies(index, [path, entry]) {
   return [...priorConsumers(index.before, path, entry), ...movedFrom(index, path)];
 }
 
+/** Lists the paths of the copies found, skipping a dependency that found none. */
+function copyPaths(copies) {
+  return copies.flatMap((copy) => (copy === undefined ? [] : [copy.path]));
+}
+
+/**
+ * Names the dependencies some earlier copy of an entry, one of `earlier`,
+ * declared that the entry, declaring `names`, no longer declares.
+ */
+function droppedNames(before, earlier, names) {
+  const declared = new Set(earlier.flatMap((prior) => declaredNames(before.entries.get(prior))));
+  return [...declared].filter((name) => !names.includes(name));
+}
+
+/**
+ * Lists the copies at `paths`, which a changed entry let go of, and, for
+ * each whose path no longer holds the same package, the copies it loaded
+ * before, and so on: a copy pruned from the tree lets go of all it loaded.
+ * A path that still holds its package lets go of nothing more: it loads
+ * what it did, or is a changed entry judged on its own.
+ */
+function releasedCopies(index, paths) {
+  const released = new Set();
+  const pending = [...paths];
+  while (pending.length > 0) {
+    const path = pending.pop();
+    if (released.has(path)) continue;
+    released.add(path);
+    const entry = index.before.entries.get(path);
+    if (entry === undefined || samePackage(path, entry, index.after.entries.get(path))) continue;
+    pending.push(...copyPaths(declaredNames(entry).map((name) => resolvedCopy(index.before, path, name))));
+  }
+  return [...released];
+}
+
 /**
  * Lists the copies a changed entry pulls: for each dependency it asks anew
- * for, as `asksAnew` judges it, the copy it loads now and those its earlier
- * copies that declared it loaded, as `earlierCopies` picks them. A copy that
- * let go of another may have freed its place for a lower one, so the copy
- * it loaded counts too.
+ * for, as `asksAnew` judges it, the copy it loads now; and for each such
+ * dependency and each one its earlier copies, as `earlierCopies` picks
+ * them, declared that it no longer declares, the copy those earlier copies
+ * loaded, with what that copy let go of in turn, as `releasedCopies` finds
+ * it. A copy that let go of another may have freed its place for a lower
+ * one, so the copy it loaded counts too.
  */
 function pulledCopies(index, change) {
   const earlier = earlierCopies(index, change);
-  return declaredNames(change[1])
-    .filter((name) => asksAnew(index, change, name))
-    .flatMap((name) => [resolvedCopy(index.after, change[0], name), ...loadedBefore(index.before, earlier, name)])
-    .flatMap((copy) => (copy === undefined ? [] : [copy.path]));
+  const names = declaredNames(change[1]);
+  const asked = names.filter((name) => asksAnew(index, change, name));
+  const freed = [...asked, ...droppedNames(index.before, earlier, names)].flatMap((name) =>
+    loadedBefore(index.before, earlier, name),
+  );
+  const loaded = asked.map((name) => resolvedCopy(index.after, change[0], name));
+  return [...copyPaths(loaded), ...releasedCopies(index, copyPaths(freed))];
 }
 
 /** Maps each copy of a lockfile to the entries that load it, each with the dependency name it loads it under. */
@@ -1360,8 +1400,9 @@ function closeOverPullers(seed, changed, index) {
  * or after the regeneration; then each changed copy that asks anew for a
  * dependency, as `asksAnew` judges it, and loads a held copy through it, or
  * one a held copy displaced, as `displacedCopies` finds it, or had an
- * earlier copy that loaded one through it, is held, with the copy that
- * ships it, and so on. Copies
+ * earlier copy that loaded one through it, or that no longer declares a
+ * dependency through which an earlier copy loaded one, directly or through
+ * copies pruned since, is held, with the copy that ships it, and so on. Copies
  * are named by folder, as `npm update` matches them and as dependants
  * declare them, so an `npm:` alias is held back by its folder, and a pin
  * moved back to a workspace by the folders of the links that load it.
@@ -1369,7 +1410,9 @@ function closeOverPullers(seed, changed, index) {
  * `npm update` re-resolves what a named package loads, so a named package
  * that pulls the lowered pin only through another changed package is held
  * back with it, and so is one that let go of the copy a lower one took the
- * place of. So is one that let go of the copy that a dependant of a held
+ * place of, whether it asks anew for it or no longer declares it, or let go
+ * of a copy pruned since that loaded it, as a pruned copy lets go of all it
+ * loaded. So is one that let go of the copy that a dependant of a held
  * copy loaded under the same name before, or pulls a new copy into its
  * place or between it and the held copy on the dependant's lookup chain,
  * where the new copy hides it: either moved that dependant onto the held

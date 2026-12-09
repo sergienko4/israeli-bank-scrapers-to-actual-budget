@@ -3007,7 +3007,7 @@ describe('holdBackFor', () => {
     expect(holdBackFor(before, after, { update: ['u'], lowered })).toEqual([]);
   });
 
-  it('holds back the package that pulled a new major beside a staying one, which loads the lowered pin with the range the staying one declared', () => {
+  it('holds back the package that pulled a new major beside a staying one, which loads the lowered pin with the range the staying one declared, and the one that let go of its place', () => {
     const majorBefore = lockfile({
       '': { name: 'root', dependencies: { p: '^1.0.0', a: '^1.0.0', b: '^1.0.0' } },
       'node_modules/p': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
@@ -3029,7 +3029,7 @@ describe('holdBackFor', () => {
     const reported = findLoweredPins(majorBefore, majorAfter, ['c']);
 
     expect(reported).toEqual([{ path: 'node_modules/c', from: '1.0.5', to: '1.0.0' }]);
-    expect(holdBackFor(majorBefore, majorAfter, { update: ['a', 'b', 'p'], lowered: reported })).toEqual(['b']);
+    expect(holdBackFor(majorBefore, majorAfter, { update: ['a', 'b', 'p'], lowered: reported })).toEqual(['b', 'p']);
   });
 
   it('holds back a dependant whose new release asks anew against the earlier copy in its folder, though an alias at its version asked the same', () => {
@@ -3072,7 +3072,7 @@ describe('holdBackFor', () => {
     expect(holdBackFor(aliasBefore, aliasAfter, { update: ['p', 'pp'], lowered })).toEqual(['pp']);
   });
 
-  it('holds back the package whose new release swapped a dependency for another package in the same folder at the same version', () => {
+  it('holds back the package whose new release swapped a dependency for another package in the same folder at the same version, and that folder', () => {
     const swapBefore = lockfile({
       '': { name: 'root', dependencies: { p: '^1.0.0' } },
       'node_modules/p': { version: '1.0.0', dependencies: { x: '^1.0.0' } },
@@ -3088,7 +3088,7 @@ describe('holdBackFor', () => {
     const reported = findLoweredPins(swapBefore, swapAfter, ['c']);
 
     expect(reported).toEqual(lowered);
-    expect(holdBackFor(swapBefore, swapAfter, { update: ['p'], lowered: reported })).toEqual(['p']);
+    expect(holdBackFor(swapBefore, swapAfter, { update: ['p', 'x'], lowered: reported })).toEqual(['p', 'x']);
   });
 
   it.each(['optionalDependencies', 'peerDependencies'])(
@@ -3498,6 +3498,179 @@ describe('holdBackFor', () => {
 
     expect(reported).toEqual([{ path: 'node_modules/a/node_modules/d/node_modules/c', from: '1.0.1', to: '1.0.0' }]);
     expect(holdBackFor(goneBefore, goneAfter, { update: ['a', 'd'], lowered: reported })).toEqual(['a']);
+  });
+
+  it.each([
+    [
+      'asks anew for another major of it',
+      { b: '^1.0.0' },
+      { 'node_modules/b': { version: '1.0.0', dependencies: { c: '^1.0.1' } } },
+      {
+        'node_modules/b': { version: '1.1.0', dependencies: { c: '^2.0.0' } },
+        'node_modules/b/node_modules/c': { version: '2.0.0' },
+      },
+      'b',
+    ],
+    [
+      'no longer declares it',
+      { b: '^1.0.0' },
+      { 'node_modules/b': { version: '1.0.0', dependencies: { c: '^1.0.1' } } },
+      { 'node_modules/b': { version: '1.1.0' } },
+      'b',
+    ],
+    [
+      'no longer declares the dependant that loaded it, which npm prunes',
+      { a: '^1.0.0' },
+      {
+        'node_modules/a': { version: '1.0.0', dependencies: { b: '^1.0.0' } },
+        'node_modules/b': { version: '1.0.0', dependencies: { c: '^1.0.1' } },
+      },
+      { 'node_modules/a': { version: '1.1.0' } },
+      'a',
+    ],
+    [
+      'no longer declares the dependant of the dependant that loaded it, both of which npm prunes',
+      { a: '^1.0.0' },
+      {
+        'node_modules/a': { version: '1.0.0', dependencies: { b: '^1.0.0' } },
+        'node_modules/b': { version: '1.0.0', dependencies: { e: '^1.0.0' } },
+        'node_modules/e': { version: '1.0.0', dependencies: { c: '^1.0.1' } },
+      },
+      { 'node_modules/a': { version: '1.1.0' } },
+      'a',
+    ],
+    [
+      'no longer declares the dependant that loaded it, which npm prunes with a dependency that loads it back',
+      { a: '^1.0.0' },
+      {
+        'node_modules/a': { version: '1.0.0', dependencies: { b: '^1.0.0' } },
+        'node_modules/b': { version: '1.0.0', dependencies: { e: '^1.0.0', c: '^1.0.1' } },
+        'node_modules/e': { version: '1.0.0', dependencies: { b: '^1.0.0' } },
+      },
+      { 'node_modules/a': { version: '1.1.0' } },
+      'a',
+    ],
+    [
+      'asks anew for the dependant that loaded it, which npm prunes for a copy already hoisted',
+      { a: '^1.0.0', b: '^3.0.0' },
+      {
+        'node_modules/a': { version: '1.0.0', dependencies: { b: '^1.0.0' } },
+        'node_modules/a/node_modules/b': { version: '1.0.0', dependencies: { c: '^1.0.1' } },
+        'node_modules/b': { version: '3.0.0' },
+      },
+      { 'node_modules/a': { version: '1.1.0', dependencies: { b: '^3.0.0' } }, 'node_modules/b': { version: '3.0.0' } },
+      'a',
+    ],
+  ])(
+    'holds back, alone, a package whose new release %s, freeing the place the lowered pin took',
+    (_form, wants, releaseBefore, releaseAfter, releaser) => {
+      const root = { name: 'root', dependencies: { ...wants, d: '^1.0.0', x: '^1.0.0' } };
+      const loaders = {
+        'node_modules/d': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+        'node_modules/x': { version: '1.0.0', dependencies: { c: '1.0.0' } },
+      };
+      const freedBefore = lockfile({
+        '': root,
+        ...releaseBefore,
+        ...loaders,
+        'node_modules/c': { version: '1.0.1' },
+        'node_modules/x/node_modules/c': { version: '1.0.0' },
+      });
+      const freedAfter = lockfile({ '': root, ...releaseAfter, ...loaders, 'node_modules/c': { version: '1.0.0' } });
+      const reported = findLoweredPins(freedBefore, freedAfter, ['c']);
+      const update = ['a', 'b', 'd', 'e', 'x'];
+
+      expect(reported).toEqual([{ path: 'node_modules/c', from: '1.0.1', to: '1.0.0' }]);
+      expect(holdBackFor(freedBefore, freedAfter, { update, lowered: reported })).toEqual([releaser]);
+    },
+  );
+
+  it.each([
+    [
+      'no longer declares it',
+      { b: '^1.0.0' },
+      { 'node_modules/b': { version: '1.0.0', dependencies: { c: '^1.0.1' } } },
+      { 'node_modules/b': { version: '1.1.0' } },
+    ],
+    [
+      'no longer declares the dependant that loaded it, which npm prunes',
+      { a: '^1.0.0' },
+      {
+        'node_modules/a': { version: '1.0.0', dependencies: { b: '^1.0.0' } },
+        'node_modules/b': { version: '1.0.0', dependencies: { c: '^1.0.1' } },
+      },
+      { 'node_modules/a': { version: '1.1.0' } },
+    ],
+  ])(
+    'holds back no package whose new release %s while that place keeps its copy',
+    (_form, wants, releaseBefore, releaseAfter) => {
+      const root = { name: 'root', dependencies: { ...wants, d: '^1.0.0', y: '^1.0.0' } };
+      const keeper = {
+        'node_modules/c': { version: '1.0.1' },
+        'node_modules/d': { version: '1.0.0', dependencies: { c: '^1.0.1' } },
+      };
+      const keptBefore = lockfile({
+        '': root,
+        ...releaseBefore,
+        ...keeper,
+        'node_modules/y': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+      });
+      const keptAfter = lockfile({
+        '': root,
+        ...releaseAfter,
+        ...keeper,
+        'node_modules/y': { version: '1.1.0', dependencies: { c: '1.0.0' } },
+        'node_modules/y/node_modules/c': { version: '1.0.0' },
+      });
+      const reported = findLoweredPins(keptBefore, keptAfter, ['c']);
+
+      expect(reported).toEqual([{ path: 'node_modules/y/node_modules/c', from: '1.0.1', to: '1.0.0' }]);
+      expect(holdBackFor(keptBefore, keptAfter, { update: ['a', 'b', 'd', 'y'], lowered: reported })).toEqual(['y']);
+    },
+  );
+
+  it('holds back no package whose new release no longer declares a link whose folder the lockfile does not record', () => {
+    const root = { name: 'root', dependencies: { a: '^1.0.0', y: '^1.0.0' } };
+    const danglingBefore = lockfile({
+      '': root,
+      'node_modules/a': { version: '1.0.0', dependencies: { b: '^1.0.0' } },
+      'node_modules/b': { link: true, resolved: 'packages/b' },
+      'node_modules/c': { version: '1.0.1' },
+      'node_modules/y': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+    });
+    const danglingAfter = lockfile({
+      '': root,
+      'node_modules/a': { version: '1.1.0' },
+      'node_modules/c': { version: '1.0.1' },
+      'node_modules/y': { version: '1.1.0', dependencies: { c: '1.0.0' } },
+      'node_modules/y/node_modules/c': { version: '1.0.0' },
+    });
+    const reported = findLoweredPins(danglingBefore, danglingAfter, ['c']);
+
+    expect(reported).toEqual([{ path: 'node_modules/y/node_modules/c', from: '1.0.1', to: '1.0.0' }]);
+    expect(holdBackFor(danglingBefore, danglingAfter, { update: ['a', 'y'], lowered: reported })).toEqual(['y']);
+  });
+
+  it('holds back no package that no longer declares a dependant the root still loads from its place', () => {
+    const root = { name: 'root', dependencies: { a: '^1.0.0', b: '^1.0.0', y: '^1.0.0' } };
+    const keptBefore = lockfile({
+      '': root,
+      'node_modules/a': { version: '1.0.0', dependencies: { b: '^1.0.0' } },
+      'node_modules/b': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+      'node_modules/c': { version: '1.0.1' },
+      'node_modules/y': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+    });
+    const keptAfter = lockfile({
+      '': root,
+      'node_modules/a': { version: '1.1.0' },
+      'node_modules/b': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+      'node_modules/c': { version: '1.0.0' },
+      'node_modules/y': { version: '1.1.0', dependencies: { c: '1.0.0' } },
+    });
+    const reported = findLoweredPins(keptBefore, keptAfter, ['c']);
+
+    expect(reported).toEqual([{ path: 'node_modules/c', from: '1.0.1', to: '1.0.0' }]);
+    expect(holdBackFor(keptBefore, keptAfter, { update: ['a', 'b', 'y'], lowered: reported })).toEqual(['y']);
   });
 
   it.each([

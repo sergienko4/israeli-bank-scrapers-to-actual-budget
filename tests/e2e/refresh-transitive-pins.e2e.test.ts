@@ -226,16 +226,39 @@ const LOWERED: Record<string, unknown> = {
 /** The aged lockfile: HELD before `c` 1.0.1 was locked. */
 const AGED: Record<string, unknown> = { ...HELD, 'node_modules/c': { version: '1.0.0' } };
 
+/** `p` and `s` load `c` 1.0.1, locked inside the window; `x` pins its own copy at 1.0.0. */
+const DROPPING: Record<string, unknown> = {
+  '': { dependencies: { p: '^1.0.0', s: '^1.0.0', x: '^1.0.0' } },
+  'node_modules/p': { version: '1.0.0', dependencies: { c: '^1.0.1' } },
+  'node_modules/s': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+  'node_modules/x': { version: '1.0.0', dependencies: { c: '1.0.0' } },
+  'node_modules/x/node_modules/c': { version: '1.0.0' },
+  'node_modules/c': { version: '1.0.1' },
+};
+
+/** What regenerating `p` writes: its new release drops `c`, and the copy `x` pins takes the freed place `s` loads. */
+const DROPPED: Record<string, unknown> = {
+  '': { dependencies: { p: '^1.0.0', s: '^1.0.0', x: '^1.0.0' } },
+  'node_modules/p': { version: '1.1.0' },
+  'node_modules/s': { version: '1.0.0', dependencies: { c: '^1.0.0' } },
+  'node_modules/x': { version: '1.0.0', dependencies: { c: '1.0.0' } },
+  'node_modules/c': { version: '1.0.0' },
+};
+
 describe('refresh-transitive-pins CLI holding pins in place', () => {
   /**
    * Commits the aged and current lockfiles and stages what npm writes when it lowers `c`.
    *
    * @param lowered The entries npm writes.
+   * @param held The current lockfile's entries; the aged one records `c` at 1.0.0.
    * @returns The aged commit and the current lockfile text.
    */
-  function stageLowering(lowered: Record<string, unknown> = LOWERED): { aged: string; current: string } {
-    const aged = commitText(lockText(AGED), 10);
-    const current = lockText(HELD);
+  function stageLowering(
+    lowered: Record<string, unknown> = LOWERED,
+    held: Record<string, unknown> = HELD,
+  ): { aged: string; current: string } {
+    const aged = commitText(lockText({ ...held, 'node_modules/c': { version: '1.0.0' } }), 10);
+    const current = lockText(held);
     commitText(current, 1);
     writeFileSync(join(work, 'lowered.json'), lockText(lowered));
     return { aged, current };
@@ -249,6 +272,17 @@ describe('refresh-transitive-pins CLI holding pins in place', () => {
     expect(run.status).toBe(0);
     expect(npmCalls()).toEqual([['update', 'p', 's', ...GATE].join(' '), ['update', 's', ...GATE].join(' ')]);
     expect(JSON.parse(run.stdout)).toEqual({ aged, named: 1, held: ['c'], deferred: ['p'] });
+    expect(readFileSync(join(repo, 'package-lock.json'), 'utf8')).toBe(current);
+  });
+
+  it('holds back, once, a package whose new release drops a held pin, freeing its place for a lower copy', () => {
+    const { aged, current } = stageLowering(DROPPED, DROPPING);
+
+    const run = runCli({ env: { FAKE_NPM_LOWER_WITH: 'p', FAKE_NPM_LOWERED: join(work, 'lowered.json') } });
+
+    expect(run.status).toBe(0);
+    expect(npmCalls()).toEqual([['update', 'p', 's', 'x', ...GATE].join(' '), ['update', 's', 'x', ...GATE].join(' ')]);
+    expect(JSON.parse(run.stdout)).toEqual({ aged, named: 2, held: ['c'], deferred: ['p'] });
     expect(readFileSync(join(repo, 'package-lock.json'), 'utf8')).toBe(current);
   });
 
