@@ -1171,22 +1171,27 @@ function folderName(path) {
 }
 
 /**
- * Names the folder of the package that bundles the copy at `path`: the
- * nearest enclosing copy not itself bundled, as a bundled copy ships in its
- * tarball, so only a new release of it moves one. The root and a workspace
- * name none.
+ * Finds the copy that ships the copy at `path` in its bundle: the nearest
+ * enclosing copy not itself bundled, as a bundled copy ships in its
+ * tarball, so only a new release of it moves one. Lists none for a copy not
+ * bundled, or one the root or a workspace ships, as `npm update` never
+ * moves those.
  */
-function bundlingFolder(entries, path) {
+function bundlingOwner(entries, path) {
   if (entries.get(path)?.inBundle !== true) return [];
   const owner = lookupChain(path)
     .slice(1)
     .find((base) => entries.has(base) && entries.get(base)?.inBundle !== true);
-  return owner === undefined ? [] : folderName(owner);
+  return owner === undefined || isWorkspacePath(owner) ? [] : [owner];
 }
 
-/** Names what a copy at `path` that pulls a lowered pin holds back: its folder and, when bundled, the package that ships it. */
-function pullerNames(entries, path) {
-  return [...folderName(path), ...bundlingFolder(entries, path)];
+/**
+ * Lists the copies a changed copy at `path` holds back when it pulls a held
+ * one: itself and the copy that ships it in its bundle. The root and a
+ * workspace hold back none of their own, as `npm update` never moves them.
+ */
+function pullerPaths(entries, path) {
+  return [...(isWorkspacePath(path) ? [] : [path]), ...bundlingOwner(entries, path)];
 }
 
 /** Names the folders of the links that load the copy at `path`, the reverse of `followLink`, as dependants that load a workspace declare it. */
@@ -1196,22 +1201,42 @@ function linkFolders(entries, path) {
     .flatMap(([linkPath]) => folderName(linkPath));
 }
 
-/** Names what a lowered pin at `path` holds back: those `pullerNames` gives it, and the folders of the links that load it. */
-function loweredNames(entries, path) {
-  return [...pullerNames(entries, path), ...linkFolders(entries, path)];
+/** Lists the copies of `name` loaded before by those of a consumer's earlier copies, `earlier`, that declared it. */
+function loadedBefore(before, earlier, name) {
+  return earlier
+    .filter((prior) => declaredNames(before.entries.get(prior)).includes(name))
+    .map((prior) => resolvedCopy(before, prior, name));
 }
 
-/** Adds to `names` those `pullerNames` gives each changed entry that asks anew for one of them, until none is added. */
-function closeOverPullers(names, changed, index) {
-  const closed = new Set(names);
+/**
+ * Lists the copies a changed entry pulls: for each dependency it asks anew
+ * for, as `asksAnew` judges it, the copy it loads now and those its earlier
+ * copies that declared it loaded, as `priorConsumers` and `movedFrom` pick
+ * them. A copy that let go of another may have freed its place for a lower
+ * one, so the copy it loaded counts too.
+ */
+function pulledCopies(index, change) {
+  const [path, entry] = change;
+  const earlier = [...priorConsumers(index.before, path, entry), ...movedFrom(index, path)];
+  return declaredNames(entry)
+    .filter((name) => asksAnew(index, change, name))
+    .flatMap((name) => [resolvedCopy(index.after, path, name), ...loadedBefore(index.before, earlier, name)])
+    .flatMap((copy) => (copy === undefined ? [] : [copy.path]));
+}
+
+/** Adds to `seed`, the held copies, those `pullerPaths` gives each changed entry that pulls one of them, until none is added. */
+function closeOverPullers(seed, changed, index) {
+  const pullers = changed.map((change) => ({
+    holds: pullerPaths(index.after.entries, change[0]),
+    pulls: pulledCopies(index, change),
+  }));
+  const closed = new Set(seed);
   let grown = true;
   while (grown) {
     grown = false;
-    for (const change of changed) {
-      const pullers = pullerNames(index.after.entries, change[0]);
-      if (pullers.every((name) => closed.has(name))) continue;
-      if (!declaredNames(change[1]).some((name) => closed.has(name) && asksAnew(index, change, name))) continue;
-      for (const name of pullers) closed.add(name);
+    for (const { holds, pulls } of pullers) {
+      if (holds.every((path) => closed.has(path)) || !pulls.some((path) => closed.has(path))) continue;
+      for (const path of holds) closed.add(path);
       grown = true;
     }
   }
@@ -1220,21 +1245,23 @@ function closeOverPullers(names, changed, index) {
 
 /**
  * Lists the packages an update named whose regeneration pulled a lowered
- * pin: the pin itself and the package that ships it in its bundle, then
- * each changed copy whose new release declares one of those otherwise than
- * one of its earlier copies did, as `asksAnew` judges it, and so on; a
- * bundled copy that does names the package that ships it too. Names are
- * folder names, as `npm update` matches them and as dependants declare
- * them, so an `npm:` alias is held back by its folder, and a pin moved back
- * to a workspace by the folders of the links that load it.
+ * pin. Each pin is held, with the copy that ships it in its bundle; then
+ * each changed copy that asks anew for a dependency, as `asksAnew` judges
+ * it, and loads a held copy through it, or had an earlier copy that loaded
+ * one through it, is held, with the copy that ships it, and so on. Copies
+ * are named by folder, as `npm update` matches them and as dependants
+ * declare them, so an `npm:` alias is held back by its folder, and a pin
+ * moved back to a workspace by the folders of the links that load it.
  *
  * `npm update` re-resolves what a named package loads, so a named package
  * that pulls the lowered pin only through another changed package is held
- * back with it. A package whose new release still asks for it as before did
- * not pull it, and neither did one that loads it unchanged. The root and
- * workspace folders name no package, even one that shares a folder's name:
- * `npm update` never moves them, so one that pulls a pin, or bundles a copy
- * that does, adds no name of its own. Sorted.
+ * back with it, and so is one that let go of the copy a lower one took the
+ * place of. A package whose new release still asks for it as before did not
+ * pull it, and neither did one that loads it unchanged, nor one that asks
+ * anew for a dependency it loads from another copy before and after. The
+ * root and workspace folders name no package, even one that shares a
+ * folder's name: `npm update` never moves them, so one that pulls a pin, or
+ * ships a copy that does, holds back nothing of its own. Sorted.
  *
  * @param {string} beforeText The lockfile before the regeneration.
  * @param {string} afterText The regenerated lockfile.
@@ -1244,12 +1271,16 @@ function closeOverPullers(names, changed, index) {
 export function holdBackFor(beforeText, afterText, request) {
   const before = lockIndex(beforeText);
   const after = lockIndex(afterText);
-  const pulling = closeOverPullers(
-    request.lowered.flatMap(({ path }) => loweredNames(after.entries, path)),
+  const held = closeOverPullers(
+    request.lowered.flatMap(({ path }) => [path, ...bundlingOwner(after.entries, path)]),
     changedEntries(before, after),
     copyIndex(before, after),
   );
-  return request.update.filter((name) => pulling.has(name)).sort();
+  const names = new Set([
+    ...request.lowered.flatMap(({ path }) => linkFolders(after.entries, path)),
+    ...[...held].flatMap((path) => folderName(path)),
+  ]);
+  return request.update.filter((name) => names.has(name)).sort();
 }
 
 /**

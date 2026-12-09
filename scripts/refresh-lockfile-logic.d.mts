@@ -138,7 +138,11 @@ export interface IHoldBackRequest {
   lowered: readonly IVersionChange[];
 }
 
-/** Lists the named packages that pulled a lowered pin: the pin itself, the package bundling it, and those whose new release asks anew for it, directly or through another changed package. */
+/**
+ * Lists the named packages that pulled a lowered pin: the pin itself, the package bundling it, and those whose new
+ * release asks anew for a dependency through which it loads a held copy, or one of its earlier copies loaded one,
+ * directly or through another changed package.
+ */
 export function holdBackFor(beforeText: string, afterText: string, request: IHoldBackRequest): string[];
 
 /** Renders held pins a regeneration moved back on one line. */
