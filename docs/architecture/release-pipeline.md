@@ -143,8 +143,9 @@ packages, `smoke` can only read them, and only `publish` can write release
 contents. The smoke test installs and runs the repository's dev
 dependencies, so it runs apart from `build`: package code there holds no
 token that can push or retag an image, and `publish` takes the digests it
-tags from `build`, never from `smoke`. No checkout leaves the job token in
-the repository's git config.
+tags from `build`, never from `smoke`. `publish` also neither reads nor
+uploads a workflow artifact, since code in `smoke` can write the run's
+artifacts. No checkout leaves the job token in the repository's git config.
 
 ### Release modes
 

@@ -489,12 +489,14 @@ jobs:
         if: needs.prepare.outputs.mode != 'rehearsal'
         # Generate SBOM from the GHCR image (always available since GHCR push
         # is required). Anchore pulls the image to scan it; using GHCR avoids
-        # any Docker Hub dependency in the SBOM path.
+        # any Docker Hub dependency in the SBOM path. It ships as a release
+        # asset only: smoke can write this run's artifacts, so an artifact
+        # upload here could fail on a name smoke took first.
         uses: anchore/sbom-action@v0
         with:
           image: ${{ env.GHCR_IMAGE }}:${{ needs.prepare.outputs.version }}
           output-file: sbom.spdx.json
-          artifact-name: sbom-${{ needs.prepare.outputs.version }}.spdx.json
+          upload-artifact: false
 
       - name: Build enriched release notes
         id: notes

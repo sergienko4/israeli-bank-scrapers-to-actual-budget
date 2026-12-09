@@ -2782,6 +2782,7 @@ describe('privileged jobs run no package code', () => {
       ['runs on windows-latest'],
     ],
     ['a runner chosen by an expression', { 'runs-on': '${{ matrix.runner }}' }, {}, ['runs on ${{ matrix.runner }}']],
+    ['an Ubuntu runner an expression completes', { 'runs-on': 'ubuntu-${{ inputs.runner }}' }, {}, ['runs on ubuntu-${{ inputs.runner }}']],
     [
       'a runner that is more than one matrix value',
       { 'runs-on': '${{ matrix.runner || inputs.runner }}', strategy: { matrix: { runner: ['ubuntu-24.04'] } } },
@@ -2801,10 +2802,11 @@ describe('privileged jobs run no package code', () => {
   /**
    * Reads what the guard finds in a privileged job that runs on `${{ matrix.runner }}`.
    * @param matrix - The job's `strategy.matrix`.
+   * @param strategy - The rest of the job's `strategy`.
    * @returns The job's findings.
    */
-  function matrixRunnerFindings(matrix: unknown): readonly string[] | undefined {
-    const job = { permissions: { packages: 'write' }, 'runs-on': '${{ matrix.runner }}', strategy: { matrix }, steps: [{ run: 'echo' }] };
+  function matrixRunnerFindings(matrix: unknown, strategy: Readonly<Record<string, unknown>> = {}): readonly string[] | undefined {
+    const job = { permissions: { packages: 'write' }, 'runs-on': '${{ matrix.runner }}', strategy: { ...strategy, matrix }, steps: [{ run: 'echo' }] };
     return guard(job)['w.yml:j'];
   }
 
@@ -2827,8 +2829,18 @@ describe('privileged jobs run no package code', () => {
     ['entries read from an expression', { include: '${{ fromJSON(inputs.legs) }}' }],
     ['an entry read from an expression', { include: ['${{ fromJSON(inputs.leg) }}'] }],
     ['the whole matrix read from an expression', '${{ fromJSON(inputs.matrix) }}'],
+    ['a listed Ubuntu value an expression completes', { runner: ['ubuntu-${{ inputs.runner }}'] }],
+    ['an included Ubuntu value an expression completes', { include: [{ runner: 'ubuntu-${{ inputs.runner }}' }] }],
+    ['a matrix key that is an expression', { runner: ['ubuntu-24.04'], "${{ 'include' }}": [{ runner: 'windows-latest' }] }],
+    ['an entry key that is an expression', { include: [{ runner: 'ubuntu-24.04' }, { "${{ 'runner' }}": 'windows-latest' }] }],
   ])('refuses a privileged job on a matrix runner with %s', (_case, matrix) => {
     expect(matrixRunnerFindings(matrix)).toEqual(['runs on ${{ matrix.runner }}']);
+  });
+
+  it('refuses a privileged job on a matrix runner whose strategy has a key that is an expression', () => {
+    const strategy = { '${{ insert }}': '${{ fromJSON(inputs.strategy) }}' };
+
+    expect(matrixRunnerFindings({ runner: ['ubuntu-24.04'] }, strategy)).toEqual(['runs on ${{ matrix.runner }}']);
   });
 
   it.each([

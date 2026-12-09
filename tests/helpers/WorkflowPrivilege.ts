@@ -37,13 +37,14 @@
  * containers.
  *
  * Run scripts are read as bash reads them on Ubuntu, so a privileged job
- * must run on a runner whose label starts with `ubuntu-`, and any `shell:`
- * other than `bash` is refused: Windows runs PowerShell by default, and
- * Windows and macOS match file names in any case. A `runs-on:` of exactly one
- * matrix value, `${{ matrix.<key> }}`, is read through the job's matrix as
- * written: every value it lists or includes under any spelling of that key
- * (Actions reads keys in any case) must be such a label, and a matrix, list
- * or entry read from an expression is refused.
+ * must run on a runner whose label starts with `ubuntu-` and holds no
+ * expression, and any `shell:` other than `bash` is refused: Windows runs
+ * PowerShell by default, and Windows and macOS match file names in any case.
+ * A `runs-on:` of exactly one matrix value, `${{ matrix.<key> }}`, is read
+ * through the job's matrix as written: every value it lists or includes under
+ * any spelling of that key (Actions reads keys in any case) must be such a
+ * label, and a matrix, list or entry read from an expression, or a strategy,
+ * matrix or entry key that is one (such as `${{ insert }}`), is refused.
  *
  * It reads text, not bash, so it allows only what reads the same to both.
  * An allowed form must start a command (a line, or after an unescaped `;`,
@@ -310,8 +311,18 @@ function jobFindings(root: string, workflow: IWorkflow, job: IJob): string[] {
  */
 function runnerFindings(job: IJob): string[] {
   const labels = runnerLabels(job['runs-on'], job.strategy);
-  if (labels.length > 0 && labels.every((label) => typeof label === 'string' && label.startsWith('ubuntu-'))) return [];
+  if (labels.length > 0 && labels.every(isUbuntuLabel)) return [];
   return [`runs on ${described(job['runs-on'] ?? null)}`];
+}
+
+/**
+ * Reports whether a runner value is an Ubuntu label as written, with no
+ * expression in it that could name another runner.
+ * @param label - A runner value.
+ * @returns Whether it is a string that starts with `ubuntu-` and holds no `${{`.
+ */
+function isUbuntuLabel(label: unknown): boolean {
+  return typeof label === 'string' && label.startsWith('ubuntu-') && !label.includes('${{');
 }
 
 /**
@@ -320,19 +331,29 @@ function runnerFindings(job: IJob): string[] {
  * key. Actions reads keys in any case, so every spelling of a key counts.
  * @param runsOn - The job's `runs-on:` value.
  * @param strategy - The job's `strategy:` value.
- * @returns The runner values; none when the matrix, a list or an entry is read from an expression.
+ * @returns The runner values; none when the matrix, a list or an entry is read from an expression, or a key is one.
  */
 function runnerLabels(runsOn: unknown, strategy: unknown): unknown[] {
   const key = typeof runsOn === 'string' ? MATRIX_RUNNER.exec(runsOn)?.[1] : undefined;
   if (key === undefined) return [runsOn];
   const matrix = isRecord(strategy) ? strategy.matrix : undefined;
-  if (!isRecord(matrix)) return [];
+  if (!isRecord(strategy) || !isRecord(matrix) || hasExpressionKey([strategy, matrix])) return [];
   const lists = valuesFor(matrix, key);
   const includes = valuesFor(matrix, 'include');
   if (![...lists, ...includes].every((value) => Array.isArray(value))) return [];
   const entries = includes.flat();
-  if (!entries.every(isRecord)) return [];
+  if (!entries.every(isRecord) || hasExpressionKey(entries)) return [];
   return [...lists.flat(), ...entries.flatMap((entry) => valuesFor(entry, key))];
+}
+
+/**
+ * Reports whether a mapping has a key Actions evaluates, such as
+ * `${{ insert }}`, which can add keys the guard cannot read as written.
+ * @param mappings - Parsed YAML mappings.
+ * @returns Whether any key of any of them holds an expression.
+ */
+function hasExpressionKey(mappings: readonly Readonly<Record<string, unknown>>[]): boolean {
+  return mappings.some((mapping) => Object.keys(mapping).some((name) => name.includes('${{')));
 }
 
 /**

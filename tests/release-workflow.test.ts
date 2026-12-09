@@ -394,11 +394,17 @@ describe('release workflow job graph', () => {
     expect(step('build', 'build').with).not.toHaveProperty('push');
   });
 
-  it('picks the smoke test before installing for it, and installs only for the modern one', () => {
-    const ids = stepIds('smoke');
+  it('hands on the digest the build of its own leg pushed, once that build passed', () => {
+    expect(stepIds('build')).toEqual(['checkout', 'overlay', 'login_ghcr', 'meta', 'build', 'layers', 'digest']);
+    expect(step('build', 'digest').if).toBeUndefined();
+    expect(step('build', 'digest').env).toEqual({ DIGEST: '${{ steps.build.outputs.digest }}', ARCH: '${{ matrix.arch }}' });
+  });
 
-    expect(ids.indexOf('smoke_mode')).toBeGreaterThan(ids.indexOf('candidate'));
-    expect(ids.indexOf('smoke_mode')).toBeLessThan(ids.indexOf('setup'));
+  it('checks out and pulls the candidate before picking the smoke test, and picks it before installing for it', () => {
+    expect(stepIds('smoke')).toEqual(['checkout', 'overlay', 'login_ghcr', 'candidate', 'smoke_mode', 'setup', 'smoke', 'smoke_legacy']);
+  });
+
+  it('installs only for the modern smoke test', () => {
     expect(step('smoke', 'setup').uses).toBe('./.github/actions/ci/setup');
     expect(step('smoke', 'setup').if).toBe("steps.smoke_mode.outputs.mode == 'modern'");
     expect(step('smoke', 'smoke').if).toBe("steps.smoke_mode.outputs.mode == 'modern'");
@@ -406,11 +412,8 @@ describe('release workflow job graph', () => {
   });
 
   it('smoke tests the prepared ref with the CI tooling of this workflow', () => {
-    const ids = stepIds('smoke');
-
     expect(step('smoke', 'checkout').with?.ref).toBe('${{ needs.prepare.outputs.ref }}');
     expect(step('smoke', 'overlay').if).toBe(step('build', 'overlay').if);
-    expect(ids.indexOf('overlay')).toBeLessThan(ids.indexOf('setup'));
   });
 
   it('takes the digests publish tags from build alone, which runs no package code', () => {
@@ -425,8 +428,15 @@ describe('release workflow job graph', () => {
     expect(step('smoke', 'candidate').env?.DIGEST).toBe("${{ needs.build.outputs[format('digest_{0}', matrix.arch)] }}");
     expect(new Set(read)).toEqual(new Set(['prepare', 'build']));
     expect(jobs().smoke?.outputs).toBeUndefined();
-    expect(jobs().publish?.steps.filter((candidate) => candidate.uses?.includes('download-artifact'))).toEqual([]);
     expect(stepIds('publish').indexOf('digests')).toBeLessThan(stepIds('publish').indexOf('index'));
+  });
+
+  it('neither reads nor writes an artifact in publish, since smoke can write the run artifacts', () => {
+    const publish = jobs().publish?.steps ?? [];
+
+    expect(publish.length).toBeGreaterThan(0);
+    expect(publish.filter((candidate) => /^actions\/(upload|download)-artifact@/.test(candidate.uses ?? ''))).toEqual([]);
+    expect(step('publish', 'sbom').with?.['upload-artifact']).toBe(false);
   });
 
   it('logs in and tags GHCR before the Docker Hub mirror, from full history', () => {
