@@ -1148,13 +1148,19 @@ export function findLoweredPins(beforeText, afterText, held) {
 
 /**
  * Lists the entries of the regenerated lockfile that hold a new copy: at a
- * path that held none, another package or another version.
+ * path that held none, another package or another version, or the same
+ * version declaring other ranges, as `declaresOtherwise` judges, which a
+ * bundled copy patched in a new release of the copy that ships it does.
  */
 function changedEntries(before, after) {
-  return [...after.entries].filter(
-    ([path, entry]) =>
-      !samePackage(path, before.entries.get(path), entry) || before.versions.get(path) !== after.versions.get(path),
-  );
+  return [...after.entries].filter(([path, entry]) => {
+    const earlier = before.entries.get(path);
+    return (
+      !samePackage(path, earlier, entry) ||
+      before.versions.get(path) !== after.versions.get(path) ||
+      declaresOtherwise(earlier, entry)
+    );
+  });
 }
 
 /** The ranges an entry declares for `name`, one per dependency field, as one key. */
@@ -1162,6 +1168,12 @@ function declaredRanges(entry, name) {
   return JSON.stringify(
     DEPENDENCY_FIELDS.map((field) => (isRecord(entry[field]) && Object.hasOwn(entry[field], name) ? entry[field][name] : null)),
   );
+}
+
+/** Whether two entries declare other ranges for some dependency either declares, in any dependency field. */
+function declaresOtherwise(earlier, later) {
+  const names = new Set([...declaredNames(earlier), ...declaredNames(later)]);
+  return [...names].some((name) => declaredRanges(earlier, name) !== declaredRanges(later, name));
 }
 
 /**
@@ -1205,13 +1217,19 @@ function bundlingOwner(entries, path) {
 }
 
 /**
- * Lists the copies a changed copy at `path` holds back when it pulls a held
- * one: itself and the copy that ships it in its bundle, before or after the
- * regeneration, as `shippersOf` finds it. The root and a workspace hold back
- * none of their own, as `npm update` never moves them.
+ * Lists the copies a changed copy at `path`, or one the regeneration
+ * removed, holds back when it pulls a held one: itself, unless a registry
+ * copy ships it in its bundle in each lockfile that records it, as only a
+ * new release of that copy moves it then, and the copy that ships it,
+ * before or after the regeneration, as `shippersOf` finds it. The root and
+ * a workspace hold back none of their own, as `npm update` never moves
+ * them, but npm installs what they bundle as it installs any dependency.
  */
-function pullerPaths(index, path) {
-  return [...(isWorkspacePath(path) ? [] : [path]), ...shippersOf(index, path)];
+function pullerPaths(scope, path) {
+  const shipped = [scope.after.entries, scope.before.entries].every(
+    (entries) => !entries.has(path) || bundlingOwner(entries, path).length > 0,
+  );
+  return [...(isWorkspacePath(path) || shipped ? [] : [path]), ...shippersOf(scope, path)];
 }
 
 /** Names the folders of the links that load the copy at `path`, the reverse of `followLink`, as dependants that load a workspace declare it. */
@@ -1221,11 +1239,16 @@ function linkFolders(entries, path) {
     .flatMap(([linkPath]) => folderName(linkPath));
 }
 
+/** Lists each of `priors` that declared `name` with that name: the edge through which it loaded a copy. */
+function declaringEdges(before, priors, name) {
+  return priors
+    .filter((prior) => declaredNames(before.entries.get(prior)).includes(name))
+    .map((prior) => [prior, name]);
+}
+
 /** Lists the copies of `name` loaded before by those of a consumer's earlier copies, `earlier`, that declared it. */
 function loadedBefore(before, earlier, name) {
-  return earlier
-    .filter((prior) => declaredNames(before.entries.get(prior)).includes(name))
-    .map((prior) => resolvedCopy(before, prior, name));
+  return declaringEdges(before, earlier, name).map(([prior]) => resolvedCopy(before, prior, name));
 }
 
 /** Lists the earlier copies of an entry, as `findLoweredPins` matches a dependant with them: those `priorConsumers` picks and those `movedFrom` picks. */
@@ -1248,44 +1271,70 @@ function droppedNames(before, earlier, names) {
 }
 
 /**
- * Lists the copies at `paths`, which a changed entry let go of, and, for
- * each whose path no longer holds the same package, the copies it loaded
- * before, and so on: a copy pruned from the tree lets go of all it loaded.
- * A path that still holds its package lets go of nothing more: it loads
- * what it did, or is a changed entry judged on its own.
+ * Whether a copy of the release that the edge's copy held before, asking
+ * as it did, still loads the copy at `path` through the edge's name: one
+ * npm moved, or another copy of that release. That release still holds
+ * the copy, so letting go of it there frees nothing.
  */
-function releasedCopies(index, paths) {
+function stillLoaded(scope, [from, name], path) {
+  const earlier = scope.before.entries.get(from);
+  const release = releaseKey(installedPackage(from, earlier), scope.before.versions.get(from));
+  return (scope.loaders.get(path) ?? []).some(
+    ({ consumer: [at, entry], name: through }) =>
+      through === name &&
+      releaseKey(installedPackage(at, entry), scope.after.versions.get(at)) === release &&
+      declaredRanges(entry, name) === declaredRanges(earlier, name),
+  );
+}
+
+/** Lists the edges through which the copy at `path` loaded its dependencies before. */
+function ownEdges(before, path) {
+  return declaredNames(before.entries.get(path)).map((name) => [path, name]);
+}
+
+/**
+ * Lists the copies let go of through `edges`, each a path and a dependency
+ * name it declared: the copy each loaded through it before, unless its
+ * release still loads that copy so, as `stillLoaded` judges, and, for each
+ * such copy whose path no longer holds its package, the copies it let go
+ * of in turn: a copy pruned from the tree lets go of all it loaded. A path
+ * that still holds its package lets go of nothing more: it loads what it
+ * did, or is a changed entry judged on its own.
+ */
+function releasedCopies(scope, edges) {
   const released = new Set();
-  const pending = [...paths];
+  const pending = [...edges];
   while (pending.length > 0) {
-    const path = pending.pop();
-    if (released.has(path)) continue;
-    released.add(path);
-    const entry = index.before.entries.get(path);
-    if (entry === undefined || samePackage(path, entry, index.after.entries.get(path))) continue;
-    pending.push(...copyPaths(declaredNames(entry).map((name) => resolvedCopy(index.before, path, name))));
+    const edge = pending.pop();
+    const copy = resolvedCopy(scope.before, edge[0], edge[1]);
+    if (copy === undefined || released.has(copy.path) || stillLoaded(scope, edge, copy.path)) continue;
+    released.add(copy.path);
+    const entry = scope.before.entries.get(copy.path);
+    if (entry === undefined || samePackage(copy.path, entry, scope.after.entries.get(copy.path))) continue;
+    pending.push(...ownEdges(scope.before, copy.path));
   }
   return [...released];
 }
 
 /**
  * Lists the copies a changed entry pulls: for each dependency it asks anew
- * for, as `asksAnew` judges it, the copy it loads now; and for each such
- * dependency and each one its earlier copies, as `earlierCopies` picks
- * them, declared that it no longer declares, the copy those earlier copies
- * loaded, with what that copy let go of in turn, as `releasedCopies` finds
- * it. A copy that let go of another may have freed its place for a lower
- * one, so the copy it loaded counts too.
+ * for, as `asksAnew` judges it, the copy it loads now; and the copies let
+ * go of, as `releasedCopies` finds them, through each such dependency and
+ * each one no longer declared, by its earlier copies, as `earlierCopies`
+ * picks them, that the regeneration removed or replaced, as `replaced`
+ * judges. A copy that let go of another may have freed its place for a
+ * lower one, so the copy it loaded counts too. An earlier copy that is
+ * still there as it was let go of nothing: it loads what it did.
  */
-function pulledCopies(index, change) {
-  const earlier = earlierCopies(index, change);
+function pulledCopies(scope, change) {
+  const priors = earlierCopies(scope, change).filter((prior) => replaced(scope, prior));
   const names = declaredNames(change[1]);
-  const asked = names.filter((name) => asksAnew(index, change, name));
-  const freed = [...asked, ...droppedNames(index.before, earlier, names)].flatMap((name) =>
-    loadedBefore(index.before, earlier, name),
+  const asked = names.filter((name) => asksAnew(scope, change, name));
+  const edges = [...asked, ...droppedNames(scope.before, priors, names)].flatMap((name) =>
+    declaringEdges(scope.before, priors, name),
   );
-  const loaded = asked.map((name) => resolvedCopy(index.after, change[0], name));
-  return [...copyPaths(loaded), ...releasedCopies(index, copyPaths(freed))];
+  const loaded = asked.map((name) => resolvedCopy(scope.after, change[0], name));
+  return [...copyPaths(loaded), ...releasedCopies(scope, edges)];
 }
 
 /** Maps each copy of a lockfile to the entries that load it, each with the dependency name it loads it under. */
@@ -1371,15 +1420,14 @@ function hold(state, paths, scope) {
 }
 
 /**
- * Holds `seed`, then the copies `pullerPaths` gives each changed entry that
- * pulls a held copy or one a held copy displaced, until none is added.
+ * Holds `seed`, then the copies `pullerPaths` gives each puller, as
+ * `pullersOf` finds them, that pulls a held copy or one a held copy
+ * displaced, until none is added.
  */
-function closeOverPullers(seed, changed, index) {
-  const pullers = changed.map((change) => ({
-    holds: pullerPaths(index, change[0]),
-    pulls: pulledCopies(index, change),
-  }));
+function closeOverPullers(seed, index) {
+  const changed = changedEntries(index.before, index.after);
   const scope = { ...index, loaders: loadersByCopy(index.after), renewed: new Set(changed.map(([path]) => path)) };
+  const pullers = pullersOf(scope, changed);
   const state = { held: new Set(), pulled: new Set() };
   hold(state, seed, scope);
   let grown = true;
@@ -1395,14 +1443,67 @@ function closeOverPullers(seed, changed, index) {
 }
 
 /**
+ * Lists the pullers of a regeneration, each with the copies it holds back,
+ * as `pullerPaths` gives them, and those it pulls: each changed entry, as
+ * `changedEntries` finds it, pulling what `pulledCopies` finds; and each
+ * superseded copy, as `supersededCopies` finds it, pulling itself and what
+ * it let go of, as `releasedCopies` finds it.
+ */
+function pullersOf(scope, changed) {
+  const superseded = supersededCopies(scope, changed);
+  return [
+    ...changed.map((change) => ({ holds: pullerPaths(scope, change[0]), pulls: pulledCopies(scope, change) })),
+    ...superseded.map((path) => ({
+      holds: pullerPaths(scope, path),
+      pulls: [path, ...releasedCopies(scope, ownEdges(scope.before, path))],
+    })),
+  ];
+}
+
+/**
+ * Lists the copies the regeneration removed, or put another package in
+ * place of, that a loader still asks for as before, as `stillAsks` judges,
+ * and that no changed entry stands for, as `earlierCopies` matches them: a
+ * new release of the copy, which npm deduped the loader onto, or of the
+ * copy that shipped it in its bundle superseded it, and nothing else
+ * accounts for what it let go of.
+ */
+function supersededCopies(scope, changed) {
+  const accounted = new Set(changed.flatMap((change) => earlierCopies(scope, change)));
+  return [...loadersByCopy(scope.before)].flatMap(([path, loading]) => {
+    const entry = scope.before.entries.get(path);
+    const gone = entry !== undefined && !samePackage(path, entry, scope.after.entries.get(path));
+    return gone && !accounted.has(path) && loading.some((loader) => stillAsks(scope, loader, path)) ? [path] : [];
+  });
+}
+
+/**
+ * Whether a loader of the copy at `path` before still holds its package at
+ * its path, asks for that copy's name as it did, and loads another release
+ * through it now, or none: npm did not move the copy, as it would a copy it
+ * hoists or nests unchanged, and the loader did not let go of it.
+ */
+function stillAsks(scope, { consumer: [at, entry], name }, path) {
+  const later = scope.after.entries.get(at);
+  if (!samePackage(at, entry, later) || declaredRanges(entry, name) !== declaredRanges(later, name)) return false;
+  const now = resolvedCopy(scope.after, at, name);
+  const release = releaseKey(installedPackage(path, scope.before.entries.get(path)), scope.before.versions.get(path));
+  return now === undefined || releaseKey(now.pkg, now.version) !== release;
+}
+
+/**
  * Lists the packages an update named whose regeneration pulled a lowered
  * pin. Each pin is held, with the copy that ships it in its bundle, before
- * or after the regeneration; then each changed copy that asks anew for a
- * dependency, as `asksAnew` judges it, and loads a held copy through it, or
- * one a held copy displaced, as `displacedCopies` finds it, or had an
- * earlier copy that loaded one through it, or that no longer declares a
- * dependency through which an earlier copy loaded one, directly or through
- * copies pruned since, is held, with the copy that ships it, and so on. Copies
+ * or after the regeneration; then each changed copy, as `changedEntries`
+ * finds it, that asks anew for a dependency, as `asksAnew` judges it, and
+ * loads a held copy through it, or one a held copy displaced, as
+ * `displacedCopies` finds it, or had an earlier copy, since removed or
+ * replaced, that loaded one through it, or that no longer declares a
+ * dependency through which such an earlier copy loaded one, directly or
+ * through copies pruned since, is held, with the copy that ships it, and so
+ * on; and so is each copy the regeneration removed while a dependant still
+ * asks for it as before and loads another release now, as
+ * `supersededCopies` finds it, that is held or let go of one. Copies
  * are named by folder, as `npm update` matches them and as dependants
  * declare them, so an `npm:` alias is held back by its folder, and a pin
  * moved back to a workspace by the folders of the links that load it.
@@ -1412,14 +1513,20 @@ function closeOverPullers(seed, changed, index) {
  * back with it, and so is one that let go of the copy a lower one took the
  * place of, whether it asks anew for it or no longer declares it, or let go
  * of a copy pruned since that loaded it, as a pruned copy lets go of all it
- * loaded. So is one that let go of the copy that a dependant of a held
+ * loaded, and so is one npm removed, moving its dependant onto another
+ * release. So is one that let go of the copy that a dependant of a held
  * copy loaded under the same name before, or pulls a new copy into its
  * place or between it and the held copy on the dependant's lookup chain,
  * where the new copy hides it: either moved that dependant onto the held
  * copy. A copy out of the dependant's reach now could not move it. So is
  * the copy that ships such a copy in its bundle, as only its new release
- * changes it. A place that still holds the copy it held
- * before was left, not taken. A package whose new release still asks
+ * changes it, even at the same version, when it declares other ranges: a
+ * copy a registry copy ships in each lockfile that records it holds back
+ * nothing of its own, but npm installs what the root or a workspace
+ * bundles as any other dependency. A place that still holds the copy it held
+ * before was left, not taken, and a copy npm moved, which a copy of the
+ * release that loaded it still loads as it did, was not let go of. A
+ * package whose new release still asks
  * for it as before did not pull it, and neither did one that loads it
  * unchanged, nor one that asks anew for a dependency it loads from another
  * copy before and after. The root and workspace folders name no package,
@@ -1437,7 +1544,6 @@ export function holdBackFor(beforeText, afterText, request) {
   const after = lockIndex(afterText);
   const held = closeOverPullers(
     request.lowered.flatMap(({ path }) => [path, ...shippersOf({ before, after }, path)]),
-    changedEntries(before, after),
     copyIndex(before, after),
   );
   const names = new Set([

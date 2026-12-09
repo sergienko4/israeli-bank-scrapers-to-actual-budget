@@ -245,6 +245,23 @@ const DROPPED: Record<string, unknown> = {
   'node_modules/c': { version: '1.0.0' },
 };
 
+/** DROPPING, but `p` ships `q` in its bundle, and `q` loads `c` 1.0.1. */
+const PATCHING: Record<string, unknown> = {
+  ...DROPPING,
+  'node_modules/p': { version: '1.0.0', dependencies: { q: '^1.0.0' } },
+  'node_modules/p/node_modules/q': { version: '1.0.0', dependencies: { c: '^1.0.1' }, inBundle: true },
+};
+
+/**
+ * What regenerating `p` writes: its new release ships `q` patched at the same
+ * version to drop `c`, freeing its place as in DROPPED.
+ */
+const PATCHED: Record<string, unknown> = {
+  ...DROPPED,
+  'node_modules/p': { version: '1.1.0', dependencies: { q: '^1.0.0' } },
+  'node_modules/p/node_modules/q': { version: '1.0.0', inBundle: true },
+};
+
 describe('refresh-transitive-pins CLI holding pins in place', () => {
   /**
    * Commits the aged and current lockfiles and stages what npm writes when it lowers `c`.
@@ -275,8 +292,11 @@ describe('refresh-transitive-pins CLI holding pins in place', () => {
     expect(readFileSync(join(repo, 'package-lock.json'), 'utf8')).toBe(current);
   });
 
-  it('holds back, once, a package whose new release drops a held pin, freeing its place for a lower copy', () => {
-    const { aged, current } = stageLowering(DROPPED, DROPPING);
+  it.each([
+    ['drops a held pin', DROPPED, DROPPING],
+    ['bundles a copy patched at the same version to drop a held pin', PATCHED, PATCHING],
+  ])('holds back, once, a package whose new release %s, freeing its place for a lower copy', (_form, lowered, held) => {
+    const { aged, current } = stageLowering(lowered, held);
 
     const run = runCli({ env: { FAKE_NPM_LOWER_WITH: 'p', FAKE_NPM_LOWERED: join(work, 'lowered.json') } });
 
