@@ -39,7 +39,11 @@
  * Run scripts are read as bash reads them on Ubuntu, so a privileged job
  * must run on a runner whose label starts with `ubuntu-`, and any `shell:`
  * other than `bash` is refused: Windows runs PowerShell by default, and
- * Windows and macOS match file names in any case.
+ * Windows and macOS match file names in any case. A `runs-on:` of exactly one
+ * matrix value, `${{ matrix.<key> }}`, is read through the job's matrix as
+ * written: every value it lists or includes under any spelling of that key
+ * (Actions reads keys in any case) must be such a label, and a matrix, list
+ * or entry read from an expression is refused.
  *
  * It reads text, not bash, so it allows only what reads the same to both.
  * An allowed form must start a command (a line, or after an unescaped `;`,
@@ -131,6 +135,9 @@ const CHANGES_DIRECTORY = /(?:^|[\s;&|()`{])(?:(?:cd|pushd|popd)(?![\w.-])|-C|--
 /** Names of functions that load a module. */
 const LOADERS = new Set(['require', 'getBuiltinModule']);
 
+/** A `runs-on:` that is one matrix value and nothing more; group 1 is its key. */
+const MATRIX_RUNNER = /^\$\{\{\s*matrix\.([A-Za-z_][\w-]*)\s*\}\}$/;
+
 /** Remote actions a privileged job may run. */
 const ALLOWED_ACTIONS = new Set([
   'actions/checkout',
@@ -166,6 +173,7 @@ interface IStep {
 interface IJob {
   readonly uses?: unknown;
   readonly 'runs-on'?: unknown;
+  readonly strategy?: unknown;
   readonly container?: unknown;
   readonly services?: unknown;
   readonly secrets?: unknown;
@@ -285,7 +293,7 @@ function jobFindings(root: string, workflow: IWorkflow, job: IJob): string[] {
   const moved = [workflow.defaults, job.defaults].some((defaults) => defaults?.run?.['working-directory'] !== undefined);
   const scope = { root, seen: new Set<string>(), moved };
   return [
-    ...runnerFindings(job['runs-on']),
+    ...runnerFindings(job),
     ...containerFindings(job),
     ...envFindings(workflow.env, job.env),
     ...shellFindings(workflow.defaults?.run?.shell, job.defaults?.run?.shell),
@@ -297,12 +305,55 @@ function jobFindings(root: string, workflow: IWorkflow, job: IJob): string[] {
  * Names a runner other than Ubuntu, where run scripts no longer read as the
  * guard reads them: Windows runs PowerShell by default, and Windows and
  * macOS match file names in any case.
- * @param runsOn - The job's `runs-on:` value.
- * @returns A finding unless the runner is a plain `ubuntu-` label.
+ * @param job - Workflow job.
+ * @returns A finding unless every runner the job can run on is a plain `ubuntu-` label.
  */
-function runnerFindings(runsOn: unknown): string[] {
-  if (typeof runsOn === 'string' && runsOn.startsWith('ubuntu-')) return [];
-  return [`runs on ${described(runsOn ?? null)}`];
+function runnerFindings(job: IJob): string[] {
+  const labels = runnerLabels(job['runs-on'], job.strategy);
+  if (labels.length > 0 && labels.every((label) => typeof label === 'string' && label.startsWith('ubuntu-'))) return [];
+  return [`runs on ${described(job['runs-on'] ?? null)}`];
+}
+
+/**
+ * Lists what a job can run on: its `runs-on:` value, or, when that is one
+ * matrix value, each value the matrix as written lists or includes for its
+ * key. Actions reads keys in any case, so every spelling of a key counts.
+ * @param runsOn - The job's `runs-on:` value.
+ * @param strategy - The job's `strategy:` value.
+ * @returns The runner values; none when the matrix, a list or an entry is read from an expression.
+ */
+function runnerLabels(runsOn: unknown, strategy: unknown): unknown[] {
+  const key = typeof runsOn === 'string' ? MATRIX_RUNNER.exec(runsOn)?.[1] : undefined;
+  if (key === undefined) return [runsOn];
+  const matrix = isRecord(strategy) ? strategy.matrix : undefined;
+  if (!isRecord(matrix)) return [];
+  const lists = valuesFor(matrix, key);
+  const includes = valuesFor(matrix, 'include');
+  if (![...lists, ...includes].every((value) => Array.isArray(value))) return [];
+  const entries = includes.flat();
+  if (!entries.every(isRecord)) return [];
+  return [...lists.flat(), ...entries.flatMap((entry) => valuesFor(entry, key))];
+}
+
+/**
+ * Reads what a mapping holds under a key in any case, as Actions reads it.
+ * @param mapping - Parsed YAML mapping.
+ * @param key - Key to read.
+ * @returns The value under each spelling of the key.
+ */
+function valuesFor(mapping: Readonly<Record<string, unknown>>, key: string): unknown[] {
+  return Object.entries(mapping)
+    .filter(([name]) => name.toLowerCase() === key.toLowerCase())
+    .map(([, value]) => value);
+}
+
+/**
+ * Reports whether a parsed YAML value is a mapping.
+ * @param value - Parsed YAML value.
+ * @returns Whether it is an object other than an array.
+ */
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**

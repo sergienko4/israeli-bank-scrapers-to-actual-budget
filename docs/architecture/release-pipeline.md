@@ -46,13 +46,13 @@ flowchart TD
     TAG --> REL["release.yml<br/>on push: tag v*"]
     TAG --> DOCS2["docs.yml<br/>on push: tag v* @ released SHA"]
 
-    subgraph S5["release.yml — prepare → build per architecture → publish"]
+    subgraph S5["release.yml — prepare → build → smoke per architecture → publish"]
       direction TB
       B0["prepare<br/>release mode · tag = manifest · CHANGELOG entry"]
       B0 --> B1A["build amd64 · ubuntu-24.04<br/>push untagged by digest"]
       B0 --> B1R["build arm64 · ubuntu-24.04-arm<br/>push untagged by digest"]
-      B1A --> B2A["smoke test the amd64 candidate<br/>image contents E2E"]
-      B1R --> B2R["smoke test the arm64 candidate<br/>image contents E2E"]
+      B1A --> B2A["smoke amd64 · read-only token<br/>image contents E2E"]
+      B1R --> B2R["smoke arm64 · read-only token<br/>image contents E2E"]
       B2A --> B3["publish: tag the multi-arch<br/>index on GHCR · REQUIRED"]
       B2R --> B3
       B3 --> B4["regctl promote → Docker Hub<br/>best-effort"]
@@ -94,14 +94,14 @@ output.
 | 3 | Badges | `release-please.yml` → `count-tests` → `update-badge` | push to `main` | run unit + E2E with no gist secret, then check the counts are numbers and push them to the gist | 2 shields badges |
 | 3 | Docs | `docs.yml` | push to `main` | TypeDoc + `mkdocs build --strict` | Pages deploy |
 | 4 | Tag | `release-please.yml` | merge Release PR | create tag `vX.Y.Z` + GitHub Release | tag + release |
-| 5 | Images | `release.yml` → `prepare`, `build`, `publish` | push tag `v*` | native build + smoke test per arch → tag GHCR index → Docker Hub promote → SBOM → notes | images + SBOM |
+| 5 | Images | `release.yml` → `prepare`, `build`, `smoke`, `publish` | push tag `v*` | native build per arch → read-only smoke test per arch → tag GHCR index → Docker Hub promote → SBOM → notes | images + SBOM |
 | 5 | Docs | `docs.yml` | push tag `v*` | rebuild at released SHA | Pages deploy |
 
 ---
 
 ## `release.yml` jobs
 
-Three jobs. Nothing is tagged until both architectures passed their smoke
+Four jobs. Nothing is tagged until both architectures passed their smoke
 test, so a broken image never reaches a user.
 
 1. **`prepare`** resolves the release mode (below). For a tag it checks out
@@ -109,20 +109,24 @@ test, so a broken image never reaches a user.
    verifies the CHANGELOG entry.
 2. **`build`**, one leg per architecture, each on its own native runner
    (`ubuntu-24.04` for amd64, `ubuntu-24.04-arm` for arm64). A failed leg
-   cancels the other (`fail-fast`). Each leg:
+   cancels the other (`fail-fast`). It can write packages, so it runs no
+   package code. Each leg:
    - builds via `docker/build-image` and pushes the image to GHCR
      **untagged**, by digest;
-   - pulls that exact candidate and runs the image contents E2E
-     (`tests/e2e/image-contents.e2e.test.ts`) against it. Among other
-     things, that test launches Camoufox and checks the scraper API, the
-     font set and the Camoufox layer. Tags built before that test existed
-     (up to v1.43.8) get the older `createScraper().scrape` check instead;
    - logs the candidate's compressed layer sizes and the runner's free disk;
-   - uploads the candidate digest as an artifact.
-3. **`publish`** runs only when both legs passed. It checks that exactly two
-   digests arrived and joins them into one multi-arch index with
-   `docker buildx imagetools create`, which writes the GHCR tags. **This is
-   the required publish target.** Then:
+   - hands the candidate digest on as a job output (`digest_amd64`,
+     `digest_arm64`).
+3. **`smoke`**, one leg per architecture on the same runners, with a token
+   that can only read. Each leg pulls its exact candidate by digest and runs
+   the image contents E2E (`tests/e2e/image-contents.e2e.test.ts`) against
+   it. Among other things, that test launches Camoufox and checks the
+   scraper API, the font set and the Camoufox layer. Tags built before that
+   test existed (up to v1.43.8) get the older `createScraper().scrape` check
+   instead.
+4. **`publish`** runs only when both smoke legs passed. It checks that
+   `build` handed on two distinct digests and joins them into one
+   multi-arch index with `docker buildx imagetools create`, which writes the
+   GHCR tags. **This is the required publish target.** Then:
    - **promote GHCR → Docker Hub** with `regctl image copy` (best-effort).
      regctl is used instead of a buildx push because Docker Hub's edge proxy
      rejects BuildKit's concurrent multi-arch uploads;
@@ -135,7 +139,12 @@ test, so a broken image never reaches a user.
 > advertise only the GHCR pull command.
 
 Each job gets only the token permissions it needs: `build` can write
-packages, and only `publish` can write release contents.
+packages, `smoke` can only read them, and only `publish` can write release
+contents. The smoke test installs and runs the repository's dev
+dependencies, so it runs apart from `build`: package code there holds no
+token that can push or retag an image, and `publish` takes the digests it
+tags from `build`, never from `smoke`. No checkout leaves the job token in
+the repository's git config.
 
 ### Release modes
 

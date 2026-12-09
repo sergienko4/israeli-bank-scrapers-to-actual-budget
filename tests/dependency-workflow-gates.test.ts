@@ -2411,11 +2411,6 @@ describe('PR Pipeline audit decoupling', () => {
 });
 
 describe('privileged jobs run no package code', () => {
-  /** Jobs on main that still run package code; the fix for each removes it. */
-  const KNOWN_FINDINGS = [
-    'release.yml:build',
-  ];
-
   /** A composite action with these steps. */
   const composite = (...steps: readonly Readonly<Record<string, unknown>>[]): string =>
     stringify({ runs: { using: 'composite', steps } });
@@ -2496,10 +2491,10 @@ describe('privileged jobs run no package code', () => {
     return guard({ permissions: { packages: 'write' }, steps: [step] })['w.yml:j'];
   }
 
-  it('finds package code on main only in the known privileged jobs', () => {
+  it('finds package code in no privileged job on main', () => {
     const failing = Object.entries(privilegeFindings(ROOT)).filter(([, found]) => found.length > 0);
 
-    expect(failing.map(([job]) => job).sort()).toEqual(KNOWN_FINDINGS);
+    expect(failing).toEqual([]);
   });
 
   it.each([
@@ -2509,6 +2504,7 @@ describe('privileged jobs run no package code', () => {
     'lockfile-refresh.yml:refresh',
     'release-please.yml:release-please',
     'release-please.yml:update-badge',
+    'release.yml:build',
     'release.yml:publish',
   ])('checks %s on main and finds nothing', (job) => {
     expect(privilegeFindings(ROOT)[job]).toEqual([]);
@@ -2786,6 +2782,12 @@ describe('privileged jobs run no package code', () => {
       ['runs on windows-latest'],
     ],
     ['a runner chosen by an expression', { 'runs-on': '${{ matrix.runner }}' }, {}, ['runs on ${{ matrix.runner }}']],
+    [
+      'a runner that is more than one matrix value',
+      { 'runs-on': '${{ matrix.runner || inputs.runner }}', strategy: { matrix: { runner: ['ubuntu-24.04'] } } },
+      {},
+      ['runs on ${{ matrix.runner || inputs.runner }}'],
+    ],
     ['a self-hosted runner list', { 'runs-on': ['self-hosted', 'linux'] }, {}, ['runs on ["self-hosted","linux"]']],
     ['a container with NODE_OPTIONS in its env', { container: { image: 'node:22', env: { NODE_OPTIONS: '--import=x' } } }, {}, ['runs in a container']],
     ['a container named by its image', { container: 'node:22' }, {}, ['runs in a container']],
@@ -2794,6 +2796,39 @@ describe('privileged jobs run no package code', () => {
     const found = guard({ permissions: { packages: 'write' }, steps: [{ run: 'echo' }], ...job }, workflow);
 
     expect(found['w.yml:j']).toEqual(expected);
+  });
+
+  /**
+   * Reads what the guard finds in a privileged job that runs on `${{ matrix.runner }}`.
+   * @param matrix - The job's `strategy.matrix`.
+   * @returns The job's findings.
+   */
+  function matrixRunnerFindings(matrix: unknown): readonly string[] | undefined {
+    const job = { permissions: { packages: 'write' }, 'runs-on': '${{ matrix.runner }}', strategy: { matrix }, steps: [{ run: 'echo' }] };
+    return guard(job)['w.yml:j'];
+  }
+
+  it.each([
+    ['listed', { runner: ['ubuntu-24.04', 'ubuntu-24.04-arm'] }],
+    ['included', { include: [{ arch: 'amd64', runner: 'ubuntu-24.04' }, { arch: 'arm64', runner: 'ubuntu-24.04-arm' }] }],
+  ])('allows a privileged job on a matrix runner whose %s values are all Ubuntu', (_case, matrix) => {
+    expect(matrixRunnerFindings(matrix)).toEqual([]);
+  });
+
+  it.each([
+    ['an included value that is not Ubuntu', { include: [{ runner: 'ubuntu-24.04' }, { runner: 'windows-latest' }] }],
+    ['a listed value that is not Ubuntu', { runner: ['ubuntu-24.04', 'macos-15'] }],
+    ['a value that is a label list', { include: [{ runner: ['self-hosted', 'linux'] }] }],
+    ['no value for the key', { include: [{ arch: 'amd64' }] }],
+    ['a listed value under another spelling of the key', { runner: ['ubuntu-24.04'], RUNNER: ['windows-latest'] }],
+    ['an included value under another spelling of the key', { include: [{ runner: 'ubuntu-24.04' }, { Runner: 'windows-latest' }] }],
+    ['entries under another spelling of include', { runner: ['ubuntu-24.04'], Include: [{ runner: 'windows-latest' }] }],
+    ['values read from an expression', { runner: '${{ fromJSON(inputs.runners) }}' }],
+    ['entries read from an expression', { include: '${{ fromJSON(inputs.legs) }}' }],
+    ['an entry read from an expression', { include: ['${{ fromJSON(inputs.leg) }}'] }],
+    ['the whole matrix read from an expression', '${{ fromJSON(inputs.matrix) }}'],
+  ])('refuses a privileged job on a matrix runner with %s', (_case, matrix) => {
+    expect(matrixRunnerFindings(matrix)).toEqual(['runs on ${{ matrix.runner }}']);
   });
 
   it.each([
