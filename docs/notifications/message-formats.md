@@ -130,6 +130,14 @@ states the count and lists up to five banks, eliding the rest:
 All 3 banks failed — visacal: zero accounts; max: login rejected; leumi: timeout
 ```
 
+## Special characters
+
+Bank names, error text, `/logs` lines and the `/check_config` report are
+escaped before sending, so `<`, `>` and `&` show exactly as written instead of
+breaking the message. If Telegram still rejects a message's HTML, the bot sends
+it once more as plain text, with the same words and buttons but no formatting,
+and logs a `telegram-html-fallback` warning.
+
 ## See also
 
 - [Telegram setup](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/notifications/telegram.md)

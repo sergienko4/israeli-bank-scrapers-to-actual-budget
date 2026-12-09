@@ -12,6 +12,7 @@
 import type { ILogger } from '../Logger/ILogger.js';
 import type { IBatchResult, Procedure } from '../Types/Index.js';
 import { fail, succeed } from '../Types/Index.js';
+import { escapeHtml } from '../Utils/Index.js';
 import type { IAuditLog } from './AuditLogService.js';
 import type { ImportMediator } from './ImportMediator.js';
 import type { INotifier } from './Notifications/INotifier.js';
@@ -75,7 +76,8 @@ export class TelegramImportExecutor {
    *   surfaced a mediator exception (no longer masked as `already-running`).
    */
   public async executeImport(banks?: string[]): Promise<Procedure<{ status: string }>> {
-    const label = banks ? ` (${banks.join(', ')})` : '';
+    const bankList = banks?.join(', ');
+    const label = bankList === undefined ? '' : ` (${escapeHtml(bankList)})`;
     const piped = await this.runImportPipeline({
       banks,
       startMsg: `⏳ Starting import...${label}`,

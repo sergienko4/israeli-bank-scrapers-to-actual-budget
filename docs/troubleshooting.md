@@ -327,6 +327,12 @@ See [Oracle Cloud deployment guide](https://github.com/sergienko4/israeli-bank-s
 4. Re-generate the bot token via [@BotFather](https://t.me/BotFather) (`/token`).
 5. Rate limits — Telegram throttles bots that exceed 30 messages/sec. The importer batches notifications by default; only `/logs N` with a very large `N` will hit this.
 
+## Telegram message arrives without formatting
+
+**Symptom:** a Telegram message shows no bold or italics, and the log contains `Telegram could not parse a message as HTML; re-sending it as plain text`.
+
+**Fix:** nothing was lost. Telegram rejected the message's HTML, so the bot re-sent the same text as plain text. If it keeps happening, open an issue with that log line so the text that broke the HTML can be escaped. See [Message formats](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/notifications/message-formats.md).
+
 ## Receipt OCR returns wrong amount
 
 **Symptom:** `/import_receipt` extracts the wrong total.

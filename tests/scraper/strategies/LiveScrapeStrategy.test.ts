@@ -214,6 +214,16 @@ describe('LiveScrapeStrategy', () => {
     ]]);
   });
 
+  it('escapes the bank id in the notice that a new code is on its way', async () => {
+    mockScraper.scrape
+      .mockResolvedValueOnce({ success: false, errorType: 'INVALID_OTP', accounts: [] })
+      .mockResolvedValueOnce({ success: true, accounts: [] });
+    await makeStrategy().scrape({ ...makeOpts(), bankId: 'disc<i>ount&' });
+    expect(notificationService.sendMessage.mock.calls).toEqual([[
+      '⚠️ OTP for <b>disc&lt;i&gt;ount&amp;</b> was rejected. A new code will be requested — please check your SMS.',
+    ]]);
+  });
+
   /**
    * An API-direct bank sends one SMS code per run, so a rejected code ends
    * that bank's run instead of starting a second login for a new code.
@@ -221,12 +231,13 @@ describe('LiveScrapeStrategy', () => {
   describe.each(API_DIRECT_BANKS)('INVALID_OTP from $name', (bank: IApiDirectBank) => {
     /**
      * Scrapes the bank once with a code the bank rejects on every login.
+     * @param bankId - Bank id the run reports under.
      * @returns The strategy's result.
      */
-    async function scrapeWithRejectedCode(): Promise<Procedure<IRawScrape>> {
+    async function scrapeWithRejectedCode(bankId = bank.bankId): Promise<Procedure<IRawScrape>> {
       mockScraper.scrape.mockResolvedValue({ success: false, errorType: 'INVALID_OTP', accounts: [] });
       return await makeStrategy().scrape({
-        bankId: bank.bankId, companyType: bank.companyType as CompanyTypes, accountKey: 'primary',
+        bankId, companyType: bank.companyType as CompanyTypes, accountKey: 'primary',
         bankConfig: apiDirectEntry(bank, { twoFactorAuth: true }), startDate: new Date(), logger,
         otpRetriever: () => Promise.resolve(faker.string.numeric(6)),
       });
@@ -248,6 +259,14 @@ describe('LiveScrapeStrategy', () => {
       await scrapeWithRejectedCode();
       expect(notificationService.sendMessage.mock.calls).toEqual([[
         `⚠️ OTP for <b>${bank.bankId}</b> was rejected. This run asks for no new code; `
+        + 'the next run can ask for a new one.',
+      ]]);
+    });
+
+    it('escapes the bank id in that notice', async () => {
+      await scrapeWithRejectedCode(`${bank.bankId}<i>&`);
+      expect(notificationService.sendMessage.mock.calls).toEqual([[
+        `⚠️ OTP for <b>${bank.bankId}&lt;i&gt;&amp;</b> was rejected. This run asks for no new code; `
         + 'the next run can ask for a new one.',
       ]]);
     });

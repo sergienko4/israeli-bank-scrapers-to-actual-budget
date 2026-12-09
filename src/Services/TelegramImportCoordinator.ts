@@ -12,6 +12,7 @@
 import type { ILogger } from '../Logger/ILogger.js';
 import type { Procedure } from '../Types/Index.js';
 import { succeed } from '../Types/Index.js';
+import { escapeHtml } from '../Utils/Index.js';
 import type { IAuditLog } from './AuditLogService.js';
 import type { ImportMediator } from './ImportMediator.js';
 import type { INotifier } from './Notifications/INotifier.js';
@@ -130,7 +131,9 @@ export class TelegramImportCoordinator {
       await this._executor.reply('✅ No failed banks to retry. Last run was successful.');
       return succeed({ status: 'nothing-to-retry' });
     }
-    await this._executor.reply(`🔄 Retrying ${String(failed.length)} failed bank(s): ${failed.join(', ')}...`);
+    const failedList = failed.join(', ');
+    const names = escapeHtml(failedList);
+    await this._executor.reply(`🔄 Retrying ${String(failed.length)} failed bank(s): ${names}...`);
     return await this._executor.executeImport([...failed]);
   }
 
@@ -183,8 +186,9 @@ export class TelegramImportCoordinator {
       r => available.find(a => a.toLowerCase() === r.toLowerCase()) ?? r,
     );
     const unknown = resolved.filter(r => !available.includes(r));
-    if (unknown.length) return `❌ Unknown bank: "${unknown[0]}". Available: ${available.join(', ')}`;
-    return resolved;
+    if (!unknown.length) return resolved;
+    const availableList = available.join(', ');
+    return `❌ Unknown bank: "${escapeHtml(unknown[0])}". Available: ${escapeHtml(availableList)}`;
   }
 
   /**

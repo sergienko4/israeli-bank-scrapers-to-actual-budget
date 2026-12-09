@@ -9,14 +9,23 @@
  *
  * Every method either resolves with the parsed result OR throws
  * {@link NetworkError}. No business logic, no formatting, no truncation.
+ * The one recovery: a message whose HTML Telegram cannot parse is re-sent
+ * once as plain text.
  */
 
 import { NetworkError } from '../../Errors/ErrorTypes.js';
+import { getLogger } from '../../Logger/Index.js';
 import {
   fail, type ITelegramApiResponse, type ITelegramConfig, type Procedure, succeed,
 } from '../../Types/Index.js';
+import telegramHtmlToText from './TelegramHtmlToText.js';
 
 const TELEGRAM_API = 'https://api.telegram.org';
+const SEND_ERROR = 'Telegram API error';
+const BAD_REQUEST = 400;
+/** Telegram's error text for a message whose HTML it cannot parse. */
+const HTML_PARSE_ERROR = /can't parse entities/i;
+const HTML_FALLBACK_WARNING = 'Telegram could not parse a message as HTML; re-sending it as plain text';
 
 /** Inline-keyboard button row used by Telegram's reply_markup. */
 export type InlineKeyboard = { text: string; callback_data: string }[][];
@@ -73,17 +82,23 @@ export default class TelegramApiClient {
   /**
    * Sends an HTML-parsed message, optionally with an inline keyboard.
    *
+   * When Telegram cannot parse the HTML, the message is re-sent once as the
+   * plain text it would have shown, so it still arrives.
+   *
    * @param text - HTML message text (caller must pre-truncate/pre-escape).
    * @param replyMarkup - Optional inline keyboard rows.
    * @returns Resolves when the message has been accepted by the Telegram API.
    * @throws NetworkError when the Telegram API rejects the request.
    */
   public async sendHtmlMessage(text: string, replyMarkup?: InlineKeyboard): Promise<void> {
-    const body: Record<string, unknown> = {
-      chat_id: this._chatId, text, parse_mode: 'HTML',
-    };
-    if (replyMarkup) body.reply_markup = { inline_keyboard: replyMarkup };
-    await this.postJson('sendMessage', body, 'Telegram API error');
+    const htmlBody = { ...this.messageBody(text, replyMarkup), parse_mode: 'HTML' };
+    const response = await this.post('sendMessage', htmlBody);
+    if (response.ok) return;
+    const respBody = await response.text();
+    if (response.status !== BAD_REQUEST || !HTML_PARSE_ERROR.test(respBody)) {
+      throw new NetworkError(`${SEND_ERROR} ${String(response.status)}: ${respBody}`);
+    }
+    await this.resendAsPlainText(text, replyMarkup);
   }
 
   /**
@@ -188,6 +203,50 @@ export default class TelegramApiClient {
   }
 
   /**
+   * Re-sends a message Telegram could not parse as HTML, as the plain text
+   * the HTML would have shown.
+   *
+   * @param text - The HTML message text Telegram refused.
+   * @param replyMarkup - Optional inline keyboard rows.
+   * @returns Resolves when Telegram has accepted the plain-text message.
+   * @throws NetworkError when Telegram rejects the plain-text message too.
+   */
+  private async resendAsPlainText(text: string, replyMarkup?: InlineKeyboard): Promise<void> {
+    getLogger().warn(HTML_FALLBACK_WARNING, { event: 'telegram-html-fallback' });
+    const plainText = telegramHtmlToText(text);
+    const plainBody = this.messageBody(plainText, replyMarkup);
+    await this.postJson('sendMessage', plainBody, SEND_ERROR);
+  }
+
+  /**
+   * Builds a sendMessage body for the client's chat.
+   *
+   * @param text - Message text.
+   * @param replyMarkup - Optional inline keyboard rows.
+   * @returns JSON-serializable request body, without a parse mode.
+   */
+  private messageBody(text: string, replyMarkup?: InlineKeyboard): Record<string, unknown> {
+    const body: Record<string, unknown> = { chat_id: this._chatId, text };
+    if (replyMarkup) body.reply_markup = { inline_keyboard: replyMarkup };
+    return body;
+  }
+
+  /**
+   * Posts a JSON body to a Telegram endpoint.
+   *
+   * @param endpoint - Endpoint name (e.g., `sendMessage`).
+   * @param body - JSON-serializable request body.
+   * @returns The HTTP response, whatever its status.
+   */
+  private async post(endpoint: string, body: unknown): Promise<Response> {
+    return await fetch(`${this.baseUrl()}/${endpoint}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  /**
    * Posts a JSON body to a Telegram endpoint and throws on non-2xx responses.
    *
    * @param endpoint - Endpoint name (e.g., `sendMessage`).
@@ -199,11 +258,7 @@ export default class TelegramApiClient {
   private async postJson(
     endpoint: string, body: unknown, errorLabel: string
   ): Promise<void> {
-    const response = await fetch(`${this.baseUrl()}/${endpoint}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
+    const response = await this.post(endpoint, body);
     if (!response.ok) {
       const respBody = await response.text();
       throw new NetworkError(`${errorLabel} ${String(response.status)}: ${respBody}`);

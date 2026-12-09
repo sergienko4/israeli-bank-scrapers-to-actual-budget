@@ -66,6 +66,19 @@ describe('TwoFactorService', () => {
       );
     });
 
+    it('escapes the bank name in the OTP prompt and the confirmation', async () => {
+      mockNotifier.waitForReply.mockResolvedValue('123456');
+
+      await service.createOtpRetriever('<i>bank</i>&')();
+
+      expect(mockNotifier.waitForReply).toHaveBeenCalledWith(
+        '🔐 Enter OTP code for <b>&lt;i&gt;bank&lt;/i&gt;&amp;</b> (check SMS):', 60000,
+      );
+      expect(mockNotifier.sendMessage).toHaveBeenCalledWith(
+        '✅ Code received (<code>1****6</code>) — authenticating with <b>&lt;i&gt;bank&lt;/i&gt;&amp;</b>...',
+      );
+    });
+
     it('logs the bank and digit count without any OTP digits', async () => {
       mockNotifier.waitForReply.mockResolvedValue('1234');
       const info = vi.spyOn(getLogger(), 'info').mockImplementation(() => {});

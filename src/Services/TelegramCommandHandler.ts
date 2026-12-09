@@ -37,9 +37,9 @@ export interface ICommandHandlerOptions {
   readonly notifier: INotifier;
   /** Optional audit log for recording import history. */
   readonly auditLog?: IAuditLog;
-  /** Optional callback to run spending watch rules. */
+  /** Optional callback to run spending watch rules; returns plain text, escaped before sending. */
   readonly runWatch?: () => Promise<string>;
-  /** Optional callback to validate the configuration. */
+  /** Optional callback to validate the configuration; returns plain text, escaped before sending. */
   readonly runValidate?: () => Promise<string>;
   /** Optional callback to get all configured bank names. */
   readonly getBankNames?: () => string[];

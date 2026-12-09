@@ -11,7 +11,7 @@ import { LogFileReader } from '../Logger/Index.js';
 import { resolveLogDir } from '../Storage/PathContainment.js';
 import type { Procedure } from '../Types/Index.js';
 import { succeed } from '../Types/Index.js';
-import { errorMessage } from '../Utils/Index.js';
+import { errorMessage, escapeHtml } from '../Utils/Index.js';
 import type { ImportMediator } from './ImportMediator.js';
 import type { INotifier } from './Notifications/INotifier.js';
 import type { ReceiptImportHandler } from './ReceiptImportHandler.js';
@@ -31,9 +31,9 @@ export interface IQueryCommandsOptions {
   readonly auditQuery: IAuditQuery;
   /** Directory containing log files. */
   readonly logDir: string;
-  /** Optional callback to run spending watch rules. */
+  /** Optional callback to run spending watch rules; returns plain text, escaped before sending. */
   readonly runWatch?: () => Promise<string>;
-  /** Optional callback to validate the configuration. */
+  /** Optional callback to validate the configuration; returns plain text, escaped before sending. */
   readonly runValidate?: () => Promise<string>;
   /** Optional receipt import handler for /import_receipt. */
   readonly receiptHandler?: ReceiptImportHandler;
@@ -101,7 +101,7 @@ export class TelegramQueryCommands {
       return succeed({ status: 'logs-unavailable' });
     }
     const logCount = parseLogCount(countArg);
-    const entries = reader.getRecent(logCount);
+    const entries = reader.getRecent(logCount).map(entry => escapeHtml(entry));
     if (entries.length === 0) {
       await this.reply('📋 No log entries yet.');
       return succeed({ status: 'no-logs' });
@@ -126,9 +126,10 @@ export class TelegramQueryCommands {
     await this.reply('🔍 Checking spending rules...');
     try {
       const message = await this._runWatch();
-      await this.reply(message || '✅ All spending within limits.');
+      await this.reply(message ? escapeHtml(message) : '✅ All spending within limits.');
     } catch (error: unknown) {
-      await this.reply(`❌ Watch error: ${errorMessage(error)}`);
+      const reason = errorMessage(error);
+      await this.reply(`❌ Watch error: ${escapeHtml(reason)}`);
     }
     return succeed({ status: 'watch-complete' });
   }
@@ -146,9 +147,10 @@ export class TelegramQueryCommands {
     await this.reply('🔍 Validating configuration...');
     try {
       const report = await this._runValidate();
-      await this.reply(`<pre>${report}</pre>`);
+      await this.reply(`<pre>${escapeHtml(report)}</pre>`);
     } catch (error: unknown) {
-      await this.reply(`❌ Validation error: ${errorMessage(error)}`);
+      const reason = errorMessage(error);
+      await this.reply(`❌ Validation error: ${escapeHtml(reason)}`);
     }
     return succeed({ status: 'config-checked' });
   }

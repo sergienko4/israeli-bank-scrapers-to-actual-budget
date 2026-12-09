@@ -3,24 +3,13 @@
  * Provides escaping, icons, headers, balance lines, and date/amount formatting
  * used by every format style (default, compact, ledger, emoji).
  */
+import { escapeHtml } from '../../../Utils/Index.js';
 import type {
   IAccountMetrics, IBankMetrics, IImportSummary, ITransactionRecord,
 } from '../../MetricsService.js';
 import type { IFormatOpts } from './Types.js';
 
-/**
- * Escapes HTML special characters to prevent Telegram parse errors.
- * @param text - Raw text that may contain &, <, or > characters.
- * @returns HTML-safe string.
- */
-export function escapeHtml(text: string): string {
-  // Safe: Telegram HTML mode supports only <b>,<i>,<a>,<code> — no JS execution.
-  // This escapes &, <, > to prevent markup injection in bot messages, not web XSS.
-  return text // nosemgrep
-    .replaceAll('&', '&amp;') // nosemgrep
-    .replaceAll('<', '&lt;') // nosemgrep
-    .replaceAll('>', '&gt;'); // nosemgrep
-}
+export { escapeHtml };
 
 /**
  * Returns a status icon string for a bank based on its import result.

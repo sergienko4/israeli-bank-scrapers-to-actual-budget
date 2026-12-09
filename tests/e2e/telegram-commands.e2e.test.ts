@@ -257,6 +257,22 @@ describe.runIf(HAS_TELEGRAM)('Telegram Commands E2E', () => {
     expect(collector.messageIds.length).toBeGreaterThan(0);
   });
 
+  it('delivers a /check_config report with HTML-like text as written', async () => {
+    collector.startCapturing();
+    const notifier = new TelegramNotifier(config);
+    handler = new TelegramCommandHandler({
+      mediator: createE2eMediator(),
+      notifier,
+      runValidate: async () => '[FAIL] Expected <string> & got <number>',
+    });
+
+    await handler.handle('/check_config');
+
+    const report = collector.sentTexts.find((text) => text.startsWith('<pre>'));
+    expect(report).toContain('Expected &lt;string&gt; &amp; got &lt;number&gt;');
+    expect(collector.messageIds).toHaveLength(collector.sentTexts.length);
+  });
+
   it('delivers /retry "no failed banks" to Telegram', async () => {
     collector.startCapturing();
     const notifier = new TelegramNotifier(config);

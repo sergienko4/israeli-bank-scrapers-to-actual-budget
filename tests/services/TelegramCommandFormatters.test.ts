@@ -4,6 +4,7 @@ import {
   buildErrorAnnotations,
   formatBankError,
   formatAuditEntry,
+  formatFailedBankLine,
   formatPartialSuccess,
   isFreshEntry,
   truncateForTelegram,
@@ -14,6 +15,9 @@ import type { IBankResultsState } from '../../src/Types/Pipeline/Index.js';
 import {
   fakeBankQuarantineEntry, fakeBankResult, fakeBankResultsState, fakeIAuditEntry,
 } from '../helpers/factories.js';
+
+/** Notice that replaces the older /logs entries cut to fit Telegram's limit. */
+const OMITTED = '...(earlier entries omitted)\n';
 
 describe('TelegramCommandFormatters', () => {
   describe('buildErrorAnnotations', () => {
@@ -97,6 +101,56 @@ describe('TelegramCommandFormatters', () => {
       const longLine = 'A'.repeat(5000);
       const result = truncateForTelegram([longLine], 0);
       expect(result).toContain('...(earlier entries omitted)');
+    });
+
+    it('returns entries that exactly fill the space left by the wrapper unchanged', () => {
+      const entries = ['a'.repeat(2000), 'b'.repeat(2039)];
+
+      expect(truncateForTelegram(entries, 56)).toBe(entries.join('\n'));
+    });
+
+    it.each([0, 56, 4000, 4067, 4076, 4096])(
+      'never returns more than the space a %i-character wrapper leaves', (reserved) => {
+        const result = truncateForTelegram(['A'.repeat(5000)], reserved);
+
+        expect(result.length).toBeLessThanOrEqual(Math.max(4096 - reserved, OMITTED.length));
+      });
+
+    it.each([56, 57, 58, 59])(
+      'never starts the kept entries inside an HTML entity (%i-character wrapper)', (reserved) => {
+        const result = truncateForTelegram(['&lt;'.repeat(1500)], reserved);
+
+        expect(result.slice(0, OMITTED.length)).toBe(OMITTED);
+        expect(result.slice(OMITTED.length)).toMatch(/^(?:&lt;)+$/);
+      });
+  });
+
+  describe('escaping untrusted text', () => {
+    const MARKUP = 'a<b>&<a href="https://evil.example">x</a>';
+    const ESCAPED = 'a&lt;b&gt;&amp;&lt;a href="https://evil.example"&gt;x&lt;/a&gt;';
+
+    it('escapes the name and error of a failed bank', () => {
+      expect(formatFailedBankLine('<i>bank</i>', MARKUP)).toBe(`• &lt;i&gt;bank&lt;/i&gt;: ${ESCAPED}`);
+    });
+
+    it('cuts a failed bank error to 80 characters before escaping it', () => {
+      const line = formatFailedBankLine('discount', `${'x'.repeat(79)}<b>`);
+
+      expect(line).toBe(`• discount: ${'x'.repeat(79)}&lt;`);
+    });
+
+    it('escapes the name and error of a quarantined bank', () => {
+      const state = fakeBankResultsState({
+        successful: [],
+        quarantined: [fakeBankQuarantineEntry({
+          bankName: '<i>bank</i>', stage: 'scrape', error: new Error(MARKUP),
+        })],
+        totalBanks: 1,
+      });
+
+      const lines = formatPartialSuccess(state, '1.0').split('\n');
+
+      expect(lines[2]).toBe(`• &lt;i&gt;bank&lt;/i&gt; [scrape]: ${ESCAPED}`);
     });
   });
 

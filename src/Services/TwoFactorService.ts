@@ -5,6 +5,7 @@
 
 import { TwoFactorAuthError } from '../Errors/ErrorTypes.js';
 import { getLogger } from '../Logger/Index.js';
+import { escapeHtml } from '../Utils/Index.js';
 import type { ITwoFactorPrompter } from './ITwoFactorPrompter.js';
 import type TelegramNotifier from './Notifications/TelegramNotifier.js';
 
@@ -58,7 +59,7 @@ export default class TwoFactorService implements ITwoFactorPrompter {
   ): Promise<string> {
     getLogger().info(`  🔐 Waiting for OTP code for ${bankName}...`);
     const reply = await this.notifier.waitForReply(
-      `🔐 Enter OTP code for <b>${bankName}</b> (check SMS):`,
+      `🔐 Enter OTP code for <b>${escapeHtml(bankName)}</b> (check SMS):`,
       timeoutMs
     );
     getLogger().info(`  ✅ OTP received for ${bankName}`);
@@ -78,7 +79,7 @@ export default class TwoFactorService implements ITwoFactorPrompter {
     );
     await this.notifier.sendMessage(
       `✅ Code received (<code>${masked}</code>) — ` +
-      `authenticating with <b>${bankName}</b>...`
+      `authenticating with <b>${escapeHtml(bankName)}</b>...`
     );
     return code;
   }
