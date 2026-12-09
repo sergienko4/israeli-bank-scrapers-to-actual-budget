@@ -136,7 +136,9 @@ Bank names, error text, `/logs` lines and the `/check_config` report are
 escaped before sending, so `<`, `>` and `&` show exactly as written instead of
 breaking the message. If Telegram still rejects a message's HTML, the bot sends
 it once more as plain text, with the same words and buttons but no formatting,
-and logs a `telegram-html-fallback` warning.
+and logs a `telegram-html-fallback` warning. Where a long message or error text
+is cut inside an emoji, the cut-off half shows as `�` so that Telegram still
+accepts the message.
 
 ## See also
 

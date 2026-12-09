@@ -89,6 +89,38 @@ describe('TelegramApiClient.sendHtmlMessage', () => {
     await expect(sending).rejects.toThrow('Telegram API error 500: down');
   });
 
+  it('throws without a third send when Telegram rejects the plain-text retry too', async () => {
+    answer(400, PARSE_ERROR);
+    answer(400, PARSE_ERROR);
+
+    const sending = new TelegramApiClient('token', '42').sendHtmlMessage('<unknown>');
+
+    await expect(sending).rejects.toThrow(NetworkError);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['a lone high surrogate', 'cut \uD83D', 'cut \uFFFD'],
+    ['a lone low surrogate', '\uDE00 cut', '\uFFFD cut'],
+    ['a reversed surrogate pair', '\uDE00\uD83D', '\uFFFD\uFFFD'],
+    ['a whole emoji', 'ok \uD83D\uDE00', 'ok \uD83D\uDE00'],
+  ])('sends %s as text Telegram accepts as UTF-8', async (_label, text, sent) => {
+    answer(200);
+
+    await new TelegramApiClient('token', '42').sendHtmlMessage(text);
+
+    expect(sentBodies()).toEqual([{ chat_id: '42', text: sent, parse_mode: 'HTML' }]);
+  });
+
+  it('replaces a lone surrogate in the plain-text retry too', async () => {
+    answer(400, PARSE_ERROR);
+    answer(200);
+
+    await new TelegramApiClient('token', '42').sendHtmlMessage('<unknown> \uD83D');
+
+    expect(sentBodies()[1]).toEqual({ chat_id: '42', text: '<unknown> \uFFFD' });
+  });
+
   it.each([
     ['another 400 error', 400, '{"ok":false,"description":"Bad Request: chat not found"}'],
     ['parse-error text under a non-400 status', 500, PARSE_ERROR],

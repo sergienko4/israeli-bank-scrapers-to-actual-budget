@@ -207,8 +207,8 @@ export function parseLogCount(arg?: string): number {
  * @param entries - Log lines, already HTML-escaped.
  * @param reservedLength - Characters used by header/footer wrappers.
  * @returns The entries, or their newest whole lines after an omission notice,
- *   never longer than the space the wrappers leave and never starting inside
- *   an HTML entity.
+ *   never longer than the space the wrappers leave (empty when not even the
+ *   notice fits) and never starting inside an HTML entity.
  */
 export function truncateForTelegram(
   entries: string[],
@@ -218,6 +218,7 @@ export function truncateForTelegram(
   const text = entries.join('\n');
   if (text.length <= budget) return text;
   const maxLength = budget - OMITTED_PREFIX.length;
+  if (maxLength < 0) return '';
   const start = entitySafeStart(text, text.length - maxLength);
   const trimmed = text.slice(start);
   const firstNewline = trimmed.indexOf('\n');

@@ -109,12 +109,16 @@ describe('TelegramCommandFormatters', () => {
       expect(truncateForTelegram(entries, 56)).toBe(entries.join('\n'));
     });
 
-    it.each([0, 56, 4000, 4067, 4076, 4096])(
+    it.each([0, 56, 4000, 4067, 4068, 4076, 4096, 5000])(
       'never returns more than the space a %i-character wrapper leaves', (reserved) => {
         const result = truncateForTelegram(['A'.repeat(5000)], reserved);
 
-        expect(result.length).toBeLessThanOrEqual(Math.max(4096 - reserved, OMITTED.length));
+        expect(result.length).toBeLessThanOrEqual(Math.max(4096 - reserved, 0));
       });
+
+    it('returns only the omission notice when no entry fits beside it', () => {
+      expect(truncateForTelegram(['A'.repeat(5000)], 4096 - OMITTED.length)).toBe(OMITTED);
+    });
 
     it.each([56, 57, 58, 59])(
       'never starts the kept entries inside an HTML entity (%i-character wrapper)', (reserved) => {

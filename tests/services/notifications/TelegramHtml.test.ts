@@ -3,7 +3,7 @@ import { entitySafeStart, truncateMessage } from '../../../src/Services/Notifica
 
 /** Telegram's per-message character cap. */
 const LIMIT = 4096;
-/** An `&` that does not start a complete entity — Telegram rejects the whole message. */
+/** An `&` that does not start a complete entity — Telegram shows it as stray text. */
 const BROKEN_ENTITY = /&(?!(?:lt|gt|amp|quot|#\d+|#x[\da-f]+);)/i;
 
 /**

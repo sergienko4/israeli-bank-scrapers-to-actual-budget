@@ -22,9 +22,24 @@ describe('telegramHtmlToText', () => {
     expect(telegramHtmlToText('&amp;lt;b&amp;gt;')).toBe('&lt;b&gt;');
   });
 
-  it('leaves unknown entities and out-of-range code points as they are', () => {
-    const html = '&nbsp; &#1114112; &#x110000; &#99999999999;';
+  it.each([
+    ['an unknown or overlong entity', '&nbsp; &#99999999999; &#x1234567;'],
+    ['code point 0', '&#0; &#x0;'],
+    ['U+10FFFF and above', '&#x10FFFF; &#1114111; &#1114112; &#x110000;'],
+    ['an upper-case named entity', '&LT; &GT; &QUOT; &AMP;'],
+  ])('keeps %s as written, as Telegram does', (_label, html) => {
+    expect(telegramHtmlToText(html)).toBe(html);
+  });
+
+  it('keeps a surrogate entity as written, since Telegram cannot show it', () => {
+    const html = '&#xD800; &#55296; &#xDFFF; &#57343;';
 
     expect(telegramHtmlToText(html)).toBe(html);
+  });
+
+  it('decodes code points at the edges of the ranges Telegram decodes', () => {
+    const html = '&#1;&#xD7FF;&#xE000;&#x10FFFE;&#X41;&#x4a;&#x4A;';
+
+    expect(telegramHtmlToText(html)).toBe('\u0001\uD7FF\uE000\u{10FFFE}AJJ');
   });
 });

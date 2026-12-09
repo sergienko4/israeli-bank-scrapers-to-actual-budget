@@ -9,8 +9,8 @@
  *
  * Every method either resolves with the parsed result OR throws
  * {@link NetworkError}. No business logic, no formatting, no truncation.
- * The one recovery: a message whose HTML Telegram cannot parse is re-sent
- * once as plain text.
+ * Message text is sent as valid UTF-8, and a message whose HTML Telegram
+ * cannot parse is re-sent once as plain text.
  */
 
 import { NetworkError } from '../../Errors/ErrorTypes.js';
@@ -26,6 +26,9 @@ const BAD_REQUEST = 400;
 /** Telegram's error text for a message whose HTML it cannot parse. */
 const HTML_PARSE_ERROR = /can't parse entities/i;
 const HTML_FALLBACK_WARNING = 'Telegram could not parse a message as HTML; re-sending it as plain text';
+/** A surrogate without its partner, e.g. half an emoji left by a cut; Telegram rejects it. */
+const LONE_SURROGATE = /[\uD800-\uDFFF]/gu;
+const REPLACEMENT_CHARACTER = '\uFFFD';
 
 /** Inline-keyboard button row used by Telegram's reply_markup. */
 export type InlineKeyboard = { text: string; callback_data: string }[][];
@@ -221,12 +224,16 @@ export default class TelegramApiClient {
   /**
    * Builds a sendMessage body for the client's chat.
    *
+   * Replaces any lone surrogate with U+FFFD, since Telegram rejects text
+   * that is not valid UTF-8.
+   *
    * @param text - Message text.
    * @param replyMarkup - Optional inline keyboard rows.
    * @returns JSON-serializable request body, without a parse mode.
    */
   private messageBody(text: string, replyMarkup?: InlineKeyboard): Record<string, unknown> {
-    const body: Record<string, unknown> = { chat_id: this._chatId, text };
+    const wellFormed = text.replaceAll(LONE_SURROGATE, REPLACEMENT_CHARACTER);
+    const body: Record<string, unknown> = { chat_id: this._chatId, text: wellFormed };
     if (replyMarkup) body.reply_markup = { inline_keyboard: replyMarkup };
     return body;
   }
