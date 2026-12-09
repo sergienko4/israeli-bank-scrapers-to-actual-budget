@@ -598,7 +598,7 @@ exports[`portal payload identity > serves the manifest unchanged, to full nestin
           "label": "Enabled",
         },
         {
-          "help": "127.0.0.1 (local only) or 0.0.0.0 to expose.",
+          "help": "127.0.0.1 (local only) or 0.0.0.0 to expose it over plain HTTP; put a TLS reverse proxy in front.",
           "key": "host",
           "kind": "string",
           "label": "Host",

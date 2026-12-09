@@ -16,7 +16,7 @@ const PORTAL_SECTION: IManifestSection = {
     },
     {
       key: 'host', label: 'Host', kind: 'string',
-      help: '127.0.0.1 (local only) or 0.0.0.0 to expose.',
+      help: '127.0.0.1 (local only) or 0.0.0.0 to expose it over plain HTTP; put a TLS reverse proxy in front.',
     },
     {
       key: 'port', label: 'Port', kind: 'number', min: 1, max: 65535,
