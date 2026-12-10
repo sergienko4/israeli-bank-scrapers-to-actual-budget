@@ -7,7 +7,8 @@
  * skips quietInitOptions brings those lines back, so this reads the syntax
  * tree of every source file rather than trusting each caller's own test.
  *
- * An init call calls a function named init: by name, as a property or a
+ * An init call calls a function named init, directly or through parentheses,
+ * a non-null assertion or a type assertion: by name, as a property or a
  * quoted property, or under a name that an import or a destructuring gives
  * it. Its options must be a quietInitOptions call, or a constant whose value
  * is one. Out of scope: indirect calls, such as through `.call`, `.apply` or
@@ -67,13 +68,27 @@ function renamesInit(name: ts.Identifier, checker: ts.TypeChecker): boolean {
 }
 
 /**
+ * Strips what can wrap a callee without changing the function it calls:
+ * parentheses, non-null assertions and type assertions.
+ * @param node - A call's callee.
+ * @returns The expression they wrap.
+ */
+function unwrapped(node: ts.Expression): ts.Expression {
+  return ts.isParenthesizedExpression(node) || ts.isNonNullExpression(node)
+    || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)
+    || ts.isTypeAssertionExpression(node)
+    ? unwrapped(node.expression)
+    : node;
+}
+
+/**
  * Reports whether a call calls a function named init.
  * @param call - Any call in the source.
  * @param checker - Resolves a called name to its declaration.
  * @returns True for init called by name, as a property, as a quoted property or renamed.
  */
 function callsInit(call: ts.CallExpression, checker: ts.TypeChecker): boolean {
-  const callee = call.expression;
+  const callee = unwrapped(call.expression);
   if (ts.isPropertyAccessExpression(callee)) return isInitName(callee.name);
   if (ts.isElementAccessExpression(callee)) return isInitName(callee.argumentExpression);
   return ts.isIdentifier(callee) && (isInitName(callee) || renamesInit(callee, checker));
