@@ -10,6 +10,9 @@ import redactSecrets, { isSecretKey } from './SecretRedaction.js';
 
 const CENSOR = '[REDACTED]';
 
+/** The level used when neither `logConfig.level` nor `LOG_LEVEL` sets one. */
+const DEFAULT_LEVEL = 'info';
+
 /** The JSON methods that keep a number's exact text; ES2022 types omit them. */
 interface IRawJson {
   /**
@@ -154,7 +157,7 @@ function logWithoutValues(
 export function applyConfiguredLogLevel(config: IImporterConfig): string {
   const level = config.logConfig?.level ?? '';
   if (level !== '') process.env.LOG_LEVEL = level;
-  return process.env.LOG_LEVEL ?? 'debug';
+  return process.env.LOG_LEVEL ?? DEFAULT_LEVEL;
 }
 
 /**
@@ -164,7 +167,7 @@ export function applyConfiguredLogLevel(config: IImporterConfig): string {
  */
 export function baseOptions(): pino.LoggerOptions {
   return {
-    level: process.env.LOG_LEVEL ?? 'debug',
+    level: process.env.LOG_LEVEL ?? DEFAULT_LEVEL,
     hooks: { logMethod: logWithoutValues, streamWrite: redactLogLine },
   };
 }

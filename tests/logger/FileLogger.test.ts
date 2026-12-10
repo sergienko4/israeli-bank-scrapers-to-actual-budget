@@ -7,6 +7,7 @@ import FileLogger from '../../src/Logger/FileLogger.js';
 import { TEST_CREDENTIAL } from '../helpers/testCredentials.js';
 
 let testDir: string;
+const ORIGINAL_LOG_LEVEL = process.env.LOG_LEVEL;
 
 function clearDir(dir: string): void {
   if (!existsSync(dir)) return;
@@ -69,6 +70,8 @@ beforeEach(() => {
 
 afterEach(() => {
   clearDir(testDir);
+  if (ORIGINAL_LOG_LEVEL === undefined) delete process.env.LOG_LEVEL;
+  else process.env.LOG_LEVEL = ORIGINAL_LOG_LEVEL;
 });
 
 function readLogContent(): string {
@@ -94,7 +97,8 @@ describe('FileLogger', () => {
     expect(entry.level).toBe(30); // pino info level
   });
 
-  it('writes debug messages (level 20)', async () => {
+  it('writes debug messages (level 20) when the level allows them', async () => {
+    process.env.LOG_LEVEL = 'debug';
     const logger = new FileLogger(testDir);
     logger.debug('debug msg');
     const entry = JSON.parse((await waitForLogContent()).trim());
