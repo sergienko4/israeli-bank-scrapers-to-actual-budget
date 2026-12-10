@@ -617,7 +617,7 @@ jobs:
 
             echo "## Upgrading"
             echo ""
-            echo "Read the [upgrade guide](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/UPGRADING.md) first: it lists every release that needs a manual step, and how to roll it back. Then pull the new image:"
+            echo "Read the [upgrade guide](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/UPGRADING.md) first: it lists every release that needs a manual step or has limits on rolling back. Then pull the new image:"
             echo ""
             echo '```bash'
             echo "docker compose pull && docker compose up -d"
