@@ -62,7 +62,7 @@ Then start the portal entry point: `node dist/Portal.js`. Open
 | Setting / env | Default | Purpose |
 | --- | --- | --- |
 | `enabled` / `PORTAL_ENABLED` | `false` | Opt-in switch; one of them must be set to start. |
-| `host` / `PORTAL_HOST` | `127.0.0.1` | Bind address. `0.0.0.0` exposes it on the network. |
+| `host` / `PORTAL_HOST` | `127.0.0.1` | Bind address. `0.0.0.0` exposes it on the network over plain HTTP — see [Expose over HTTPS](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/configuration/portal.md#expose-over-https). |
 | `port` / `PORTAL_PORT` | `8080` | Listen port. |
 | `authMode` | `password` | `password`, `google`, or `both`. |
 | `secureCookies` / `PORTAL_SECURE_COOKIES` | `false` | Mark cookies `Secure` (enable behind HTTPS). |
@@ -161,7 +161,11 @@ portal:
   does not have.
 - `PORTAL_HOST=0.0.0.0` lets the container accept connections; the published
   port (`8080:8080`) is what you reach from your LAN at
-  `http://<docker-host>:8080`.
+  `http://<docker-host>:8080`. That address is **plain HTTP**: your portal
+  password, the session cookie and any secret you type cross the network
+  unencrypted. To use the portal from another machine, put HTTPS in front of
+  it — see
+  [Expose over HTTPS](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/configuration/portal.md#expose-over-https).
 - Always require auth (set a password or Google) before exposing the port — the
   portal can edit secrets.
 
@@ -763,7 +767,9 @@ Reach your own importer over a **private tunnel** instead:
 ## Security
 
 - Binds `127.0.0.1` by default; set `host`/`PORTAL_HOST=0.0.0.0` to expose, and
-  only do so behind auth + HTTPS.
+  only do so behind auth + HTTPS. The portal itself speaks plain HTTP; HTTPS
+  comes from a TLS reverse proxy in front of it — see
+  [Expose over HTTPS](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/configuration/portal.md#expose-over-https).
 - Secrets are masked in the UI and preserved on save unless you change them.
 - Saves are split into `config.json` (settings) + `credentials.json` (secrets);
   credentials are re-encrypted when `CREDENTIALS_ENCRYPTION_PASSWORD` (or the

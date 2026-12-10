@@ -76,8 +76,9 @@ describe('portal boot warnings', () => {
     expect(warnings).toEqual([]);
   });
 
-  it('warns when the portal is reachable beyond loopback', async () => {
+  it('warns that a portal reachable beyond loopback speaks plain HTTP', async () => {
     const warnings = await warningsFromBoot('0.0.0.0');
-    expect(warnings.some((line) => line.includes('non-loopback host'))).toBe(true);
+    const exposed = warnings.find((line) => line.includes('non-loopback host'));
+    expect(exposed).toMatch(/plain\s+HTTP/i);
   });
 });

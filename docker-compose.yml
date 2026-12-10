@@ -110,7 +110,7 @@ services:
   #     start_period: 30s
   #     retries: 3
   #   ports:
-  #     - "8080:8080"                         # drop this when fronting with a TLS proxy
+  #     - "8080:8080"                         # plain HTTP on your LAN; drop this when fronting with a TLS proxy
   #   environment:
   #     - PORTAL_ENABLED=true
   #     - PORTAL_HOST=0.0.0.0

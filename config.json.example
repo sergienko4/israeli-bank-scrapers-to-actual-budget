@@ -175,7 +175,7 @@
     "categorization.mode": "none (default) | history | translate. See README for details",
     "categorization.translations": "Array of {fromPayee, toPayee} rules. Only used when mode=translate",
     "portal.enabled": "false (default). true = start the config web portal (also: PORTAL_ENABLED=true env)",
-    "portal.host": "Bind address. 127.0.0.1 (default, local only) or 0.0.0.0 to expose. Env: PORTAL_HOST",
+    "portal.host": "Bind address. 127.0.0.1 (default, local only) or 0.0.0.0 to expose it over plain HTTP; put a TLS reverse proxy in front. Env: PORTAL_HOST",
     "portal.port": "Listen port. Default 8080. Env: PORTAL_PORT",
     "portal.authMode": "password | google | both (google then password). Default: password",
     "portal.secureCookies": "Mark session cookies Secure (enable behind HTTPS). Default: false. Env: PORTAL_SECURE_COOKIES",
