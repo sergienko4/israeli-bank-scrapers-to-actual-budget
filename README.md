@@ -305,7 +305,7 @@ Local verification is split across two git hooks. **Pre-commit** runs 6 gates on
 
 Most releases need nothing beyond `docker pull`. Releases that require you to change your configuration first are listed in [docs/UPGRADING.md](docs/UPGRADING.md). Currently:
 
-- **1.46.0** — the config portal does not start while `portal.sessionSecret` is still the example value. After the upgrade every browser signs in to the portal once, and each phone must tap **Disconnect** and sign in again in the app before it gets push notifications. Telegram group chats need `allowedUserIds`, a data or log path outside `ACTUAL_DATA_DIR` or `LOG_DIR` is refused, and other pages can no longer show the portal in a frame.
+- **1.46.0** — the config portal does not start while `portal.sessionSecret` is still the example value. After the upgrade every browser signs in to the portal once, and each phone must tap **Disconnect** and sign in again in the app before it gets push notifications. A Telegram group where you send the bot commands or answer 2FA prompts needs `allowedUserIds`, a data or log path that contains `..` or lies outside `ACTUAL_DATA_DIR` or `LOG_DIR` is refused, and other pages can no longer show the portal in a frame.
 - **1.42.12** — `PORTAL_TRUST_PROXY` no longer accepts a proxy hop count. Deployments running the config portal behind a reverse proxy with `PORTAL_TRUST_PROXY=1` (the value previously recommended for `tailscale serve`) must name the proxy's address instead, e.g. `loopback`. Left unchanged the portal still runs, but it credits every request to the proxy, so all callers share one rate-limit bucket and one busy device can lock everyone out of login.
 
 ---

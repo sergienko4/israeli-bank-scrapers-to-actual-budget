@@ -124,7 +124,11 @@ A device that an earlier release registered records no sign-in, so the first
 portal start after the upgrade drops all of them and logs
 `Dropped <n> push device(s) whose sign-in ended`. Until a phone registers
 again, it gets no push notification, OTP requests included. The app
-registers when it signs in, not when it opens.
+registers when it signs in, not when it opens. If the portal cannot change
+`devices.json`, it logs `Could not drop the push devices of ended sign-ins`
+with the reason and keeps every device, so the importer still notifies
+them. Fix what the log names, such as the permissions of the file or its
+directory, and the portal drops them at its next check.
 
 **What to do:** upgrade the importer and the portal together, because an
 earlier importer cannot read the device list that 1.46.0 writes and sends
@@ -143,9 +147,9 @@ back, 1.46.0 drops the devices that the earlier release registered, so tap
 
 **Affects:** deployments whose `actual.init.dataDir` (default `./data`) is
 not inside `ACTUAL_DATA_DIR`, or whose `logConfig.logDir` (default `./logs`)
-is not inside `LOG_DIR`. The bases default to `./data` and `./logs` too
-(`/app/data` and `/app/logs` in the image), and the shipped examples stay
-inside them.
+is not inside `LOG_DIR`, or where either path contains `..`. The bases
+default to `./data` and `./logs` too (`/app/data` and `/app/logs` in the
+image), and the shipped examples stay inside them.
 
 An earlier release used any path. 1.46.0 resolves each path, symlinks
 included, and refuses one that contains `..` or leads outside its base:
