@@ -272,6 +272,7 @@ If a security vulnerability is discovered in a released version:
 - ✅ Config file not baked into image
 - ✅ Read-only config mount supported (`:ro`)
 - ✅ Credentials never logged
+- ✅ Imported transactions never logged (the Actual Budget API runs with `verbose: false`)
 - ✅ `.gitignore` prevents credential commits
 - ✅ Comprehensive input validation (UUIDs, URLs, dates, emails)
 

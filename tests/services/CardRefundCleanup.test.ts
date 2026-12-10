@@ -120,10 +120,10 @@ describe('runCardRefundCleanup', () => {
     expect(await runCardRefundCleanup(configWith({}), false)).toBe(1);
   });
 
-  it('connects with the configured credentials and budget', async () => {
+  it('connects with the configured credentials and budget, with API logging off', async () => {
     await runCardRefundCleanup(configWith({}), false);
 
-    expect(mockApi.init).toHaveBeenCalledWith(ACTUAL_SECTION.init);
+    expect(mockApi.init).toHaveBeenCalledWith({ ...ACTUAL_SECTION.init, verbose: false });
     expect(mockApi.downloadBudget).toHaveBeenCalledWith('sync-1', { password: undefined });
   });
 

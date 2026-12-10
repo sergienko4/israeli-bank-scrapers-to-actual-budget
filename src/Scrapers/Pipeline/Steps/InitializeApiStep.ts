@@ -3,8 +3,8 @@
  * Connects in local mode (E2E) or server mode based on environment.
  */
 
-import type { IPipelineContext, PipelineStep, Procedure } from '../Index.js';
-import { fail, succeed } from '../Index.js';
+import type { ActualInitOptions, IPipelineContext, PipelineStep, Procedure } from '../Index.js';
+import { fail, quietInitOptions, succeed } from '../Index.js';
 
 /**
  * Opaque result type for Actual API calls whose return value is discarded.
@@ -15,7 +15,7 @@ export type ApiSideEffect = Promise<void>;
 /** Shape of the Actual API init/load dependency. */
 export interface IActualApiLocal {
   readonly init: (
-    opts: Record<string, string>
+    opts: ActualInitOptions
   ) => Promise<object>;
   readonly loadBudget: (
     id: string
@@ -99,7 +99,8 @@ async function initLocal(
     ctx.logger.info(
       'Initializing Actual Budget (local mode)...'
     );
-    await api.init({ dataDir: ctx.config.actual.init.dataDir });
+    const initOptions = quietInitOptions({ dataDir: ctx.config.actual.init.dataDir });
+    await api.init(initOptions);
     await api.loadBudget(budgetId);
     return apiInitialized(ctx);
   } catch (err) {
@@ -144,7 +145,8 @@ async function connectAndDownload(
   const { dataDir, serverURL, password } =
     ctx.config.actual.init;
   ctx.logger.info('Connecting to Actual Budget...');
-  await api.init({ dataDir, serverURL, password });
+  const initOptions = quietInitOptions({ dataDir, serverURL, password });
+  await api.init(initOptions);
   const downloadOpts: { password?: string } = {};
   const budgetPw = ctx.config.actual.budget.password;
   if (budgetPw) { downloadOpts.password = budgetPw; }
