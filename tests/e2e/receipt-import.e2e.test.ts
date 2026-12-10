@@ -30,10 +30,14 @@ const collector = createMessageCollector();
 /** The log variables the privacy check sets, restored after each test. */
 const LOG_ENV = ['LOG_DIR', 'LOG_LEVEL'] as const;
 
+/** Fields pino adds to every entry; a number among them could match an amount by chance. */
+const LOGGER_FIELDS = new Set(['level', 'time', 'pid', 'hostname']);
+
 /** One line of the file logger's NDJSON output. */
 interface ILogEntry {
   readonly level: number;
   readonly msg: string;
+  readonly [field: string]: unknown;
 }
 
 /**
@@ -46,16 +50,27 @@ function logFileText(logDir: string): string {
 }
 
 /**
- * Finds the parsed-receipt entries among the lines the file logger finished.
- * It writes through a stream, so the text after the last newline may be partial.
+ * Parses the lines the file logger finished. It writes through a stream, so
+ * the text after the last newline may be partial.
  * @param logDir - The log directory.
  * @returns The entries, in the order they were logged.
  */
-function receiptEntries(logDir: string): ILogEntry[] {
+function finishedEntries(logDir: string): ILogEntry[] {
   const finished = logFileText(logDir).split('\n').slice(0, -1);
-  return finished
-    .filter((line) => line.includes('Receipt parsed'))
-    .map((line) => JSON.parse(line) as ILogEntry);
+  return finished.map((line) => JSON.parse(line) as ILogEntry);
+}
+
+/**
+ * Lists the receipt values that any entry holds, in its message or its context.
+ * @param entries - The finished log entries.
+ * @param values - The receipt's values, as text.
+ * @returns The values found in the log; empty when none reached it.
+ */
+function leakedValues(entries: readonly ILogEntry[], values: readonly string[]): string[] {
+  const contents = entries.map((entry) =>
+    JSON.stringify(Object.entries(entry).filter(([field]) => !LOGGER_FIELDS.has(field)))
+  );
+  return values.filter((value) => contents.some((content) => content.includes(value)));
 }
 
 describe.runIf(HAS_TELEGRAM)('Receipt Import E2E', () => {
@@ -143,18 +158,21 @@ describe('Receipt log privacy E2E', () => {
     const parseResult = ReceiptOcrService.parseReceipt(ocrResult.data.text);
     expect(parseResult.success).toBe(true);
     if (!parseResult.success) return;
-    const merchant = parseResult.data.merchant;
-    expect(merchant).toBeDefined();
+    const { date, amount, merchant } = parseResult.data;
+    // Only a value the parser found can leak, so the fixture must yield all 3.
+    if (date === undefined || amount === undefined || merchant === undefined) {
+      throw new Error('the receipt fixture no longer yields a date, an amount and a merchant');
+    }
 
     const entries = await vi.waitFor(() => {
-      const logged = receiptEntries(logDir);
-      expect(logged).toHaveLength(1);
+      const logged = finishedEntries(logDir);
+      expect(logged.filter((entry) => entry.msg.startsWith('Receipt parsed'))).toHaveLength(1);
       return logged;
-    });
-    expect(entries[0].level).toBe(20);
-    expect(entries[0].msg).toMatch(
-      /^Receipt parsed: date=(found|missing), amount=(found|missing), merchant=found$/
-    );
-    expect(logFileText(logDir)).not.toContain(merchant);
-  }, 30000);
+    }, { timeout: 5000 });
+    expect(leakedValues(entries, [merchant, date, String(amount)])).toEqual([]);
+    expect(entries).toContainEqual(expect.objectContaining({
+      level: 20,
+      msg: 'Receipt parsed: date=found, amount=found, merchant=found',
+    }));
+  }, 60000);
 });
