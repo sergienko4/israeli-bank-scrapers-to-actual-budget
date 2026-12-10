@@ -10,14 +10,20 @@
  * still print.
  */
 
-/** Settings for a budget the API opens from its data directory. */
+/** Settings for a budget the API opens from its data directory only. */
 export interface ILocalConnection {
   /** Directory where the API keeps budget files. */
   readonly dataDir: string;
+  /** Absent: a local budget has no server. */
+  readonly serverURL?: undefined;
+  /** Absent: a local budget has no server password. */
+  readonly password?: undefined;
 }
 
 /** Settings for a budget the API also syncs with an Actual server. */
-export interface IServerConnection extends ILocalConnection {
+export interface IServerConnection {
+  /** Directory where the API keeps budget files. */
+  readonly dataDir: string;
   /** URL of the Actual Budget server. */
   readonly serverURL: string;
   /** Actual Budget server password. */
@@ -30,12 +36,12 @@ export type ActualInitOptions = (ILocalConnection | IServerConnection) & {
 };
 
 /**
- * Adds `verbose: false` to a connection's settings, overriding any value they carry.
+ * Adds `verbose: false` to a connection's settings, replacing any value they carry.
  * @param connection - The data directory, plus the server URL and password in server mode.
  * @returns The same settings, with the API's info and debug logging off.
  */
-export default function quietInitOptions<T extends ILocalConnection>(
+export default function quietInitOptions<T extends ILocalConnection | IServerConnection>(
   connection: T
-): T & { readonly verbose: false } {
+): Omit<T, 'verbose'> & { readonly verbose: false } {
   return { ...connection, verbose: false };
 }
