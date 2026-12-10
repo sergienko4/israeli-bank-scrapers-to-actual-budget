@@ -9,7 +9,13 @@ the new image.
 
 ---
 
-## Next release — Telegram group chats need `allowedUserIds`
+## 1.46.0 — Portal sign-ins, push devices, data paths and Telegram groups
+
+**Affects:** deployments that run the config portal, send push notifications
+to the mobile app, set their own data or log directory, or use a Telegram
+group chat. Each section below names who it affects.
+
+### Telegram group chats need `allowedUserIds`
 
 **Affects:** deployments whose Telegram `chatId` is a group (it starts with
 `-`) and that send the bot commands or answer 2FA prompts there. A personal
@@ -41,9 +47,128 @@ bots' messages, so no working setup loses its code.
 **Rollback:** an earlier release ignores `allowedUserIds`, so any group
 member can control the bot again.
 
+### The portal refuses the example session secret
+
+**Affects:** deployments that run the portal with `portal.sessionSecret` in
+`credentials.json` still set to `long_random_string_for_cookie_signing`, the
+value in `credentials.json.example`.
+
+The example value is public, so 1.46.0 treats it as a weak secret. The portal
+does not start and logs
+`Portal: set a strong portal.sessionSecret (>=16 chars) in credentials.json`.
+The importer still starts.
+
+**What to do:** when you upgrade, set `portal.sessionSecret` to a new random
+value, for example the output of `openssl rand -hex 32`. Changing it signs
+every browser and every phone out, so each phone must sign in again in the
+app.
+
+**Rollback:** an earlier release accepts the new value too, so keep it.
+
+### Every browser signs in to the portal again
+
+**Affects:** deployments that run the portal.
+
+Signing out of the portal now ends the session on the server, so a copy of
+the cookie stops working too. At its first start, 1.46.0 signs out every
+browser session that an earlier release issued, so each browser shows the
+sign-in page once. Phones stay signed in to the app.
+
+The portal keeps this state in two new files on the data volume,
+`session-epoch.json` and `session-revocations.json`, in `/app/data` unless
+`SESSION_EPOCH_PATH` or `SESSION_REVOCATIONS_PATH` names another absolute
+path. If `session-epoch.json` is lost while `session-revocations.json`
+remains, the portal does not start and logs
+`Portal cannot start: Session epoch store is missing after deployment`.
+To keep browsers signed in, restore only `session-epoch.json` from a backup
+and keep the current `session-revocations.json`, so that recent sign-outs
+still count. Or delete both files to sign every browser out. Phones stay
+signed in either way.
+
+**What to do:** sign in once in each browser.
+
+**Rollback:** an earlier release ignores both files, so sign-outs made under
+1.46.0 stop counting. A copy of a cookie signed out under 1.46.0 works again
+until it expires, 12 hours after its sign-in. A phone signed out of the app
+under 1.46.0 stays signed out, but an access token issued to it before the
+sign-out works until it expires, 15 minutes by default. If you ended a
+sign-in because a device was lost or a cookie or token leaked, change
+`portal.sessionSecret` to a new random value of at least 16 characters before
+you start the earlier release; every browser and every phone must then sign
+in again. After you upgrade back, a browser that signed in under the earlier
+release signs in once more.
+
+### Phones register for push notifications again
+
+**Affects:** deployments that send push notifications to the mobile app.
+
+A push device now records the sign-in that registered it, and the portal
+drops the device when that sign-in ends (see
+[When a device is dropped](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/configuration/portal.md#when-a-device-is-dropped)).
+A device that an earlier release registered records no sign-in, so the first
+portal start after the upgrade drops all of them and logs
+`Dropped <n> push device(s) whose sign-in ended`. Until a phone registers
+again, it gets no push notification, OTP requests included. The app
+registers when it signs in, not when it opens.
+
+**What to do:** upgrade the importer and the portal together, because an
+earlier importer cannot read the device list that 1.46.0 writes and sends
+no push. Then, on each phone, tap **Disconnect** in the app and sign in
+again. The phone then shows under **Push devices** in the portal's
+**Portal** section.
+
+**Rollback:** an earlier release cannot read the devices that 1.46.0 saved,
+so a phone gets no push until you tap **Disconnect** and sign in again on
+it. The first time that release saves the device list, it moves the 1.46.0
+file aside as `devices.json.quarantined-<time>-<id>`. After you upgrade
+back, 1.46.0 drops the devices that the earlier release registered, so tap
+**Disconnect** and sign in again on each phone once more.
+
+### Data and log paths must stay inside their base directories
+
+**Affects:** deployments whose `actual.init.dataDir` (default `./data`) is
+not inside `ACTUAL_DATA_DIR`, or whose `logConfig.logDir` (default `./logs`)
+is not inside `LOG_DIR`. The bases default to `./data` and `./logs` too
+(`/app/data` and `/app/logs` in the image), and the shipped examples stay
+inside them.
+
+An earlier release used any path. 1.46.0 resolves each path, symlinks
+included, and refuses one that contains `..` or leads outside its base:
+
+- A refused data path stops the import with
+  `actual.init.dataDir is outside the allowed data directory`.
+- A refused log path sends the log only to the container output, with the
+  warning `Log files unavailable, using stdout only`. The Telegram `/logs`
+  command then answers that file logs are unavailable.
+
+**What to do:** move the directory under its base, or set `ACTUAL_DATA_DIR`
+or `LOG_DIR` to the directory that `dataDir` or `logDir` names, or to a
+parent of it. Write `dataDir` and `logDir` without `..`, for example as
+absolute paths. Set `ACTUAL_DATA_DIR` on the importer and the portal alike.
+See
+[Data-directory allow-list](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/configuration/actual.md#data-directory-allow-list).
+
+**Rollback:** an earlier release accepts any path again.
+
+### Other pages can no longer show the portal in a frame
+
+**Affects:** deployments that show the portal inside another page, such as
+a dashboard `iframe`.
+
+Portal pages and answers now carry `X-Frame-Options: DENY` and the policy
+`frame-ancestors 'none'`, so a browser refuses to show the portal in a
+frame. This stops another page from steering a click onto the signed-in
+portal (clickjacking).
+
+**What to do:** open the portal in its own tab, or link to it instead of
+framing it. A reverse proxy may add its own `Content-Security-Policy`, but
+it must keep the portal's.
+
+**Rollback:** an earlier release can be shown in a frame again.
+
 ---
 
-## Next release — Hapoalim re-enrolls its app device (scraper 10.1.0)
+## 1.45.3 — Hapoalim re-enrolls its app device (scraper 10.1.0)
 
 **Affects:** deployments with a Hapoalim entry in `banks`. No other bank is
 affected, and no configuration change is required.

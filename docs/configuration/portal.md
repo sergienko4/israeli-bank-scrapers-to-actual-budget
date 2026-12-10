@@ -671,10 +671,11 @@ curl -s http://127.0.0.1:8080/api/devices -H "authorization: Bearer $TOKEN"
 - `familyId` names the app sign-in that registered the device. It is `null`
   when no app sign-in did, as for a browser session or a `/auth/token` bearer.
 - `registeredAt` is when the device registered, by the host clock, in epoch
-  milliseconds. It is `0` for a device that an older release registered. A
-  device that registers again gets a new time and moves to the end of the
-  list. The list keeps registration order even if the clock was set back
-  between registrations, so the times may not ascend.
+  milliseconds. It is `0` for a device that a release before 1.46.0
+  registered, which the portal drops at its next check. A device that
+  registers again gets a new time and moves to the end of the list. The list
+  keeps registration order even if the clock was set back between
+  registrations, so the times may not ascend.
 
 `DELETE /api/devices/<id>` removes the device with that id. It answers `200`
 with `{"ok":true}`, `404` when no device has that id, and `400` when the id is
@@ -707,6 +708,12 @@ The portal drops a device on its own:
   each config save through the portal, and before an authorized API request
   when the last check started 15 minutes ago or more, or when no check has
   completed under the current sign-in settings.
+- **At the first check after an upgrade from a release before 1.46.0**, for
+  every device that release registered: it records no sign-in, so the portal
+  cannot tell whether that sign-in still holds. The first check runs at
+  startup, so on each phone, tap **Disconnect** in the app and sign in again
+  to register it; see
+  [Upgrading](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/UPGRADING.md#phones-register-for-push-notifications-again).
 
 Until that check runs, imports still notify the phone, so with no API traffic
 it is notified until the portal restarts or saves its config. Sign-in settings changed by hand in the config files take effect only
