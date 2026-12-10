@@ -40,19 +40,23 @@ afterAll(() => { temp.cleanup(); });
 
 describe.runIf(hasDockerImage())('Import log privacy E2E', () => {
   it.runIf(HAS_BUDGET)('imports without printing the imported transactions', () => {
-    const configPath = writeTempConfig('log-privacy', createBaseConfig());
+    const config = createBaseConfig();
+    // Setup dates the mock transactions 3 to 8 days ago; a 30-day window imports
+    // every one, so each description checked below has passed through the API.
+    config.banks.e2eTestBank.daysBack = 30;
+    const configPath = writeTempConfig('log-privacy', config);
     temp.track(configPath);
+    const descriptions = mockDescriptions();
 
     const result = runImporterDocker({
       configPath, mockScraperFile: MOCK_RESULT, budgetId: findBudgetId()!,
     });
 
     expect(result.exitCode).toBe(0);
-    expect(result.output).toMatch(/Importing [1-9]\d* transactions/);
+    expect(descriptions).not.toHaveLength(0);
+    expect(result.output).toContain(`Importing ${String(descriptions.length)} transactions`);
     expect(result.output).toContain('Import process completed');
+    expect(descriptions.filter((description) => result.output.includes(description))).toEqual([]);
     expect(result.output).not.toContain('Debug data for the operations');
-    for (const description of mockDescriptions()) {
-      expect(result.output).not.toContain(description);
-    }
   });
 });
