@@ -22,6 +22,7 @@ const FIXTURES = getFixturesDir();
 const E2E_TARGET = { actualAccountId: 'e2e00000-0000-0000-0000-000000000001', reconcile: false, accounts: 'all' as const };
 const E2E_BUDGET = 'e2e-test-budget-dummy';
 const FOREIGN_PHONE = '+447700900123';
+const HAS_BUDGET = !!findBudgetId();
 const temp = createTempFileTracker();
 
 afterAll(() => { temp.cleanup(); });
@@ -47,9 +48,8 @@ describe.runIf(hasDockerImage())('Config Validation E2E', () => {
       expect(result.output).toContain('Starting Israeli Bank Importer');
     });
 
-    it('imports with ACTUAL_DATA_DIR when dataDir points outside it, without logging the path', () => {
-      const budgetId = findBudgetId();
-      if (!budgetId) return; // needs the generated local budget
+    it.runIf(HAS_BUDGET)('imports with ACTUAL_DATA_DIR when dataDir points outside it, without logging the path', () => {
+      const budgetId = findBudgetId()!;
       const outsideDataDir = '/tmp/outside-data';
       const config = createBaseConfig();
       config.actual.init.dataDir = outsideDataDir;
