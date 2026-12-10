@@ -272,7 +272,11 @@ If a security vulnerability is discovered in a released version:
 - ✅ Config file not baked into image
 - ✅ Read-only config mount supported (`:ro`)
 - ✅ Credentials never logged
-- ✅ Imported transactions never logged (the Actual Budget API runs with `verbose: false`)
+- ✅ The Actual Budget API runs with `verbose: false`, so it doesn't print the
+  transactions it imports. Two commands print transaction details to the log on
+  purpose, for you to review: a dry run (`DRY_RUN=true` or the bot's
+  `/preview`) shows sample transactions, and `--cleanup-card-refunds` lists
+  each row it would delete.
 - ✅ `.gitignore` prevents credential commits
 - ✅ Comprehensive input validation (UUIDs, URLs, dates, emails)
 
