@@ -2501,6 +2501,7 @@ describe('privileged jobs run no package code', () => {
     'dependabot-auto-merge.yml:automerge',
     'dependabot-meta-render.yml:push',
     'dependency-bump.yml:publish',
+    'docs.yml:deploy',
     'lockfile-refresh.yml:refresh',
     'release-please.yml:release-please',
     'release-please.yml:update-badge',
@@ -2521,8 +2522,12 @@ describe('privileged jobs run no package code', () => {
     ['the whole secrets context after a quoted brace', { env: { T: "${{ format('}}', toJSON(secrets)) }}" } }, {}],
     ['RELEASE_TOKEN in the workflow env', {}, { env: { T: '${{ secrets.RELEASE_TOKEN }}' } }],
     ['packages: write', { permissions: { packages: 'write' } }, {}],
+    ['contents: write', { permissions: { contents: 'write' } }, {}],
+    ['id-token: write', { permissions: { 'id-token': 'write' } }, {}],
+    ['pages: write', { permissions: { pages: 'write' } }, {}],
     ['write-all', { permissions: 'write-all' }, {}],
     ['packages: write in the workflow', {}, { permissions: { packages: 'write' } }],
+    ['pages: write in the workflow', {}, { permissions: { pages: 'write' } }],
     ['write-all in the workflow', {}, { permissions: 'write-all' }],
   ])('treats a job that holds %s as privileged', (_case, job, workflow) => {
     expect(guard({ steps: [{ run: 'npm ci' }], ...job }, workflow)).toEqual({ 'w.yml:j': ['npm ci'] });
@@ -2547,6 +2552,7 @@ describe('privileged jobs run no package code', () => {
     ['a longer name that starts with a guarded one', { env: { T: '${{ secrets.RELEASE_TOKEN_OLD }}' } }],
     ['the word secrets outside an expression', { env: { T: 'no secrets here' }, steps: [{ name: 'Scan for secrets', run: 'npm ci' }] }],
     ['packages: read', { permissions: { packages: 'read' } }],
+    ['read-all', { permissions: 'read-all' }],
     ['no secret', {}],
   ])('leaves a job that holds %s alone', (_case, job) => {
     expect(guard({ steps: [{ run: 'npm ci' }], ...job })).toEqual({});

@@ -12,6 +12,12 @@ name: Deploy Docs Site
 # The build runs in ~3 minutes; we deliberately do not use a `paths` filter
 # because release tags pushed by release-please touch CHANGELOG/manifest at
 # the repo root (not docs/), which would skip the deploy at release time.
+#
+# Jobs:
+#   - build: installs the npm and pip packages, runs TypeDoc and MkDocs, and
+#     uploads the site as the Pages artifact, with a token that can only read.
+#   - deploy: holds the only Pages and OIDC scopes and runs no package code,
+#     just actions/deploy-pages on that artifact.
 on:
   push:
     branches:
@@ -20,11 +26,10 @@ on:
       - 'v*'
   workflow_dispatch:
 
-# Required for GitHub Pages deployment
+# Read-only by default. The deploy job's own permissions replace these, so it
+# holds only the Pages and OIDC scopes, not even contents: read.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 # Only one deployment at a time; cancel in-progress if a new tag fires
 concurrency:
@@ -32,16 +37,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    name: Publish to GitHub Pages
+  build:
+    name: Build docs site
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: ./.github/actions/ci/setup
 
@@ -71,6 +75,18 @@ jobs:
         with:
           path: site
 
+  deploy:
+    name: Publish to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
