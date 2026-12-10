@@ -165,6 +165,24 @@ describe('AppRefreshRoutes', () => {
     expect(tokens.list()).toHaveLength(0);
   });
 
+  it.each([
+    ['/auth/app/refresh', 400],
+    ['/auth/app/revoke', 200],
+  ])('ends a sign-in when %s gets a spent token back after another sign-in let it go', async (url, status) => {
+    const token = issueToken();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + 30 * DAY_MS);
+    const rotated = await post('/auth/app/refresh', { refreshToken: token });
+    expect(rotated.statusCode).toBe(200);
+    vi.setSystemTime(Date.now() + 31 * DAY_MS);
+    issueToken({ deviceName: 'iPhone' });
+    const replay = await post(url, { refreshToken: token });
+    expect(replay.statusCode).toBe(status);
+    const successor = await post('/auth/app/refresh', { refreshToken: rotated.json().refreshToken });
+    expect(successor.statusCode).toBe(400);
+    expect(tokens.list().map((record) => record.deviceName)).toEqual(['iPhone']);
+  });
+
   it('re-grants a rotated token presented again within the overlap', async () => {
     const token = issueToken();
     const first = await post('/auth/app/refresh', { refreshToken: token });

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -58,9 +58,10 @@ describe('AppTokenStore', () => {
   });
 
   describe('issue', () => {
-    it('returns a base64url token and a loggable record id', () => {
+    it('returns a token naming its sign-in and a loggable record id', () => {
       const issued = store.issue(GRANT, NOW);
-      expect(issued.token).toMatch(/^[A-Za-z0-9\-_]{43}$/);
+      expect(issued.token).toMatch(/^[\da-f-]{36}\.[\w-]{43}$/);
+      expect(issued.token.startsWith(`${issued.record.familyId}.`)).toBe(true);
       expect(issued.record.id).toMatch(/^[A-Za-z0-9\-_]{22}$/);
       expect(issued.record.deviceName).toBe('Pixel 8');
     });
@@ -119,6 +120,7 @@ describe('AppTokenStore', () => {
       expect(isSuccess(result)).toBe(true);
       if (!isSuccess(result)) return;
       expect(result.data.token).not.toBe(issued.token);
+      expect(result.data.token.startsWith(`${issued.record.familyId}.`)).toBe(true);
       expect(result.data.record.familyId).toBe(issued.record.familyId);
       expect(result.data.record.deviceName).toBe('Pixel 8');
     });
@@ -162,6 +164,44 @@ describe('AppTokenStore', () => {
       expect(store.list(PAST_OVERLAP)).toHaveLength(0);
     });
 
+    it('revokes the family when a retired token is replayed after its expiry', () => {
+      const first = store.issue(GRANT, NOW);
+      const second = store.rotate(first.token, NOW + 1000);
+      if (!isSuccess(second)) throw new Error('expected rotation to succeed');
+      const late = first.record.expiresAt + 1;
+      const replay = store.rotate(first.token, late);
+      if (!isFail(replay)) throw new Error('expected the replay to be refused');
+      expect(replay.status).toBe('reused');
+      expect(replay.details).toEqual(['revoked=1']);
+      expect(isFail(store.rotate(second.data.token, late + 1))).toBe(true);
+    });
+
+    it('reads a spent token of a sign-in that has ended as unknown, and saves nothing', () => {
+      const first = store.issue(GRANT, NOW);
+      store.rotate(first.token, NOW + 1000);
+      store.revokeFamily(first.record.familyId, NOW + 2000);
+      const before = readFileSync(file, 'utf8');
+      const replay = store.rotate(first.token, first.record.expiresAt + 1);
+      expect(isFail(replay) && replay.message).toBe('Unknown refresh token');
+      expect(readFileSync(file, 'utf8')).toBe(before);
+    });
+
+    it.each<[string, (familyId: string, secret: string) => string]>([
+      ['an untagged token, as earlier releases issued', (_familyId, secret) => secret],
+      ['a longer secret', (familyId, secret) => `${familyId}.${secret}A`],
+      ['a shorter secret', (familyId, secret) => `${familyId}.${secret.slice(1)}`],
+      ['text before the tag', (familyId, secret) => `x${familyId}.${secret}`],
+      ['text after the secret', (familyId, secret) => `${familyId}.${secret}.${secret}`],
+      ['another separator', (familyId, secret) => `${familyId}:${secret}`],
+      ['a secret outside base64url', (familyId) => `${familyId}.${'+'.repeat(43)}`],
+    ])('reads %s naming a live sign-in as unknown', (_shape, forge) => {
+      const issued = store.issue(GRANT, NOW);
+      const token = forge(issued.record.familyId, 'A'.repeat(43));
+      const result = store.rotate(token, NOW + 1000);
+      expect(isFail(result) && result.message).toBe('Unknown refresh token');
+      expect(store.list(NOW + 1000)).toHaveLength(1);
+    });
+
     it('locks out the thief and the victim alike after a replay', () => {
       const first = store.issue(GRANT, NOW);
       const second = store.rotate(first.token, NOW + 1000);
@@ -202,14 +242,17 @@ describe('AppTokenStore', () => {
       expect(readFileSync(file, 'utf8')).toBe(before);
     });
 
-    it('never consults the gate for a replay, which still revokes the family', () => {
+    it.each([
+      ['once its overlap has passed', PAST_OVERLAP],
+      ['after its own expiry', NOW + DEFAULT_REFRESH_TTL_DAYS * DAY_MS + 1],
+    ])('never consults the gate for a replay %s, which still revokes the family', (_when, at) => {
       const first = store.issue(GRANT, NOW);
       store.rotate(first.token, NOW + 1000);
       const gate = vi.fn(refuse);
-      const replay = store.rotateWith(first.token, { gate, now: PAST_OVERLAP });
+      const replay = store.rotateWith(first.token, { gate, now: at });
       expect(isFail(replay) && replay.status).toBe('reused');
       expect(gate).not.toHaveBeenCalled();
-      expect(store.list(PAST_OVERLAP)).toHaveLength(0);
+      expect(store.list(at)).toHaveLength(0);
     });
   });
 
@@ -418,13 +461,13 @@ describe('AppTokenStore', () => {
       expect(store.list(rotatedAt + ROTATION_OVERLAP_MS)).toEqual([again.data.record]);
     });
 
-    it('reads a token rotated near its expiry as unknown once the overlap has passed', () => {
+    it('revokes the family of a token rotated near its expiry once the overlap has passed', () => {
       const first = store.issue(GRANT, NOW);
       const rotatedAt = first.record.expiresAt - 1000;
       store.rotate(first.token, rotatedAt);
       const late = store.rotate(first.token, rotatedAt + ROTATION_OVERLAP_MS + 1);
-      expect(isFail(late) && late.message).toBe('Unknown refresh token');
-      expect(store.list(rotatedAt + ROTATION_OVERLAP_MS + 1)).toHaveLength(1);
+      expect(isFail(late) && late.status).toBe('reused');
+      expect(store.list(rotatedAt + ROTATION_OVERLAP_MS + 1)).toHaveLength(0);
     });
 
     it('refuses every token of a sign-in the file shows holding two unused tokens', () => {
@@ -592,6 +635,16 @@ describe('AppTokenStore', () => {
       expect(store.list(NOW)).toHaveLength(1);
     });
 
+    it('ends the sign-in of a spent token the file no longer holds', () => {
+      const first = store.issue(GRANT, NOW);
+      const second = store.rotate(first.token, NOW + 1000);
+      if (!isSuccess(second)) throw new Error('expected rotation to succeed');
+      const late = first.record.expiresAt + 1;
+      store.prune(late);
+      expect(store.revokeByToken(first.token, late)).toBe(false);
+      expect(store.list(late)).toHaveLength(0);
+    });
+
     it('reports a refresh token past its expiry as not live', () => {
       const issued = store.issue(GRANT, NOW);
       const later = NOW + 61 * 24 * 60 * 60 * 1000;
@@ -663,6 +716,16 @@ describe('AppTokenStore', () => {
         target.rotate(issued.token, NOW + 1000);
         target.rotate(issued.token, PAST_OVERLAP);
       }],
+      ['a refresh token replayed after its expiry', (target: AppTokenStore, issued: IIssuedToken): void => {
+        target.rotate(issued.token, NOW + 1000);
+        target.rotate(issued.token, issued.record.expiresAt + 1);
+      }],
+      ['a sign-out by a spent token the file no longer holds',
+        (target: AppTokenStore, issued: IIssuedToken): void => {
+          target.rotate(issued.token, NOW + 1000);
+          target.prune(issued.record.expiresAt + 1);
+          target.revokeByToken(issued.token, issued.record.expiresAt + 1);
+        }],
     ])('names, once, the family ended by %s', (_how, end) => {
       const onFamilyRevoked = vi.fn();
       const hooked = new AppTokenStore(createNodeFileSystem(), file, { onFamilyRevoked });
@@ -688,6 +751,7 @@ describe('AppTokenStore', () => {
       hooked.issue(GRANT, NOW);
       hooked.revoke('nope', NOW);
       hooked.revokeByToken('never-issued', NOW);
+      hooked.revokeByToken(`${randomUUID()}.${'A'.repeat(43)}`, NOW);
       expect(onFamilyRevoked).not.toHaveBeenCalled();
     });
 
