@@ -11,9 +11,11 @@
  * for the head, a run that cannot name its pull request, a decision lock
  * that lets a stale run cancel the current head's waiting run, a rebase
  * queue stalled by one pull request it cannot read, and a push to main that
- * regenerates a refresh main has not moved past, or one from a fork. The
- * last suite reads every workflow and refuses package code in any job that
- * can read a release secret or write packages.
+ * regenerates a refresh main has not moved past, or one from a fork. Two
+ * suites read every workflow: one pins which jobs can write with the job
+ * token and refuses a checkout that leaves it in `.git/config` in any of
+ * them; the other refuses package code in any job that can read a release
+ * secret or write contents, id-token, packages or pages.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -26,6 +28,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { parse, stringify } from 'yaml';
 
 import { ALWAYS_AGE_EXEMPT, MIN_RELEASE_AGE_DAYS } from '../scripts/override-floor-logic.mjs';
+import { persistedTokenJobs, writeScopes } from './helpers/WorkflowPermissions.js';
 import { privilegeFindings } from './helpers/WorkflowPrivilege.js';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
@@ -2407,6 +2410,85 @@ describe('PR Pipeline audit decoupling', () => {
 
     expect(runStep(verdict, { env: { ...passing, R_BUILD: 'success' } }).status).toBe(0);
     expect(runStep(verdict, { env: { ...passing, R_BUILD: 'failure' } }).status).toBe(1);
+  });
+});
+
+describe('job token write scopes', () => {
+  const writes = { 'security-events': 'write' };
+  const checkout = { uses: 'actions/checkout@v7' };
+  const clean = { uses: 'actions/checkout@v7', with: { 'persist-credentials': false } };
+
+  /**
+   * Writes a workflow `w.yml` into the scratch repository.
+   * @param workflow - Workflow fields beside `on`.
+   */
+  function writeWorkflow(workflow: Readonly<Record<string, unknown>>): void {
+    mkdirSync(join(work, '.github/workflows'), { recursive: true });
+    writeFileSync(join(work, '.github/workflows/w.yml'), stringify({ on: 'push', ...workflow }));
+  }
+
+  it('lets only the jobs that deploy, publish, upload SARIF or post write with the job token on main', () => {
+    expect(writeScopes(ROOT)).toEqual({
+      'docs.yml:deploy': ['id-token', 'pages'],
+      'lockfile-refresh.yml:advisory': ['issues'],
+      'pr-status-watch.yml:reflect': ['pull-requests'],
+      'pr.yml:security': ['security-events'],
+      'pr.yml:trivy': ['security-events'],
+      'release.yml:build': ['packages'],
+      'release.yml:publish': ['packages'],
+      'stale.yml:stale': ['issues'],
+    });
+  });
+
+  it('leaves the job token out of every checkout of a job that can write on main', () => {
+    expect(persistedTokenJobs(ROOT)).toEqual([]);
+  });
+
+  it("reads a job's own permissions in place of its workflow's", () => {
+    const jobs = { own: { permissions: { contents: 'read' } }, inherits: {} };
+    writeWorkflow({ permissions: { contents: 'read', issues: 'write' }, jobs });
+
+    expect(writeScopes(work)).toEqual({ 'w.yml:inherits': ['issues'] });
+  });
+
+  it.each([
+    ['write-all', 'write-all', ['write-all']],
+    ['read-all', 'read-all', undefined],
+    ['an empty map', {}, undefined],
+    ['no permissions at either level', undefined, ['repository default']],
+  ])('reads %s as Actions grants it', (_case, permissions, expected) => {
+    writeWorkflow({ jobs: { j: { permissions } } });
+
+    expect(writeScopes(work)['w.yml:j']).toEqual(expected);
+  });
+
+  it('finds a job that can write and keeps the token on checkout, directly or through a local action', () => {
+    const local = { uses: './.github/actions/co' };
+    const fetching = { uses: 'actions/checkout@v7', with: { 'fetch-depth': 0 } };
+    mkdirSync(join(work, '.github/actions/co'), { recursive: true });
+    writeFileSync(join(work, '.github/actions/co/action.yml'), stringify({ runs: { using: 'composite', steps: [local, checkout] } }));
+    writeWorkflow({
+      jobs: {
+        direct: { permissions: writes, steps: [fetching] },
+        local: { permissions: writes, steps: [clean, local] },
+        clean: { permissions: writes, steps: [clean] },
+        reads: { permissions: { contents: 'read' }, steps: [checkout] },
+      },
+    });
+
+    expect(persistedTokenJobs(work)).toEqual(['w.yml:direct', 'w.yml:local']);
+  });
+
+  it('finds a job that can write and calls a reusable workflow of another repository, whose checkouts no file here shows', () => {
+    writeWorkflow({
+      jobs: {
+        remote: { permissions: writes, uses: 'octo/ci/.github/workflows/scan.yml@v1' },
+        local: { permissions: writes, uses: './.github/workflows/scan.yml' },
+        reads: { permissions: { contents: 'read' }, uses: 'octo/ci/.github/workflows/scan.yml@v1' },
+      },
+    });
+
+    expect(persistedTokenJobs(work)).toEqual(['w.yml:remote']);
   });
 });
 

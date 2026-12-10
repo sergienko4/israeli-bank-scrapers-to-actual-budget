@@ -11,10 +11,13 @@ on:
   push:
     branches: [main]
 
-# Workflow-wide default: read-only. Jobs that need more (CodeQL/Trivy
-# write SARIF, build/validate publish artifacts) override locally with
-# their own `permissions:` block. SonarCloud authenticates via its own
-# SONAR_TOKEN so no GITHUB_TOKEN write scope is needed there.
+# Workflow-wide default: read-only. Only the CodeQL and Trivy jobs, which
+# upload SARIF, override it with their own `permissions:` block, and they
+# check out with `persist-credentials: false` so no later step can read the
+# token from .git/config. Uploading or downloading an artifact of this run
+# needs no `actions` scope: the artifact actions authenticate with the
+# runner's runtime token, not the job token. SonarCloud authenticates with
+# its own SONAR_TOKEN.
 permissions:
   contents: read
 
@@ -23,10 +26,6 @@ jobs:
   build:
     name: Build & Audit
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      # actions/upload-artifact@v4+ uses the actions namespace.
-      actions: write
     # Test & Lint and E2E Tests wait for `dist`, not for the audit, so an
     # advisory on main fails this job without hiding a pull request's own
     # test, lint and E2E results.
@@ -80,11 +79,6 @@ jobs:
     # Runs once `dist` is uploaded, even when the audit after it fails.
     if: ${{ !cancelled() && needs.build.outputs.dist_ready == 'true' }}
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      # Downloads `dist` artifact + uploads `coverage-report` artifact
-      # via actions/{download,upload}-artifact (actions-namespace API).
-      actions: write
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/ci/setup
@@ -150,6 +144,8 @@ jobs:
       security-events: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: github/codeql-action/init@v4.39.5
         with:
           languages: javascript-typescript
@@ -166,6 +162,8 @@ jobs:
       security-events: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/docker/build-image
         with:
           tag: israeli-bank-importer:e2e
@@ -214,10 +212,6 @@ jobs:
     # this job; it needs only a passing Test & Lint.
     if: ${{ !cancelled() && needs.validate.result == 'success' }}
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      # Downloads `coverage-report` artifact published by validate.
-      actions: read
     env:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
       SONAR_ORG: ${{ secrets.SONAR_ORG }}
