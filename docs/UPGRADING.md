@@ -72,20 +72,35 @@ app.
 Signing out of the portal now ends the session on the server, so a copy of
 the cookie stops working too. At its first start, 1.46.0 signs out every
 browser session that an earlier release issued, so each browser shows the
-sign-in page once. Phones stay signed in to the app.
+sign-in page once. Phones stay signed in to the app unless you change
+`portal.sessionSecret`; for push notifications, see the next section.
 
-The portal keeps this state in two new files on the data volume,
-`session-epoch.json` and `session-revocations.json`, in `/app/data` unless
-`SESSION_EPOCH_PATH` or `SESSION_REVOCATIONS_PATH` names another absolute
-path. If `session-epoch.json` is lost while `session-revocations.json`
-remains, the portal does not start and logs
+The portal keeps this state in two new files, `session-epoch.json` and
+`session-revocations.json`, in `/app/data` unless `SESSION_EPOCH_PATH` or
+`SESSION_REVOCATIONS_PATH` names another absolute path. The portal does not
+start if it cannot create or read them. In Docker they sit on the data
+volume with the other state files.
+
+If `session-epoch.json` is lost while `session-revocations.json` remains,
+the portal does not start and logs
 `Portal cannot start: Session epoch store is missing after deployment`.
-To keep browsers signed in, restore only `session-epoch.json` from a backup
-and keep the current `session-revocations.json`, so that recent sign-outs
-still count. Or delete both files to sign every browser out. Phones stay
-signed in either way.
+Recover in one of two ways:
 
-**What to do:** sign in once in each browser.
+- Restore `session-epoch.json` from a copy that you know is current, and
+  keep the current `session-revocations.json`. Browsers and phones stay
+  signed in. A copy is out of date if anyone signed out of the portal after
+  it was taken, or if the portal failed to read `session-revocations.json`
+  since then. An out-of-date copy can let a signed-out browser session back
+  in, so if you are not sure, use the second way.
+- Stop the portal, delete both files, change `portal.sessionSecret`, and
+  start the portal. Every browser and every phone must then sign in again.
+  Without the new secret, a signed-out cookie can work again if the clock
+  was ever set back.
+
+**What to do:** sign in once in each browser. A portal that runs outside
+Docker needs a writable `/app/data`, or both variables set to absolute
+paths, before it starts on 1.46.0; see
+[Enable](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/configuration/portal.md#enable).
 
 **Rollback:** an earlier release ignores both files, so sign-outs made under
 1.46.0 stop counting. A copy of a cookie signed out under 1.46.0 works again

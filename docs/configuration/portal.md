@@ -89,8 +89,9 @@ export SESSION_REVOCATIONS_PATH="$PWD/data/session-revocations.json"
 Keep both files across restarts; they carry the durable logout state. Once the
 revocation file exists, losing the epoch file is treated as damage: the portal
 refuses to start rather than recreate a lower cutoff that could revive
-logged-out cookies. To reset every browser session, delete both files together,
-**rotate `portal.sessionSecret` in `credentials.json`**, and restart. Deleting
+logged-out cookies. To reset every session, stop the portal, delete both files
+together, **rotate `portal.sessionSecret` in `credentials.json`**, and start
+it again; every browser and every phone must then sign in again. Deleting
 the files alone is not enough after a clock rollback: a cookie issued and
 revoked before the reset can carry an `iat` newer than the recreated epoch, and
 the empty list cannot prove it was revoked. Rotating the secret makes every
@@ -701,6 +702,12 @@ The portal drops a device on its own:
   out, or the sign-in is revoked, as after a refresh-token replay. If the
   device file cannot be changed then, the sign-in still ends, and the device
   is dropped at the next check instead.
+- **At the first check after an upgrade from a release before 1.46.0**, for
+  every device that release registered: it records no sign-in, so the portal
+  cannot tell whether that sign-in still holds. The first check runs at
+  startup, so on each phone, tap **Disconnect** in the app and sign in again
+  to register it; see
+  [Upgrading](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/UPGRADING.md#phones-register-for-push-notifications-again).
 - **At the next check** when the portal's sign-in settings changed after the
   device registered (the password, the Google allow-list, the auth mode, or
   `portal.sessionSecret`, which applies only at a restart), or when the app
@@ -708,12 +715,6 @@ The portal drops a device on its own:
   each config save through the portal, and before an authorized API request
   when the last check started 15 minutes ago or more, or when no check has
   completed under the current sign-in settings.
-- **At the first check after an upgrade from a release before 1.46.0**, for
-  every device that release registered: it records no sign-in, so the portal
-  cannot tell whether that sign-in still holds. The first check runs at
-  startup, so on each phone, tap **Disconnect** in the app and sign in again
-  to register it; see
-  [Upgrading](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/UPGRADING.md#phones-register-for-push-notifications-again).
 
 Until that check runs, imports still notify the phone, so with no API traffic
 it is notified until the portal restarts or saves its config. Sign-in settings changed by hand in the config files take effect only
