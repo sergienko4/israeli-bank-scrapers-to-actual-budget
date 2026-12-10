@@ -10,11 +10,10 @@ import { getLogger } from '../Logger/Index.js';
 import type {
   IImporterConfig, Procedure} from '../Types/Index.js';
 import { fail, isFail, isSuccess, succeed } from '../Types/Index.js';
-import {
-validateActualConfig, validateBank,
-validateDataDirContainment, validateServerUrl} from './ConfigLoaderValidator.js';
+import { validateActualConfig, validateBank, validateServerUrl } from './ConfigLoaderValidator.js';
 import { DEFAULT_CONFIG_PATH } from './ConfigPath.js';
 import registerConfigSecrets from './ConfigSecretValues.js';
+import applyContainedDataDir from './ContainedDataDir.js';
 import deepMerge from './Loaders/ConfigMerger.js';
 import loadFromEnvironment from './Loaders/EnvLoader.js';
 import readJsonFile from './Loaders/JsonFileReader.js';
@@ -39,13 +38,16 @@ export class ConfigLoader implements IConfigLoader {
   }
 
   /**
-   * Loads, merges, and validates the full importer configuration.
+   * Loads, merges, and validates the full importer configuration, then points
+   * `actual.init.dataDir` inside ACTUAL_DATA_DIR.
    * @returns Procedure containing the validated IImporterConfig or a failure message.
    */
   public load(): Procedure<IImporterConfig> {
     const merged = this.mergeWithEnvOverrides();
     if (isFail(merged)) return merged;
-    return ConfigLoader.validate(merged.data);
+    const validated = ConfigLoader.validate(merged.data);
+    if (isFail(validated)) return validated;
+    return applyContainedDataDir(validated.data);
   }
 
   /**
@@ -54,6 +56,18 @@ export class ConfigLoader implements IConfigLoader {
    */
   public loadRaw(): Procedure<IImporterConfig> {
     return this.mergeWithEnvOverrides();
+  }
+
+  /**
+   * Loads and merges config without running validation, with
+   * `actual.init.dataDir` pointed inside ACTUAL_DATA_DIR — for callers that
+   * open the Actual API on unvalidated config.
+   * @returns Procedure with the config, or a failure message.
+   */
+  public loadRawWithContainedDataDir(): Procedure<IImporterConfig> {
+    const merged = this.mergeWithEnvOverrides();
+    if (isFail(merged)) return merged;
+    return applyContainedDataDir(merged.data);
   }
 
   /**
@@ -180,6 +194,8 @@ export class ConfigLoader implements IConfigLoader {
    * write-gate calls this so a saved config can never pass the portal yet make
    * the importer exit(1). Delegates to the loader's own private validation, the
    * same check the loader runs after merging files, so the two cannot drift.
+   * It neither checks nor rewrites `actual.init.dataDir`: the loader moves a
+   * data directory outside ACTUAL_DATA_DIR to that base after validation.
    * @param config - The merged IImporterConfig to validate.
    * @returns Procedure with the validated config, or a config-error failure.
    */
@@ -195,8 +211,6 @@ export class ConfigLoader implements IConfigLoader {
   private static validate(config: IImporterConfig): Procedure<IImporterConfig> {
     const actualResult = validateActualConfig(config);
     if (isFail(actualResult)) return fail(actualResult.message, { status: 'config-error' });
-    const dataDirResult = ConfigLoader.validateConfiguredDataDir(config);
-    if (isFail(dataDirResult)) return dataDirResult;
     const urlResult = validateServerUrl(config.actual.init.serverURL);
     if (isFail(urlResult)) return fail(urlResult.message, { status: 'config-error' });
     if (Object.keys(config.banks).length === 0) {
@@ -210,20 +224,6 @@ export class ConfigLoader implements IConfigLoader {
     const optionalResult = ConfigLoader.validateOptionalSections(config);
     if (isFail(optionalResult)) return optionalResult;
     return succeed(config);
-  }
-
-  /**
-   * Defaults an omitted data directory and validates its containment.
-   * @param config - The merged IImporterConfig whose dataDir to default.
-   * @returns Procedure success when contained, else a config-error failure.
-   */
-  private static validateConfiguredDataDir(config: IImporterConfig): Procedure<{ valid: true }> {
-    const rawDataDir = config.actual.init.dataDir;
-    const dataDir = typeof rawDataDir === 'string' && rawDataDir.trim() ? rawDataDir : './data';
-    const result = validateDataDirContainment(dataDir);
-    if (isFail(result)) return fail(result.message, { status: 'config-error' });
-    config.actual.init.dataDir = result.data.resolved;
-    return succeed({ valid: true as const });
   }
 
   /**
