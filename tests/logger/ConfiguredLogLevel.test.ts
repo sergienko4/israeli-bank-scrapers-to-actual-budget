@@ -47,6 +47,12 @@ describe('applyConfiguredLogLevel', () => {
     expect(applyConfiguredLogLevel(config)).toBe('info');
   });
 
+  it('defaults to info, as documented, when neither config nor LOG_LEVEL sets a level', () => {
+    delete process.env.LOG_LEVEL;
+    expect(applyConfiguredLogLevel(buildConfig())).toBe('info');
+    expect(baseOptions().level).toBe('info');
+  });
+
   it('lets the portal raise verbosity to debug for a diagnostic re-run', () => {
     applyConfiguredLogLevel(buildConfig('debug'));
     expect(process.env.LOG_LEVEL).toBe('debug');

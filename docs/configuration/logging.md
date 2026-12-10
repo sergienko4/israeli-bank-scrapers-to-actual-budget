@@ -20,7 +20,7 @@ The importer uses [pino](https://github.com/pinojs/pino) for structured logging.
 
 `level` is editable from the **config portal** (Logging section), so you can raise
 verbosity and re-run without editing files over SSH. It falls back to the
-`LOG_LEVEL` environment variable when unset.
+`LOG_LEVEL` environment variable when unset, and to `info` when neither is set.
 
 !!! warning "Turn it back down"
     `trace` is noisy. Return `level` to `info` once you have diagnosed the

@@ -54,6 +54,12 @@ describe('createReceiptApi', () => {
     );
   });
 
+  it('turns off the Actual API logging that prints imported transactions', async () => {
+    writeFileSync(configPath, JSON.stringify(fakeImporterConfig()), { mode: 0o600 });
+    await createReceiptApi();
+    expect(mockApi.init).toHaveBeenCalledWith(expect.objectContaining({ verbose: false }));
+  });
+
   it('refuses to connect when the config cannot be loaded', async () => {
     writeFileSync(configPath, '{ not json', { mode: 0o600 });
     await expect(createReceiptApi()).rejects.toBeInstanceOf(ConfigurationError);

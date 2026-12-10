@@ -52,7 +52,7 @@ describe('InitializeApiStep', () => {
       expect(result.data.state.apiInitialized).toBe(true);
       expect(result.data).not.toBe(ctx);
     }
-    expect(api.init).toHaveBeenCalledWith({ dataDir: '/tmp/data' });
+    expect(api.init).toHaveBeenCalledWith({ dataDir: '/tmp/data', verbose: false });
     expect(api.loadBudget).toHaveBeenCalledWith('local-id-42');
     expect(api.downloadBudget).not.toHaveBeenCalled();
     expect(ctx.logger.info).toHaveBeenCalledWith(expect.stringContaining('local mode'));
@@ -74,6 +74,7 @@ describe('InitializeApiStep', () => {
       dataDir: '/tmp/data',
       serverURL: 'https://actual.example.com',
       password: 'server-pw',
+      verbose: false,
     });
     expect(api.downloadBudget).toHaveBeenCalledWith('budget-123', { password: 'budget-pw' });
     expect(api.loadBudget).not.toHaveBeenCalled();

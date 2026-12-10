@@ -2,13 +2,16 @@
  * E2E test for receipt photo import via Telegram.
  * Uses a real Hebrew receipt fixture image + real Telegram bot.
  * Stubs downloadPhoto to return the fixture (no need to upload via Telegram).
+ * The log privacy check needs no bot: it reads what the file logger wrote.
  */
 
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createLogger } from '../../src/Logger/Index.js';
 import { ReceiptImportHandler } from '../../src/Services/ReceiptImportHandler.js';
 import ReceiptOcrService from '../../src/Services/ReceiptOcrService.js';
 import TelegramNotifier from '../../src/Services/Notifications/TelegramNotifier.js';
@@ -21,11 +24,42 @@ import {
 } from './helpers/telegramHelpers.js';
 
 const FIXTURES_DIR = join(import.meta.dirname, 'fixtures');
+const fixtureBuffer = readFileSync(join(FIXTURES_DIR, 'receipt-sample.jpg'));
 const collector = createMessageCollector();
+
+/** The log variables the privacy check sets, restored after each test. */
+const LOG_ENV = ['LOG_DIR', 'LOG_LEVEL'] as const;
+
+/** One line of the file logger's NDJSON output. */
+interface ILogEntry {
+  readonly level: number;
+  readonly msg: string;
+}
+
+/**
+ * Reads every log file the file logger wrote.
+ * @param logDir - The log directory.
+ * @returns The files' text, joined.
+ */
+function logFileText(logDir: string): string {
+  return readdirSync(logDir).map((name) => readFileSync(join(logDir, name), 'utf8')).join('');
+}
+
+/**
+ * Finds the parsed-receipt entries among the lines the file logger finished.
+ * It writes through a stream, so the text after the last newline may be partial.
+ * @param logDir - The log directory.
+ * @returns The entries, in the order they were logged.
+ */
+function receiptEntries(logDir: string): ILogEntry[] {
+  const finished = logFileText(logDir).split('\n').slice(0, -1);
+  return finished
+    .filter((line) => line.includes('Receipt parsed'))
+    .map((line) => JSON.parse(line) as ILogEntry);
+}
 
 describe.runIf(HAS_TELEGRAM)('Receipt Import E2E', () => {
   const config = getTelegramConfig();
-  const fixtureBuffer = readFileSync(join(FIXTURES_DIR, 'receipt-sample.jpg'));
 
   afterEach(async () => {
     await cleanupMessages(collector, config);
@@ -80,4 +114,47 @@ describe.runIf(HAS_TELEGRAM)('Receipt Import E2E', () => {
     expect(collector.messageIds.length).toBeGreaterThanOrEqual(2);
     console.log(`Sent ${String(collector.messageIds.length)} messages to Telegram`);
   }, 60000);
+});
+
+describe('Receipt log privacy E2E', () => {
+  const originalEnv = new Map(LOG_ENV.map((name) => [name, process.env[name]]));
+  let logDir = '';
+
+  beforeEach(() => {
+    logDir = mkdtempSync(join(tmpdir(), 'receipt-log-'));
+    process.env.LOG_DIR = logDir;
+    process.env.LOG_LEVEL = 'debug';
+    createLogger({ logDir });
+  });
+
+  afterEach(() => {
+    for (const [name, value] of originalEnv) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    createLogger();
+    rmSync(logDir, { recursive: true, force: true });
+  });
+
+  it('logs which fields OCR found on a real receipt, never their values', async () => {
+    const ocrResult = await new ReceiptOcrService().recognize(fixtureBuffer);
+    expect(ocrResult.success).toBe(true);
+    if (!ocrResult.success) return;
+    const parseResult = ReceiptOcrService.parseReceipt(ocrResult.data.text);
+    expect(parseResult.success).toBe(true);
+    if (!parseResult.success) return;
+    const merchant = parseResult.data.merchant;
+    expect(merchant).toBeDefined();
+
+    const entries = await vi.waitFor(() => {
+      const logged = receiptEntries(logDir);
+      expect(logged).toHaveLength(1);
+      return logged;
+    });
+    expect(entries[0].level).toBe(20);
+    expect(entries[0].msg).toMatch(
+      /^Receipt parsed: date=(found|missing), amount=(found|missing), merchant=found$/
+    );
+    expect(logFileText(logDir)).not.toContain(merchant);
+  }, 30000);
 });

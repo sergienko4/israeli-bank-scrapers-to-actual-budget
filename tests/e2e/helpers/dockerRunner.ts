@@ -3,7 +3,7 @@
  * Used by E2E tests that need to verify Docker exit codes and log output.
  */
 
-import { execFileSync, execFile } from 'child_process';
+import { execFileSync, execFile, spawnSync } from 'child_process';
 import { existsSync, readdirSync, unlinkSync, writeFileSync } from 'fs';
 import { join } from 'path';
 
@@ -12,6 +12,7 @@ const DOCKER_IMAGE = 'israeli-bank-importer:e2e';
 
 export interface DockerRunResult {
   exitCode: number;
+  /** Everything the container printed: its stdout, then its stderr. Docker's log keeps both. */
   output: string;
 }
 
@@ -30,17 +31,8 @@ export interface DockerRunOptions {
 export function runImporterDocker(options: DockerRunOptions): DockerRunResult {
   const nodeArgs = options.nodeArgs ?? [];
   const args = ['run', '--rm', ...buildArgs(options), DOCKER_IMAGE, 'node', 'dist/Index.js', ...nodeArgs];
-
-  try {
-    const output = execFileSync('docker', args, { encoding: 'utf8', timeout: 60_000, stdio: 'pipe' });
-    return { exitCode: 0, output };
-  } catch (error: unknown) {
-    const err = error as { status?: number; stdout?: string; stderr?: string };
-    return {
-      exitCode: err.status ?? 1,
-      output: (err.stdout ?? '') + (err.stderr ?? ''),
-    };
-  }
+  const run = spawnSync('docker', args, { encoding: 'utf8', timeout: 60_000 });
+  return { exitCode: run.status ?? 1, output: (run.stdout ?? '') + (run.stderr ?? '') };
 }
 
 /** Async version — doesn't block event loop (needed for webhook tests). */
@@ -52,7 +44,7 @@ export function runImporterDockerAsync(options: DockerRunOptions): Promise<Docke
         const code = (error as { code?: number }).code;
         resolve({ exitCode: code ?? 1, output: (stdout ?? '') + (stderr ?? '') });
       } else {
-        resolve({ exitCode: 0, output: stdout });
+        resolve({ exitCode: 0, output: stdout + stderr });
       }
     });
   });

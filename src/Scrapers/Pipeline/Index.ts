@@ -21,3 +21,7 @@ export type {
 
 // Re-export the secret masker so Steps can mask text before they cut or re-space it
 export { default as redactSecrets } from '../../Logger/SecretRedaction.js';
+
+// Re-export the Actual API init options builder so Steps keep the API's console logging off
+export type { ActualInitOptions } from '../../Types/ActualInitOptions.js';
+export { default as quietInitOptions } from '../../Types/ActualInitOptions.js';

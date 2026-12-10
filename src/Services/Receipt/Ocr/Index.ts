@@ -3,8 +3,8 @@
  * Orchestrates DateExtractor, AmountExtractor, MerchantExtractor, and MemoExtractor
  * to produce an `IReceiptData` from raw OCR text.
  *
- * PII note: only structured fields (date, amount, merchant) are logged — never
- * the raw OCR text — so no receipt content leaks into debug logs.
+ * PII note: the debug log says only which fields were found. Their values and
+ * the raw OCR text are never logged, so no receipt content reaches the logs.
  */
 
 import { getLogger } from '../../../Logger/Index.js';
@@ -15,6 +15,9 @@ import extractDate from './DateExtractor.js';
 import buildMemo from './MemoExtractor.js';
 import extractMerchant from './MerchantExtractor.js';
 import { ALL_INVISIBLE_CHARS } from './Patterns.js';
+
+/** The receipt fields the debug log reports as found or missing, never by value. */
+const REPORTED_FIELDS = ['date', 'amount', 'merchant'] as const;
 
 /**
  * Parses raw OCR text to extract receipt transaction fields.
@@ -51,15 +54,26 @@ function extractAllFields(cleaned: string, lines: string[]): IReceiptData {
 }
 
 /**
- * Emits a debug log line summarising the structured fields parsed from a receipt.
- * Raw OCR text is never included to avoid PII leakage.
+ * Says which receipt fields the parser found, without their values.
+ * @param fields - The `IReceiptData` returned by `extractAllFields`.
+ * @returns Text such as `date=found, amount=missing, merchant=found`.
+ */
+function describeFound(fields: IReceiptData): string {
+  const parts = REPORTED_FIELDS.map(key => {
+    const state = fields[key] === undefined ? 'missing' : 'found';
+    return `${key}=${state}`;
+  });
+  return parts.join(', ');
+}
+
+/**
+ * Logs, at debug level, which receipt fields the parser found. The values are
+ * never logged, because they describe the purchase; nor is the raw OCR text.
  * @param fields - The `IReceiptData` returned by `extractAllFields`.
  * @returns `true` always (non-void per project architecture rule).
  */
 function logParsed(fields: IReceiptData): boolean {
-  const dStr = fields.date ?? 'N/A';
-  const aStr = String(fields.amount ?? 'N/A');
-  const mStr = fields.merchant ?? 'N/A';
-  getLogger().debug(`Receipt parsed: date=${dStr}, amount=${aStr}, merchant=${mStr}`);
+  const found = describeFound(fields);
+  getLogger().debug(`Receipt parsed: ${found}`);
   return true;
 }

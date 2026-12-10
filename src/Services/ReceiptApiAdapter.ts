@@ -6,6 +6,7 @@ import { ConfigLoader } from '../Config/ConfigLoader.js';
 import { resolveConfigPath } from '../Config/ConfigPath.js';
 import { ConfigurationError } from '../Errors/ErrorTypes.js';
 import { getLogger } from '../Logger/Index.js';
+import quietInitOptions from '../Types/ActualInitOptions.js';
 import type { IImporterConfig } from '../Types/Index.js';
 import type { IReceiptActualApi } from './ReceiptImportHandler.js';
 
@@ -18,11 +19,12 @@ export default async function createReceiptApi(): Promise<IReceiptActualApi> {
   const apiModule = await import('@actual-app/api');
   const api = apiModule.default;
   getLogger().info('Connecting to Actual Budget for receipt import...');
-  await api.init({
+  const initOptions = quietInitOptions({
     dataDir: cfg.actual.init.dataDir,
     serverURL: cfg.actual.init.serverURL,
     password: cfg.actual.init.password,
   });
+  await api.init(initOptions);
   const budgetPw = cfg.actual.budget.password ?? undefined;
   await api.downloadBudget(cfg.actual.budget.syncId, { password: budgetPw });
   return adaptApi(api);

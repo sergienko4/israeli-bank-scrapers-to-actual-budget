@@ -27,6 +27,7 @@
 import api from '@actual-app/api';
 
 import { getLogger } from '../../Logger/Index.js';
+import quietInitOptions from '../../Types/ActualInitOptions.js';
 import { CREDIT_CARD_BANKS } from '../../Types/BankCatalog.js';
 import type { IBankConfig, IImporterConfig } from '../../Types/Index.js';
 import { errorMessage } from '../../Utils/Index.js';
@@ -48,8 +49,9 @@ const AMBIGUITY_WARNING: readonly string[] = [
  * @returns The sync ID of the budget that was downloaded.
  */
 async function connect(config: IImporterConfig): Promise<string> {
-  const init = config.actual.init;
-  await api.init({ dataDir: init.dataDir, serverURL: init.serverURL, password: init.password });
+  const { dataDir, serverURL, password: serverPassword } = config.actual.init;
+  const initOptions = quietInitOptions({ dataDir, serverURL, password: serverPassword });
+  await api.init(initOptions);
   const budget = config.actual.budget;
   const password = budget.password ?? undefined;
   await api.downloadBudget(budget.syncId, { password });
