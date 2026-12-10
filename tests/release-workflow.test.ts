@@ -8,7 +8,8 @@
  * legs but must never reach Docker Hub or the release secrets. The
  * behavioural cases lift a step's `run:` script and run it the way Actions
  * runs a bash step, with `docker` replaced by a fake that logs its calls; the
- * structural cases pin the job graph that the scripts cannot see.
+ * structural cases pin the job graph that the scripts cannot see, and the
+ * repository files the release notes link to.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -458,5 +459,15 @@ describe('release workflow job graph', () => {
         .flatMap((job) => job.steps)
         .filter((candidate) => candidate.run?.includes('imagetools create')),
     ).toHaveLength(1);
+  });
+});
+
+describe('release notes', () => {
+  it('link the upgrade guide, and only repository files that exist', () => {
+    const repoFile = /github\.com\/sergienko4\/israeli-bank-scrapers-to-actual-budget\/blob\/main\/([^)\s"#]+)/g;
+    const linked = [...(step('publish', 'notes').run ?? '').matchAll(repoFile)].map((match) => match[1]);
+
+    expect(linked).toContain('docs/UPGRADING.md');
+    for (const path of linked) expect(existsSync(join(ROOT, path)), path).toBe(true);
   });
 });
