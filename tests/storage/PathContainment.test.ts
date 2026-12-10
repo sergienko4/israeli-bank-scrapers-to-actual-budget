@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -95,6 +95,19 @@ describe('resolveWithin', () => {
 
   it('trims surrounding whitespace in the data directory', () => {
     expect(resolveDataDir(' ./data ')).toBe(resolveDataDir('./data'));
+  });
+
+  it('resolves an absent or blank data directory to ACTUAL_DATA_DIR, even with a parent segment', () => {
+    const { base } = makeRoots();
+    const previous = process.env.ACTUAL_DATA_DIR;
+    process.env.ACTUAL_DATA_DIR = [base, 'sub', '..'].join(sep);
+    try {
+      expect(resolveDataDir()).toBe(realpathSync(base));
+      expect(resolveDataDir('  ')).toBe(realpathSync(base));
+    } finally {
+      if (previous === undefined) delete process.env.ACTUAL_DATA_DIR;
+      else process.env.ACTUAL_DATA_DIR = previous;
+    }
   });
 
   it('ignores an empty ACTUAL_DATA_DIR base', () => {

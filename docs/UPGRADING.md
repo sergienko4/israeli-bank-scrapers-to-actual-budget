@@ -145,26 +145,29 @@ back, 1.46.0 drops the devices that the earlier release registered, so tap
 
 ### Data and log paths must stay inside their base directories
 
-**Affects:** deployments whose `actual.init.dataDir` (default `./data`) is
-not inside `ACTUAL_DATA_DIR`, or whose `logConfig.logDir` (default `./logs`)
-is not inside `LOG_DIR`, or where either path contains `..`. The bases
-default to `./data` and `./logs` too (`/app/data` and `/app/logs` in the
-image), and the shipped examples stay inside them.
+**Affects:** deployments whose `actual.init.dataDir` is not inside
+`ACTUAL_DATA_DIR`, or whose `logConfig.logDir` (default `./logs`) is not
+inside `LOG_DIR`, or where either path contains `..`. The bases default to
+`./data` and `./logs` (`/app/data` and `/app/logs` in the image), and the
+shipped examples stay inside them.
 
 An earlier release used any path. 1.46.0 resolves each path, symlinks
-included, and refuses one that contains `..` or leads outside its base:
+included, and does not use one that contains `..` or leads outside its base:
 
-- A refused data path stops the import with
-  `actual.init.dataDir is outside the allowed data directory`.
+- The importer replaces a refused data path with `ACTUAL_DATA_DIR` itself
+  and logs the warning
+  `actual.init.dataDir is outside ACTUAL_DATA_DIR; using ACTUAL_DATA_DIR instead`.
+  The import still runs, because the importer downloads the budget from the
+  server into that directory.
 - A refused log path sends the log only to the container output, with the
   warning `Log files unavailable, using stdout only`. The Telegram `/logs`
   command then answers that file logs are unavailable.
 
-**What to do:** move the directory under its base, or set `ACTUAL_DATA_DIR`
-or `LOG_DIR` to the directory that `dataDir` or `logDir` names, or to a
-parent of it. Write `dataDir` and `logDir` without `..`, for example as
-absolute paths. Set `ACTUAL_DATA_DIR` on the importer and the portal alike.
-See
+**What to do:** nothing is required. To keep using your own directories,
+move them under their bases, or set `ACTUAL_DATA_DIR` or `LOG_DIR` on the
+importer to the directory that `dataDir` or `logDir` names, or to a parent
+of it. Write `dataDir` and `logDir` without `..`, for example as absolute
+paths. See
 [Data-directory allow-list](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/configuration/actual.md#data-directory-allow-list).
 
 **Rollback:** an earlier release accepts any path again.

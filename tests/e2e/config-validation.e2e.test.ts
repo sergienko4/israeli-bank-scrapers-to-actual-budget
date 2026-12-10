@@ -10,7 +10,7 @@
 
 import { describe, it, expect, afterAll } from 'vitest';
 import { join } from 'path';
-import { runImporterDocker, getFixturesDir, writeTempConfig, createTempFileTracker, hasDockerImage } from './helpers/dockerRunner.js';
+import { runImporterDocker, getFixturesDir, writeTempConfig, createTempFileTracker, hasDockerImage, findBudgetId } from './helpers/dockerRunner.js';
 import { createBaseConfig } from './helpers/testData.js';
 import {
   fakeValidBankConfigFor,
@@ -45,6 +45,27 @@ describe.runIf(hasDockerImage())('Config Validation E2E', () => {
       // exit code is intentionally not asserted here.
       expect(result.output).not.toContain('ConfigurationError');
       expect(result.output).toContain('Starting Israeli Bank Importer');
+    });
+
+    it('imports with ACTUAL_DATA_DIR when dataDir points outside it, without logging the path', () => {
+      const budgetId = findBudgetId();
+      if (!budgetId) return; // needs the generated local budget
+      const outsideDataDir = '/tmp/outside-data';
+      const config = createBaseConfig();
+      config.actual.init.dataDir = outsideDataDir;
+      const configPath = writeTempConfig('outside-data-dir', config);
+      temp.track(configPath);
+
+      const result = runImporterDocker({
+        configPath,
+        mockScraperFile: join(FIXTURES, 'mock-scraper-result.json'),
+        budgetId,
+        env: { E2E_LOCAL_BUDGET_ID: budgetId },
+      });
+
+      expect(result.output).toContain('actual.init.dataDir is outside ACTUAL_DATA_DIR; using ACTUAL_DATA_DIR instead');
+      expect(result.output).toContain('Import process completed');
+      expect(result.output).not.toContain(outsideDataDir);
     });
   });
 
