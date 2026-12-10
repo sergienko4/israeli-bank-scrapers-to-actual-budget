@@ -7,6 +7,65 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.46.0](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/compare/v1.45.8...v1.46.0) (2026-12-10)
+
+
+### Added
+
+* **auth:** reserve unique issue stamps ([#974](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/974)) ([e488759](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/e488759b7d4ee2bc07805ddd4e9de484bd39e59b))
+* **portal:** list and remove push devices ([#996](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/996)) ([38e4e28](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/38e4e2869f2eae1698b653b79a0cf227fd2af30e))
+
+
+### Fixed
+
+* **auth:** harden boot and epoch bounds ([#972](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/972)) ([f732f38](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/f732f38f9a6d47ff722d684bd9ef656d294b2da7))
+* **auth:** stop dead sessions regaining access ([#977](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/977)) ([b2a377c](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/b2a377c25652495c6cff6c17951d655945463c7c))
+* **ci:** apply the 3-day release-age gate to lockfile refresh, except for the scraper fork; when an advisory still blocks after the gated audit fix, the fix runs once more without the gate, and a lockfile that retry changes is labelled for manual review instead of auto-merging (part 4/4) ([8e16519](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/8e16519f5210c3515476ff5bbd5b8ff253eb9fa3))
+* **ci:** flag majors that arrive through npm aliases (part 2a/4) ([#1000](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1000)) ([eec7693](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/eec7693d1bd34fdeda55d2b521e3360fda121575))
+* **ci:** hold back packages that lower held pins (part 3/4) ([#1004](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1004)) ([ecf44eb](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/ecf44ebdbc04419c43a9cd9cbd1899043445d9e4))
+* **ci:** keep the release token and gist secret away from package code ([#985](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/985)) ([6062912](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/60629121b9f2e21bda344219067ad6c79466c614))
+* **ci:** plan pins the lockfile refresh may update ([#998](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/998)) ([4b7fb79](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/4b7fb796958a12c169a4b5fcdb95a498399092fe))
+* **ci:** report held pins a new dependant lowers (part 2c/4) ([#1002](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1002)) ([7fcf2c9](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/7fcf2c9f537840e28849fa420bc7edb4c514b59f))
+* **ci:** report held pins a refresh moves back (part 2b/4) ([#1001](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1001)) ([10652d4](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/10652d4c70d9f7f2d321530ef26f38c48f846449))
+* **ci:** run dependency-bump registry code without the release token ([#983](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/983)) ([be4b478](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/be4b4786707835da744c589a20954b70a33fa425))
+* **ci:** run release smoke tests read-only ([#1006](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1006)) ([6128d78](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/6128d78901f8e6b8722873250968a8486b177c22))
+* **config:** use ACTUAL_DATA_DIR, with a warning, when dataDir lies outside it ([#1015](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1015)) ([261f25c](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/261f25cc913f18f60685c85f019aa58d88881ed3))
+* **deps:** bump @fastify/type-provider-typebox from 6.3.0 to 6.3.1 ([#995](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/995)) ([d34d929](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/d34d929b321ed6afeb55d0ea7d1cb2b0343b08c3))
+* **deps:** drop 8 redundant overrides ([#956](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/956)) ([b33dc80](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/b33dc8059216bfc9e551d3c8bf304b2e04e53903))
+* **notifications:** neutralize mentions and hidden links in Slack and Discord webhooks; a plain webhook still sends the text unchanged, so a consumer that renders it must escape it ([1beadaa](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/1beadaacc30ae50bc44a3ffcbb3bc8f71a0cc94a))
+* **notifications:** send only generic push text ([#1010](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1010)) ([aeae3c3](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/aeae3c3a74a688d2a99ce603703422ae2cd66360))
+* **portal:** bind masked Actual and budget passwords to their server and budget, and the Telegram bot token to its chat; after a change, re-enter every masked secret bound to it, even if unchanged, or the portal will not save: the server and budget passwords for a new server, the budget password for a new budget, the bot token for a new chat ([a4e5f23](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/a4e5f2351204e5ee3a66d95b69c224a9010d3e69))
+* **portal:** check a token request before it uses up the authorization code ([776f9e0](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/776f9e01dbc4b69b68b8dd206b65a1c8815c8a8a))
+* **portal:** check sessions against stored sign-outs and revocations ([0d2cd31](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/0d2cd31b250ddab714de20dd2f317c4342aeea0a))
+* **portal:** forbid framing of portal pages; a page that shows the portal in an iframe can no longer do so ([upgrade steps](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/UPGRADING.md)) ([5d0b12b](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/5d0b12ba601be7e8ae338a21d85706fff60faade))
+* **portal:** keep revoking a live sign-in when a spent app refresh token issued by 1.46.0 or later is replayed after both its lifetime and the two-minute retry window have ended ([9c1a279](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/9c1a279d5f9546fd0e3a39b61de7bc52668f38ff))
+* **portal:** keep session state on the data volume; every browser signs in once after the upgrade, and the portal does not start if it cannot create or read that state ([upgrade steps](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/UPGRADING.md)) ([1db0fd2](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/1db0fd26123fd03e42d0fc7a88676a8f0d760652))
+* **portal:** refuse access tokens as soon as their sign-in is revoked ([ec25b1e](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/ec25b1e35b98f87c9e098ee683f124d193fc604f))
+* **portal:** refuse the example session secret; if portal.sessionSecret still has the example value, set a new one before upgrading ([upgrade steps](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/UPGRADING.md)) ([a4e5f23](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/a4e5f2351204e5ee3a66d95b69c224a9010d3e69))
+* **portal:** stop push notifications to a phone when its sign-in is revoked, or at a later check if the device list cannot be saved then; upgrade the importer and the portal together, then tap Disconnect and sign in again on each phone to keep getting push notifications ([upgrade steps](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/UPGRADING.md)) ([a8d2298](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/a8d2298fe72ded916149d40963a16751850157a3))
+* **portal:** stop setting the clock back from lengthening session tokens issued afterwards ([814e8b4](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/814e8b46b9d794f948ef338cfbb1d41412475ea8))
+* **portal:** warn that LAN exposure is plain HTTP ([#1011](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1011)) ([ea32dc9](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/ea32dc975191aa3ab25eace5d7d03cf1705ce71c))
+* **security:** keep dataDir and logDir inside their base directories ([upgrade steps](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/UPGRADING.md)) ([0966fe0](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/0966fe09e969435f75b25857ed00dde308430b55))
+* **security:** keep webhook URLs, bot tokens and proxy credentials out of config checks and logs, and email addresses and card digits out of validation errors ([a4e5f23](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/a4e5f2351204e5ee3a66d95b69c224a9010d3e69))
+* **telegram:** accept 2FA replies only from allowed senders (part 4/5) ([#989](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/989)) ([d66ba4a](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/d66ba4a28eec7c934a8a425b326aa37fa2eeda51))
+* **telegram:** add allowedUserIds to the portal and the docs; in a group chat where you send the bot commands or 2FA codes, it now answers only the users listed there, so list them before upgrading ([upgrade steps](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/UPGRADING.md)) ([a34630d](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/a34630dbc9b01eb898a5f7aaae052ac179719d51))
+* **telegram:** add the sender rule and allowlist checks (part 1/5) ([#987](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/987)) ([f19c4be](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/f19c4be49b2d4426f18bfb544e1192f9ccd71b6a))
+* **telegram:** check the sender of commands and button presses (part 3/5) ([#988](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/988)) ([cac325b](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/cac325be1340d6ad7baa40dced9695adb683ea51))
+* **telegram:** escape untrusted text in replies ([#1007](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1007)) ([65a6267](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/65a626731ca08c1eb471f96cc41a8119ac554e22))
+* **telegram:** keep OTP codes out of logs ([776f9e0](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/776f9e01dbc4b69b68b8dd206b65a1c8815c8a8a))
+* **telegram:** skip an update that keeps failing instead of stalling the bot ([#992](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/992)) ([6d4d974](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/6d4d9742e4baee5cc7d94d3b411df755f0a303c1))
+* **telegram:** validate allowedUserIds and warn when a group or channel chat that takes commands or 2FA replies has none (part 2/5) ([975d4fe](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/975d4feb618fbe8f8f1d7a835cf00f253a5afc15))
+
+
+### Refactored
+
+* **portal:** split the app token store ([#1012](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1012)) ([322dd9d](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/322dd9dce012569ce45785d8cc5e8970f78b3192))
+
+
+### Testing
+
+* **ci:** check that privileged jobs run no package code ([#981](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/981)) ([dbc19ec](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/dbc19ecab9869b688fd2507673b3f39e9d090143))
+
 ## [1.45.8](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/compare/v1.45.7...v1.45.8) (2026-12-02)
 
 
