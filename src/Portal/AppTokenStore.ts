@@ -9,6 +9,12 @@
  * lost still holds only the token it spent, so for a short while after a
  * rotation that token buys a replacement for its unused successor instead.
  *
+ * <p>A token names its family, so a spent token the file has let go still
+ * revokes that family while it is live, instead of reading as unknown. The
+ * name is no secret, since an access token carries it too: a copy of this file
+ * can sign a phone out, though still not in. A token from an earlier release
+ * names no family, so once let go it reads as unknown.
+ *
  * <p>The tokens live in an {@link AppTokenFile}. The readers
  * ({@link AppTokenStore.findByToken}, {@link AppTokenStore.list}) treat an
  * unreadable file as holding no tokens; every writer throws instead, so an
@@ -24,12 +30,13 @@ import { hashToken, mintFamilyId, mintRecordId, mintToken } from './AppTokenForm
 import type { IAppTokenRecord, ILoadedTokens } from './AppTokenRecords.js';
 import { liveRecords, unexpired, withoutExpiredOf } from './AppTokenRecords.js';
 import type { IGatedRotation, IRotationCall } from './AppTokenRotation.js';
-import { admitAll, overlapSuccessor, retirement } from './AppTokenRotation.js';
+import { admitAll, liveFamilyNamedBy, overlapSuccessor, retirement } from './AppTokenRotation.js';
 
 export type { IAppTokenRecord } from './AppTokenRecords.js';
 export { ROTATION_OVERLAP_MS } from './AppTokenRotation.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const REUSE_DETECTED = 'Refresh token reuse detected';
 
 /** Default refresh-token lifetime in days. */
 export const DEFAULT_REFRESH_TTL_DAYS = 60;
@@ -111,9 +118,11 @@ export class AppTokenStore {
    * or an attacker replayed it, so the whole family is revoked instead, unless
    * it falls within {@link ROTATION_OVERLAP_MS} of its rotation.
    *
-   * An expired token reads as unknown, because the load that feeds this drops
-   * expired records before anything looks at them. A spent token is kept until
-   * its overlap has passed, even when that is after its own expiry.
+   * A spent token is kept until its overlap has passed, even when that is
+   * after its own expiry, and once the file has let it go it still revokes the
+   * live family it names. Any other token no unexpired record holds, such as
+   * one that expired unspent or one an earlier release issued, reads as
+   * unknown and changes nothing.
    * @param token - The plaintext refresh token presented by the client.
    * @param now - Current epoch milliseconds, injectable for tests.
    * @returns Procedure with the replacement token, or a failure naming the reason.
@@ -139,7 +148,7 @@ export class AppTokenStore {
     const records = unexpired(loaded.records, call.now);
     const hash = hashToken(token);
     const record = records.find((entry) => entry.tokenHash === hash);
-    if (!record) return fail('Unknown refresh token');
+    if (!record) return this.rotateUnheld(loaded, token, call.now);
     if (record.revokedAt !== undefined) return this.rotateSpent(loaded, record, call);
     const admitted = call.gate(record);
     if (!admitted.success) return admitted;
@@ -167,8 +176,10 @@ export class AppTokenStore {
 
   /**
    * Revokes the family of the record a refresh token belongs to, whether or
-   * not that record was already rotated or the clock has run past it. It reads the file as a write does, so
-   * an unreadable file throws rather than reading as "no such token".
+   * not that record was already rotated or the clock has run past it. A token
+   * no record holds revokes the live family it names, as a spent one the file
+   * has let go does. It reads the file as a write does, so an unreadable file
+   * throws rather than reading as "no such token".
    * @param token - The plaintext refresh token.
    * @param now - Current epoch milliseconds, injectable for tests.
    * @returns True when an unexpired record held that token.
@@ -178,7 +189,10 @@ export class AppTokenStore {
     const loaded = this._file.loadForWrite();
     const hash = hashToken(token);
     const record = loaded.records.find((entry) => entry.tokenHash === hash);
-    return record !== undefined && this.endFamily(loaded, record, now);
+    if (record) return this.endFamily(loaded, record, now);
+    const family = liveFamilyNamedBy(loaded.records, token, now);
+    if (family.success) this.revokeIn(loaded, family.data, now);
+    return false;
   }
 
   /**
@@ -319,9 +333,28 @@ export class AppTokenStore {
     loaded: ILoadedTokens, record: IAppTokenRecord, now: number,
   ): IProcedureFailure {
     const revoked = this.revokeIn(loaded, record.familyId, now);
-    return fail('Refresh token reuse detected', {
+    return fail(REUSE_DETECTED, {
       status: 'reused', details: [`id=${record.id}`, `revoked=${String(revoked)}`],
     });
+  }
+
+  /**
+   * Answers a token no unexpired record holds. One naming a live family was
+   * spent and has since been let go, so it is a replay and revokes that family;
+   * anything else is unknown and saves nothing. The failure names no family,
+   * since knowing a family id is enough to sign its phone out.
+   * @param loaded - The records as read for this rotation.
+   * @param token - The plaintext refresh token presented by the client.
+   * @param now - Current epoch milliseconds.
+   * @returns A failure carrying the revoked count for a replay, or naming the
+   *   token unknown.
+   * @throws StorageError when the new file cannot be saved.
+   */
+  private rotateUnheld(loaded: ILoadedTokens, token: string, now: number): IProcedureFailure {
+    const family = liveFamilyNamedBy(loaded.records, token, now);
+    if (!family.success) return fail('Unknown refresh token');
+    const revoked = this.revokeIn(loaded, family.data, now);
+    return fail(REUSE_DETECTED, { status: 'reused', details: [`revoked=${String(revoked)}`] });
   }
 
   /**
@@ -332,7 +365,7 @@ export class AppTokenStore {
    * @returns The unsaved record and its plaintext token.
    */
   private build(familyId: string, grant: TokenGrant, now: number): IIssuedToken {
-    const token = mintToken();
+    const token = mintToken(familyId);
     const ttlDays = this._options.ttlDays ?? DEFAULT_REFRESH_TTL_DAYS;
     const record: IAppTokenRecord = {
       id: mintRecordId(),

@@ -11,6 +11,7 @@
 
 import type { Procedure } from '../Types/Index.js';
 import { fail, succeed } from '../Types/Index.js';
+import { familyIdOf } from './AppTokenFormat.js';
 import type { IAppTokenRecord } from './AppTokenRecords.js';
 import { liveRecords } from './AppTokenRecords.js';
 
@@ -100,4 +101,26 @@ export function overlapSuccessor(
     && entry.familyId === spent.familyId);
   if (!successor) return fail('No unused successor');
   return succeed(successor);
+}
+
+/**
+ * Finds the live family a token names when no record holds the token.
+ *
+ * A family lives on only through the newest token of it, so a token that
+ * names a live family yet has no record was spent by a rotation, and the
+ * file has since let it go: presenting it is a replay.
+ * @param records - The records as read for this write.
+ * @param token - The plaintext refresh token presented by the client.
+ * @param now - Current epoch milliseconds.
+ * @returns Procedure with the family id, or a failure when the token names no
+ *   family, as one from an earlier release does not, or one no longer live.
+ */
+export function liveFamilyNamedBy(
+  records: readonly IAppTokenRecord[], token: string, now: number,
+): Procedure<string> {
+  const named = familyIdOf(token);
+  if (!named.success) return named;
+  const live = liveRecords(records, now);
+  const isLive = live.some((record) => record.familyId === named.data);
+  return isLive ? named : fail('No live family');
 }

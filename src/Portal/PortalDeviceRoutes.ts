@@ -118,9 +118,10 @@ function deviceIdOf(token: string): string {
 }
 
 /**
- * Lists the registered devices by id. The family id it shows is an opaque
- * random id no route takes as input; it tells a phone an app sign-in
- * registered from one registered without an app sign-in (null).
+ * Lists the registered devices by id. The family id it shows tells a phone an
+ * app sign-in registered from one registered without an app sign-in (null).
+ * It is random and no secret, as that sign-in's tokens carry it too: knowing
+ * it can sign that phone out, never in.
  * @param reply - Fastify reply.
  * @param stores - Factories for the runtime stores the routes serve.
  * @returns The reply after sending the list.

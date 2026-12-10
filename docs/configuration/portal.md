@@ -569,18 +569,30 @@ have expired sooner: each time, it replaces the successor nobody has used with
 a new one. A spent token whose successor has already been presented, one
 presented more than two minutes after its rotation, one presented at a time
 the portal's clock puts before its rotation (as after the clock is set back),
-or one from a sign-in that was revoked still revokes everything. Once both
-those two minutes and its own lifetime have passed, a spent token is refused as
-unknown, like any expired token, and revokes nothing.
+or one from a sign-in that was revoked still revokes everything. That holds
+after the token's own lifetime too, because a refresh token names the sign-in it
+belongs to: once both those two minutes and its own lifetime have passed,
+presenting a spent token to `/auth/app/refresh` or `/auth/app/revoke` still
+revokes that sign-in while any of it is live. If that sign-in has already
+ended, the token is simply unknown.
 If someone else redeemed the spent token in those two minutes, the phone's own
 token is the one replaced, and its next refresh revokes the sign-in for both.
 
 The portal accepts a spent token again only if the spent token names its
-successor, a detail this release added. A token spent by an earlier release
-names none, so a reply lost in the two minutes around the upgrade still signs
-that phone out. Rolling back to a release from 1.43.0 on keeps every phone
-signed in, but such a release discards the tokens this one spent, so presenting
-one of them is refused as unknown rather than revoking the sign-in.
+successor, which releases before 1.43.2 did not record: a token one of them
+spent names none, so a reply lost in the two minutes around an upgrade from
+such a release still signs that phone out. A refresh token issued before 1.46.0
+does not name its sign-in, so once such a token is spent and both those two
+minutes and its own lifetime have passed, `/auth/app/refresh` refuses it as
+unknown without revoking the sign-in, as earlier releases did. Every token
+issued from 1.46.0 on names its sign-in.
+
+Rolling back to a release from 1.43.0 on keeps every phone signed in, as such a
+release accepts tokens that name their sign-in. A release from 1.43.2 on keeps
+the spent tokens too, but once both those two minutes and a spent token's own
+lifetime have passed, its `/auth/app/refresh` refuses that token as unknown
+rather than revoking the sign-in; 1.43.0 and 1.43.1 discard the spent tokens,
+so presenting one is refused as unknown.
 
 If the portal cannot save its session state, `/auth/app/refresh` answers `503`
 and leaves the refresh token unspent, so the phone can retry with the same
@@ -780,6 +792,9 @@ Reach your own importer over a **private tunnel** instead:
 - `app-tokens.json` keeps only a SHA-256 hash of each app refresh token. If the
   portal cannot read it, an app sign-in or refresh fails with a server error
   instead of treating the file as empty and signing every phone out.
+- A refresh token begins with the id of its sign-in, which is no secret: access
+  tokens, `GET /api/devices`, `app-tokens.json` and `devices.json` carry it too.
+  Knowing it is enough to sign that phone out, never to sign in.
 - A server error never carries its cause: it answers a fixed message such as
   `Internal server error` or `Failed to persist configuration`, and the cause
   (a file path, an error code) goes to the portal log.

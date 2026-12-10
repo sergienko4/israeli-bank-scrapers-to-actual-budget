@@ -114,6 +114,18 @@ async function signIn(fx: IAppFixture, state: string): Promise<IIssuedPair> {
 }
 
 /**
+ * Builds a token of the same sign-in that the portal never issued, which is
+ * how a spent token reads once the portal has let it go.
+ * @param refreshToken - A refresh token the portal issued.
+ * @returns A well-formed token naming the same sign-in.
+ */
+function unheldTokenOf(refreshToken: string): string {
+  const familyId = /^([\da-f-]{36})\.[\w-]{43}$/.exec(refreshToken)?.[1];
+  if (familyId === undefined) throw new Error('expected the refresh token to name its sign-in');
+  return `${familyId}.${'A'.repeat(43)}`;
+}
+
+/**
  * Seeds a config with one bank so the portal has something real to serve.
  * @returns An importer config for the harness.
  */
@@ -541,6 +553,27 @@ describe('portal app sign-out', () => {
     });
     expect(unknown.status).toBe(200);
     expect(unknown.body.ok).toBe(true);
+  }, 120_000);
+
+  it.each([
+    ['/auth/app/refresh', 400, 'e2e-state-unheld-refresh'],
+    ['/auth/app/revoke', 200, 'e2e-state-unheld-revoke'],
+  ])('ends a sign-in when %s is handed a token of it the portal does not hold', async (route, status, state) => {
+    const issued = await signIn(fx, state);
+
+    const answer = await postJson(`${fx.server.baseUrl}${route}`, {
+      refreshToken: unheldTokenOf(issued.refreshToken),
+    });
+    expect(answer.status).toBe(status);
+
+    // A spent token the portal has let go still names its sign-in, so it ends it.
+    const still = await callApi(fx.server.baseUrl, '/api/status', issued.accessToken);
+    expect(still.status).toBe(401);
+    const refused = await postJson(`${fx.server.baseUrl}/auth/app/refresh`, {
+      refreshToken: issued.refreshToken,
+    });
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toBe('invalid_grant');
   }, 120_000);
 
   it('ends a session the owner picks off the list', async () => {
