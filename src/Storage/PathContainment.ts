@@ -115,12 +115,16 @@ export default function resolveWithin(base: string, candidate: string): string {
 
 /**
  * Resolves a configured data directory under the owner-controlled data base.
- * @param dataDir - Configured data directory (optional, defaults to ./data).
+ * @param dataDir - Configured data directory; when absent, blank, not a
+ * string or the ACTUAL_DATA_DIR value itself, the base (ACTUAL_DATA_DIR,
+ * default ./data).
  * @returns The real resolved data path.
  */
 export function resolveDataDir(dataDir?: string): string {
-  const candidate = dataDir?.trim() || './data';
-  return resolveWithin(process.env.ACTUAL_DATA_DIR || './data', candidate);
+  const base = process.env.ACTUAL_DATA_DIR || './data';
+  const configured = typeof dataDir === 'string' ? dataDir.trim() : '';
+  const isBase = !configured || configured === base;
+  return resolveWithin(base, isBase ? resolve(base) : configured);
 }
 
 /**

@@ -12,6 +12,7 @@ import {
 import { createBaseConfig } from './helpers/testData.js';
 
 const FIXTURES = getFixturesDir();
+const HAS_BUDGET = !!findBudgetId();
 const temp = createTempFileTracker();
 
 afterAll(() => { temp.cleanup(); });
@@ -66,11 +67,10 @@ describe.runIf(hasDockerImage())('DRY_RUN mode E2E', () => {
     expect(result.output).not.toContain('🎉 Import process completed');
   });
 
-  it('normal run (no DRY_RUN) still imports transactions', () => {
+  it.runIf(HAS_BUDGET)('normal run (no DRY_RUN) still imports transactions', () => {
     const configPath = writeTempConfig('dry-run-normal', createBaseConfig());
     temp.track(configPath);
-    const budgetId = findBudgetId();
-    if (!budgetId) return; // skip if no real budget
+    const budgetId = findBudgetId()!;
 
     const result = runImporterDocker({
       configPath,

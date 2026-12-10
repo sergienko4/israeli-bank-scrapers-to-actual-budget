@@ -20,35 +20,40 @@ Configure how the importer talks to your Actual Budget server.
 |--------|----------|---------|-------------|
 | `actual.init.serverURL` | Yes | — | Actual Budget server URL. Inside docker-compose: `http://actual-server:5006`. From outside the compose network: `http://localhost:5006` or your remote URL. |
 | `actual.init.password` | Yes | — | Server password (the one you set when you first opened Actual Budget). |
-| `actual.init.dataDir` | No | `./data` | Local directory used by the Actual Budget API client for sync state. Must stay under `ACTUAL_DATA_DIR` (default `./data`); mount it as a volume. |
+| `actual.init.dataDir` | No | `ACTUAL_DATA_DIR` (`./data` when unset) | Local directory where the Actual Budget API client keeps its copy of the budget. It must lie inside `ACTUAL_DATA_DIR`; a path outside it is not used (see below). Mount it as a volume. |
 | `actual.budget.syncId` | Yes | — | Sync ID from **Settings → Show Advanced Settings → Sync ID**. |
 | `actual.budget.password` | No | `null` | Budget encryption password (only if you enabled end-to-end encryption on the budget). |
 
 ## Data-directory allow-list
 
-`actual.init.dataDir` must stay inside the directory named by the
-`ACTUAL_DATA_DIR` environment variable (default: `./data`). The importer
-resolves symlinks and rejects `..`, absolute escapes, and dangling links
-before it contacts the Actual API.
+`actual.init.dataDir` must lie inside the directory named by the
+`ACTUAL_DATA_DIR` environment variable (default: `./data`, which is
+`/app/data` in the image). The importer resolves symlinks before it opens
+the Actual API. It does not use a path that contains `..`, leads outside
+that directory, or is a dangling link. Instead it logs the warning
+`actual.init.dataDir is outside ACTUAL_DATA_DIR; using ACTUAL_DATA_DIR instead`
+and keeps its copy of the budget in `ACTUAL_DATA_DIR` itself. The import
+still runs, because the importer downloads the budget from the server.
 
-If sync state lives somewhere other than `./data`, set the same base in
-**both** the importer and portal processes. For example, for an existing
-`/srv/actual-cache` directory:
+To keep that copy somewhere other than `./data`, set `ACTUAL_DATA_DIR` on
+the importer to that directory or to a parent of it. For example, for an
+existing `/srv/actual-cache` directory:
 
 ```yaml
 environment:
   ACTUAL_DATA_DIR: /srv/actual-cache
 ```
 
-Keep the matching config value:
+Then either leave `dataDir` out, so the importer uses `ACTUAL_DATA_DIR`
+itself, or keep the matching config value:
 
 ```json
 { "actual": { "init": { "dataDir": "/srv/actual-cache" } } }
 ```
 
-Without the matching `ACTUAL_DATA_DIR`, an upgrade rejects the path rather
-than reading outside the configured base. File logs follow the same rule with
-`LOG_DIR` (default: `./logs`).
+File logs follow a similar rule with `LOG_DIR` (default: `./logs`): a log
+directory outside it is not used, and the log goes only to the container
+output.
 
 ## Where to find values
 

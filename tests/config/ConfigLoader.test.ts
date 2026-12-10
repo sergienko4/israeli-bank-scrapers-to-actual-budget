@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { isAbsolute } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
 import { ConfigLoader } from '../../src/Config/ConfigLoader.js';
 import { ConfigValidator } from '../../src/Config/ConfigValidator.js';
 import { allowedUserIdsProblem } from '../../src/Config/Validators/TelegramAllowlist.js';
+import { getLogger } from '../../src/Logger/Index.js';
 import * as fs from 'fs';
 import { faker } from '@faker-js/faker';
 import { TEST_CREDENTIAL } from '../helpers/testCredentials.js';
@@ -180,6 +181,25 @@ describe('ConfigLoader', () => {
       if (!isSuccess(result)) return;
       expect(isAbsolute(result.data.actual.init.dataDir)).toBe(true);
       expect(result.data.actual.init.dataDir).toMatch(/[/\\]data$/);
+    });
+
+    it('loads a dataDir outside ACTUAL_DATA_DIR as ACTUAL_DATA_DIR, with a warning', () => {
+      const warn = vi.spyOn(getLogger(), 'warn').mockImplementation(() => {});
+      mockFileConfig(makeValidConfig({ init: { dataDir: '/outside/data' } }));
+      const result = new ConfigLoader('/test/config.json').load();
+      if (!isSuccess(result)) throw new Error('expected the config to load');
+      expect(result.data.actual.init.dataDir).toBe(resolve('./data'));
+      expect(warn).toHaveBeenCalledTimes(1);
+    });
+
+    it('contains an outside dataDir on the unvalidated path that opens the Actual API', () => {
+      vi.spyOn(getLogger(), 'warn').mockImplementation(() => {});
+      mockFileConfig(makeValidConfig({ init: { dataDir: '/outside/data' }, banks: {} }));
+      const loader = new ConfigLoader('/test/config.json');
+      expect(isFail(loader.load())).toBe(true);
+      const result = loader.loadRawWithContainedDataDir();
+      if (!isSuccess(result)) throw new Error('expected the unvalidated config to load');
+      expect(result.data.actual.init.dataDir).toBe(resolve('./data'));
     });
 
     it('falls back to env vars when config file not found', () => {
@@ -683,6 +703,12 @@ describe('ConfigLoader', () => {
     it('rejects a bank missing a required credential', () => {
       const config = makeValidConfig({ banks: { discount: { num: 'AB12CD', targets: [DEFAULT_TARGET] } as IBankConfig } });
       expect(isFail(ConfigLoader.validateBootable(config))).toBe(true);
+    });
+
+    it('accepts a dataDir outside ACTUAL_DATA_DIR and leaves it as typed', () => {
+      const config = makeValidConfig({ init: { dataDir: '/outside/data' } });
+      expect(isSuccess(ConfigLoader.validateBootable(config))).toBe(true);
+      expect(config.actual.init.dataDir).toBe('/outside/data');
     });
 
     describe('agrees with the shared Telegram allowlist rule', () => {
