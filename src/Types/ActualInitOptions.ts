@@ -40,8 +40,8 @@ export type ActualInitOptions = (ILocalConnection | IServerConnection) & {
  * @param connection - The data directory, plus the server URL and password in server mode.
  * @returns The same settings, with the API's info and debug logging off.
  */
-export default function quietInitOptions<T extends ILocalConnection | IServerConnection>(
-  connection: T
-): Omit<T, 'verbose'> & { readonly verbose: false } {
+export default function quietInitOptions(
+  connection: ILocalConnection | IServerConnection
+): ActualInitOptions {
   return { ...connection, verbose: false };
 }
