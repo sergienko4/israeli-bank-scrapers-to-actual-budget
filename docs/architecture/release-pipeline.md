@@ -92,10 +92,10 @@ output.
 | 2 | Gate | `pr.yml` | PR + push to `main` | 8 required checks + `CI Pass` aggregator | green merge |
 | 3 | Release PR | `release-please.yml` → `release-please` | push to `main` | create/update Release PR (version + CHANGELOG) | Release PR |
 | 3 | Badges | `release-please.yml` → `count-tests` → `update-badge` | push to `main` | run unit + E2E with no gist secret, then check the counts are numbers and push them to the gist | 2 shields badges |
-| 3 | Docs | `docs.yml` | push to `main` | TypeDoc + `mkdocs build --strict` | Pages deploy |
+| 3 | Docs | `docs.yml` → `build`, `deploy` | push to `main` | TypeDoc + `mkdocs build --strict` | Pages deploy |
 | 4 | Tag | `release-please.yml` | merge Release PR | create tag `vX.Y.Z` + GitHub Release | tag + release |
 | 5 | Images | `release.yml` → `prepare`, `build`, `smoke`, `publish` | push tag `v*` | native build per arch → read-only smoke test per arch → tag GHCR index → Docker Hub promote → SBOM → notes | images + SBOM |
-| 5 | Docs | `docs.yml` | push tag `v*` | rebuild at released SHA | Pages deploy |
+| 5 | Docs | `docs.yml` → `build`, `deploy` | push tag `v*` | rebuild at released SHA | Pages deploy |
 
 ---
 
@@ -185,6 +185,23 @@ would race for that tag.
 - **Only the Windows font groups.** The image ships only the font groups
   that the default Windows fingerprint reads; see
   [`CAMOUFOX_OS`](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/deployment/docker-run.md#browser-fingerprint-os-camoufox_os).
+
+---
+
+## `docs.yml` jobs
+
+Two jobs, so that package code never holds a deploy credential.
+
+1. **`build`** installs the npm and pip packages, runs TypeDoc and
+   `mkdocs build --strict`, and uploads the site as the Pages artifact. Its
+   token can only read, and its checkout leaves no token in the git config.
+2. **`deploy`** runs after `build` and is the only job that holds
+   `pages: write` and `id-token: write`. Its one step is
+   `actions/deploy-pages`, so no package code can request an OIDC token or
+   call the Pages API.
+
+Package code in `build` still decides what the site shows: the split guards
+the credentials, not the content.
 
 ---
 

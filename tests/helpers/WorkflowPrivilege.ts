@@ -1,11 +1,12 @@
 /**
  * Guards the privilege split of the workflows against accidental edits.
  *
- * A privileged job holds a release credential: a `${{ }}` expression in it
- * or in the workflow env names RELEASE_TOKEN, GIST_SECRET or DOCKERHUB_TOKEN
- * (in any case), or reads the `secrets` context other than by one name (an
- * index, `secrets.*`, or the whole context); or it passes `secrets: inherit`,
- * or holds `packages: write` or `write-all` at job or workflow level. Such
+ * A privileged job holds a release or deploy credential: a `${{ }}`
+ * expression in it or in the workflow env names RELEASE_TOKEN, GIST_SECRET or
+ * DOCKERHUB_TOKEN (in any case), or reads the `secrets` context other than by
+ * one name (an index, `secrets.*`, or the whole context); or it passes
+ * `secrets: inherit`, or holds `write-all` or `write` on `contents`,
+ * `id-token`, `packages` or `pages`, at job or workflow level. Such
  * a job, and every local action it runs, may name a package tool (npm, npx,
  * node, yarn, pnpm, corepack, bun or deno, in any case, including within a
  * name such as `node_modules` or `NODE_OPTIONS`, in a run script, a shell or
@@ -65,8 +66,9 @@
  * nested shell or heredoc, an executable script file, brace or glob
  * expansion, a symbolic link, a redefined `GITHUB_WORKSPACE`), code a script
  * loads or starts through other runtime interfaces (child processes,
- * workers, `vm`, `process.dlopen`), npm or node configuration files, what an
- * allowed remote action does inside, and what a downloaded artifact holds.
+ * workers, `vm`, `process.dlopen`), npm or node configuration files, package
+ * tools of other languages such as pip, what an allowed remote action does
+ * inside, and what a downloaded artifact holds.
  * The job split keeps package code away from the credentials; this check
  * keeps an edit from undoing it by accident.
  */
@@ -87,6 +89,9 @@ const EXPRESSION = /\$\{\{(?:'(?:[^']|'')*'(?!')|[^'}]|\}(?!\}))*\}\}/g;
 
 /** In an expression: a guarded secret by name, or a read of the `secrets` context other than by one name. */
 const PRIVILEGED_SECRET = /\bsecrets\b(?:\s*\.\s*(?:RELEASE_TOKEN|GIST_SECRET|DOCKERHUB_TOKEN)\b|(?!\s*\.\s*[a-z_]))/i;
+
+/** Token scopes whose `write` lets a job push code, publish packages, request an OIDC token or deploy Pages. */
+const GUARDED_SCOPES = new Set(['contents', 'id-token', 'packages', 'pages']);
 
 /** A package tool's name, alone or leading a name such as `node_modules`. */
 const TOOL = /(?<![\w.-])(?:npm|npx|node|yarn|pnpm|corepack|bun|deno)(?![a-z0-9-])/i;
@@ -142,6 +147,7 @@ const MATRIX_RUNNER = /^\$\{\{\s*matrix\.([A-Za-z_][\w-]*)\s*\}\}$/;
 /** Remote actions a privileged job may run. */
 const ALLOWED_ACTIONS = new Set([
   'actions/checkout',
+  'actions/deploy-pages',
   'actions/download-artifact',
   'actions/setup-node',
   'actions/upload-artifact',
@@ -238,17 +244,17 @@ function workflowFindings(root: string, name: string): [string, string[]][] {
 }
 
 /**
- * Reports whether a job holds a release credential.
+ * Reports whether a job holds a release or deploy credential.
  * @param workflow - The job's workflow.
  * @param job - Workflow job.
- * @returns Whether it can read a guarded secret or write packages.
+ * @returns Whether it can read a guarded secret or write a guarded scope.
  */
 function isPrivileged(workflow: IWorkflow, job: IJob): boolean {
   return (
     stringsOf([workflow.env, job]).some(readsGuardedSecret) ||
     job.secrets === 'inherit' ||
-    writesPackages(workflow.permissions) ||
-    writesPackages(job.permissions)
+    writesGuardedScope(workflow.permissions) ||
+    writesGuardedScope(job.permissions)
   );
 }
 
@@ -273,13 +279,14 @@ function stringsOf(value: unknown): string[] {
 }
 
 /**
- * Reports whether a permissions setting grants `packages: write`.
+ * Reports whether a permissions setting grants `write` on a guarded scope.
  * @param permissions - A `permissions:` value.
- * @returns Whether it is `write-all` or writes packages.
+ * @returns Whether it is `write-all` or writes contents, id-token, packages or pages.
  */
-function writesPackages(permissions: unknown): boolean {
+function writesGuardedScope(permissions: unknown): boolean {
   if (permissions === 'write-all') return true;
-  return typeof permissions === 'object' && permissions !== null && 'packages' in permissions && permissions.packages === 'write';
+  if (!isRecord(permissions)) return false;
+  return Object.entries(permissions).some(([scope, access]) => GUARDED_SCOPES.has(scope) && access === 'write');
 }
 
 /**
