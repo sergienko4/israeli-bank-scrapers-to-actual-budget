@@ -23,6 +23,9 @@ import { join, relative } from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
+import quietInitOptions from '../../src/Types/ActualInitOptions.js';
+import { TEST_CREDENTIAL } from '../helpers/testCredentials.js';
+
 const SRC = join(import.meta.dirname, '..', '..', 'src');
 const INIT = 'init';
 const BUILDER = 'quietInitOptions';
@@ -156,5 +159,13 @@ describe('Actual API connections', () => {
 
     expect(calls.length).toBeGreaterThan(0);
     expect(calls.filter((call) => !call.quiet).map((call) => call.location)).toEqual([]);
+  });
+
+  it('sets verbose to false even when the settings already carry true', () => {
+    const local = { dataDir: '/data', verbose: true };
+    const server = { ...local, serverURL: 'http://actual:5006', password: TEST_CREDENTIAL };
+
+    expect(quietInitOptions(local)).toEqual({ dataDir: '/data', verbose: false });
+    expect(quietInitOptions(server)).toEqual({ ...server, verbose: false });
   });
 });
