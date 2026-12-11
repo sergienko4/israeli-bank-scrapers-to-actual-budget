@@ -258,8 +258,9 @@ human step. The decision itself lives in a pure, unit-tested module,
 | npm patch / minor                                 | approve + arm auto-merge        |
 | GitHub Actions patch / minor                      | approve + arm auto-merge        |
 | Docker patch, or a digest-only refresh            | approve + arm auto-merge        |
-| any semver-major, or a Docker minor               | label `needs-manual-review`     |
+| npm, Actions or Docker major, or a Docker minor   | label `needs-manual-review`     |
 | rotated install-script pin                        | skip (human approves the pin)   |
+| any pip update (the docs toolchain)               | skip (a human merges it)        |
 | unknown ecosystem, unclassified or unparseable    | skip (fail closed)              |
 
 A skip outranks a label: one entry the policy cannot classify skips the whole
@@ -383,6 +384,63 @@ recovery:
   supply-chain marginal benefit on top of Dependabot's scheduled grouped
   updates. Revisit when the repo reaches > 50 actions or after a supply-chain
   incident in this ecosystem.
+- **Docs Python toolchain:** every package pinned with `==` and its hashes,
+  in pip-compile locks; see
+  [Docs Python toolchain](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/architecture/ci-pipeline.md#docs-python-toolchain).
+
+## Docs Python toolchain
+
+The docs site is built with MkDocs, installed from two pip-compile locks.
+Each lock pins every package, transitive ones included, with `==` and its
+`--hash` lines, and every install passes `--require-hashes`, so a download
+that does not match the lock fails the install instead of running.
+
+| File                          | Holds                                             |
+|-------------------------------|---------------------------------------------------|
+| `requirements-docs.in`        | the MkDocs packages the site uses, pinned by hand |
+| `requirements-docs.txt`       | its lock                                          |
+| `requirements-docs-build.in`  | `setuptools`, to build the packages with no wheel |
+| `requirements-docs-build.txt` | its lock                                          |
+
+Two of the packages, `csscompressor` and `jsmin`, are published only as
+source, so pip builds them. In its default isolated build, pip fetches the
+build backend (setuptools) without checking any hash
+([pypa/pip#11974](https://github.com/pypa/pip/issues/11974)). So
+`docs.yml`, the PR `Documentation Quality` job and `npm run docs:site` all
+install in two passes:
+
+```bash
+pip install --require-hashes --only-binary :all: -r requirements-docs-build.txt
+pip install --require-hashes --no-build-isolation -r requirements-docs.txt
+```
+
+The first installs the hashed setuptools from wheels only. The second
+builds the two source packages with it instead of fetching one.
+`tests/dependency-workflow-gates.test.ts` lists every line, or `&&` part
+of one, naming pip (`pip3`, `python -m pip`, `uv pip` and the like) in a
+workflow or action step, `package.json` script, git hook, shell script or
+Dockerfile, and fails unless it is exactly these two installs in
+`docs.yml`, `pr.yml` and `package.json`. Add any new install, in this
+form, to that list. The test reads text, not shell: it catches a mistake,
+not a disguised install. It also fails when a lock is missing; holds an
+encoding declaration, a character other than printable ASCII, or a line
+other than a comment or a hash-pinned `==` pin as pip-compile writes it;
+or no longer pins each package of its `.in` file at that version.
+
+To change a pin, edit the `.in` file, then regenerate both locks:
+
+```bash
+docker run --rm -v "$PWD":/w -w /w python:3.12-slim sh -c 'pip install -q pip-tools==7.7.0 && for n in requirements-docs requirements-docs-build; do pip-compile --allow-unsafe --generate-hashes --no-emit-index-url --strip-extras --output-file=$n.txt $n.in; done'
+```
+
+Use pip-tools 7.7.0 or later: 7.5.2 with current click writes a stray
+`--no-index` into each lock's header command. Dependabot's weekly pip
+updates recompile the locks with the same options.
+
+Both locks pin setuptools. pip-compile keeps a version a lock already
+pins, so after changing setuptools in `requirements-docs-build.in`, also
+pass `--upgrade-package setuptools==<version>` when compiling
+`requirements-docs.txt`, to keep the two equal.
 
 ## Composite: `docker/build-image`
 
@@ -505,12 +563,19 @@ Asia/Jerusalem), bounded by each ecosystem’s `open-pull-requests-limit`:
   `actions-major`, which must stay last because a group takes the first
   match. Group patterns match the `owner/repo` dependency name, never a
   sub-path, so the codeql group names `github/codeql-action` exactly.
+- **pip** — weekly on Monday, limit 2, for the docs site's
+  [Python toolchain](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/architecture/ci-pipeline.md#docs-python-toolchain).
+  Two groups: `docs-python` (minor/patch) and `docs-python-major`.
+  `allow: dependency-type: all` also moves the packages a lock pins only
+  as dependencies of the ones its `.in` file names. The auto-merge policy
+  does not handle pip, so every pip PR waits for a human.
 
 Every unattended group is limited to minor/patch, and majors are routed to
 their own `*-major` group or an ungrouped PR, so a major never shares a PR
 with a safe bump. Majors therefore arrive in their own PR, and the
-[auto-merge policy](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/architecture/ci-pipeline.md#dependabot-auto-merge) labels them
-`needs-manual-review` instead of arming them.
+[auto-merge policy](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/architecture/ci-pipeline.md#dependabot-auto-merge) labels an
+npm, Actions or Docker major `needs-manual-review` instead of arming it; it
+skips every pip PR, major or not, without a label.
 
 ## Lockfile refresh (`lockfile-refresh.yml`)
 

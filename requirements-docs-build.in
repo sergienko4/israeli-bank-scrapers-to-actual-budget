@@ -1,0 +1,6 @@
+# setuptools for building the two docs packages that publish no wheel
+# (csscompressor and jsmin). It is installed first, wheels only, so the
+# docs install can build them with --no-build-isolation. Regenerate the
+# hashed lock requirements-docs-build.txt as
+# docs/architecture/ci-pipeline.md describes.
+setuptools==84.2.1

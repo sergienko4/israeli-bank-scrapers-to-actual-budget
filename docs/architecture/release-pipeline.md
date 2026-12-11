@@ -21,7 +21,7 @@ a PR is green and merged.
 flowchart TD
     %% ---------- 1 · change sources ----------
     subgraph S1["1 · Change sources"]
-      DB["Dependabot<br/>npm daily · actions + docker weekly<br/>safe updates auto-merge"]
+      DB["Dependabot<br/>npm daily · actions + docker + pip weekly<br/>safe updates auto-merge"]
       HUM["Human PR"]
     end
 
@@ -88,7 +88,7 @@ output.
 
 | # | Stage | Workflow | Trigger | Key jobs / steps | Produces |
 |---|-------|----------|---------|------------------|----------|
-| 1 | Feed | Dependabot + `lockfile-refresh.yml` | npm daily 06:00 · actions + docker Mon 06:00 · lockfile refresh Thu 05:00 UTC, and again once main moves past it | grouped npm / docker / actions PRs (incl. critical `@actual-app/api` + scraper); safe patch/minor PRs auto-merge via `dependabot-auto-merge.yml` | dep PRs |
+| 1 | Feed | Dependabot + `lockfile-refresh.yml` | npm daily 06:00 · actions + docker + pip Mon 06:00 · lockfile refresh Thu 05:00 UTC, and again once main moves past it | grouped npm / docker / actions / pip PRs (incl. critical `@actual-app/api` + scraper); safe patch/minor PRs auto-merge via `dependabot-auto-merge.yml`, except pip, which waits for a human | dep PRs |
 | 2 | Gate | `pr.yml` | PR + push to `main` | 8 required checks + `CI Pass` aggregator | green merge |
 | 3 | Release PR | `release-please.yml` → `release-please` | push to `main` | create/update Release PR (version + CHANGELOG) | Release PR |
 | 3 | Badges | `release-please.yml` → `count-tests` → `update-badge` | push to `main` | run unit + E2E with no gist secret, then check the counts are numbers and push them to the gist | 2 shields badges |
@@ -192,9 +192,10 @@ would race for that tag.
 
 Two jobs, so that package code never holds a deploy credential.
 
-1. **`build`** installs the npm and pip packages, runs TypeDoc and
-   `mkdocs build --strict`, and uploads the site as the Pages artifact. Its
-   token can only read, and its checkout leaves no token in the git config.
+1. **`build`** installs the npm packages and the hash-checked pip packages,
+   runs TypeDoc and `mkdocs build --strict`, and uploads the site as the
+   Pages artifact. Its token can only read, and its checkout leaves no
+   token in the git config.
 2. **`deploy`** runs after `build` and is the only job that holds
    `pages: write` and `id-token: write`. Its one step is
    `actions/deploy-pages`, so no package code can request an OIDC token or

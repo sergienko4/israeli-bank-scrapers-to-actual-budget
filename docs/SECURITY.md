@@ -295,10 +295,10 @@ If a security vulnerability is discovered in a released version:
   reach `fixedIn`, and every audit run warns about it (see
   [ADR-0004](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0004-auto-extending-dev-acceptances.md)).
   An auto-extending entry is never honoured in the production tree.
-- ✅ Automated dependency updates via Dependabot (npm, Actions, Docker).
-  Safe patch and minor updates merge on their own after every required
-  check passes; majors, Docker minors and script-pin rotations wait for a
-  human (see
+- ✅ Automated dependency updates via Dependabot (npm, Actions, Docker,
+  pip). Safe patch and minor updates merge on their own after every
+  required check passes; majors, Docker minors, pip updates and
+  script-pin rotations wait for a human (see
   [ADR-0002](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0002-dependency-auto-merge.md))
 - ✅ CodeQL static analysis on every PR
 - ✅ Latest security patches applied (Node.js 26, TypeScript 6)
@@ -316,8 +316,14 @@ If a security vulnerability is discovered in a released version:
 
 - ✅ SBOM (Software Bill of Materials) attached to every GitHub Release (SPDX format)
 - ✅ Docker images scanned with Trivy on every PR (CRITICAL + HIGH, blocks merge)
-- ✅ Automated dependency updates via Dependabot (npm, GitHub Actions, Docker),
-  with safe patch and minor updates auto-merged after CI
+- ✅ Automated dependency updates via Dependabot (npm, GitHub Actions, Docker,
+  pip), with safe npm and Actions patch and minor updates, and Docker patch
+  and digest-only updates, auto-merged after CI
+- ✅ The docs site's Python packages install in pip hash-checking mode from
+  hashed pip-compile locks, including the setuptools that builds the two
+  packages published only as source, so a changed download fails the
+  install (see
+  [Docs Python toolchain](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/architecture/ci-pipeline.md#docs-python-toolchain))
 - ✅ Weekly lockfile refresh updates transitive dependencies and applies
   `npm audit fix` changes within declared ranges, then auto-merges after CI
   unless a pin crossed a major

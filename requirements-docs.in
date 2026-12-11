@@ -1,0 +1,9 @@
+# MkDocs toolchain for the docs site: docs.yml, the PR docs job and
+# `npm run docs:site`. Change a pin here, then regenerate the hashed lock
+# requirements-docs.txt as docs/architecture/ci-pipeline.md describes.
+mkdocs==1.6.1
+mkdocs-material==9.7.7
+pymdown-extensions==11.0.1
+mkdocs-mermaid2-plugin==1.1.1
+mkdocs-git-revision-date-localized-plugin==1.2.6
+mkdocs-minify-plugin==0.8.0

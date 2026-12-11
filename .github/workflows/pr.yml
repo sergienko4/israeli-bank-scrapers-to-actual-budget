@@ -125,11 +125,16 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: requirements-docs.txt
+          cache-dependency-path: |
+            requirements-docs.txt
+            requirements-docs-build.txt
 
+      # Hash-checked in two passes, as in docs.yml.
       - name: Install MkDocs deps
         if: hashFiles('mkdocs.yml') != ''
-        run: pip install -r requirements-docs.txt
+        run: |
+          pip install --require-hashes --only-binary :all: -r requirements-docs-build.txt
+          pip install --require-hashes --no-build-isolation -r requirements-docs.txt
 
       - name: MkDocs strict build
         if: hashFiles('mkdocs.yml') != ''

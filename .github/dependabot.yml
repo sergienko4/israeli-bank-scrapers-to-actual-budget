@@ -1,5 +1,5 @@
 version: 2
-# Dependabot grouped updates (npm daily; docker and actions weekly) — dev
+# Dependabot grouped updates (npm daily; docker, actions and pip weekly) — dev
 # tooling is batched into one PR so the bounded open-pull-requests-limit is
 # never exhausted by low-risk churn. Production packages remain
 # individually reviewable, except for the retained pino groups below,
@@ -217,6 +217,42 @@ updates:
           - "SonarSource/*"
         update-types: ["minor", "patch"]
       actions-major:
+        patterns:
+          - "*"
+        update-types: ["major"]
+
+  # ── pip (MkDocs toolchain for the docs site) ────────────
+  # requirements-docs.txt and requirements-docs-build.txt are hash-pinned
+  # pip-compile locks of the .in files beside them; Dependabot recompiles a
+  # lock, hashes included, whenever it moves a pin.
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Asia/Jerusalem
+    open-pull-requests-limit: 2
+    labels: ["dependencies", "python"]
+    # The docs toolchain runs in CI only and never ships in the image, so
+    # these stay non-triggering, like the Actions updates.
+    commit-message:
+      prefix: "chore(docs)"
+    # `all` also moves the packages a lock pins only as dependencies of the
+    # ones its .in file names; with the default, those would stay at the
+    # version first locked.
+    allow:
+      - dependency-type: all
+    # The auto-merge policy never merges pip, so every PR here waits for a
+    # human. Majors still get their own group, as everywhere else, so a
+    # breaking toolchain bump that fails the docs build cannot hold back
+    # the safe ones.
+    groups:
+      docs-python:
+        patterns:
+          - "*"
+        update-types: ["minor", "patch"]
+      docs-python-major:
         patterns:
           - "*"
         update-types: ["major"]
