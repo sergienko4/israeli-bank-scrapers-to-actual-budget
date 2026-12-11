@@ -10,6 +10,15 @@ import { join } from 'path';
 const FIXTURES_DIR = join(import.meta.dirname, '..', 'fixtures');
 const DOCKER_IMAGE = 'israeli-bank-importer:e2e';
 
+/**
+ * The hardening the shipped compose files apply: no Linux capabilities and no
+ * setuid escalation. Importer and portal E2E containers run with it, so the
+ * documented least-privilege deployment stays proven.
+ */
+export const LEAST_PRIVILEGE_ARGS: readonly string[] = [
+  '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true',
+];
+
 export interface DockerRunResult {
   exitCode: number;
   /** Everything the container printed: its stdout, then its stderr. Docker's log keeps both. */
@@ -51,7 +60,7 @@ export function runImporterDockerAsync(options: DockerRunOptions): Promise<Docke
 }
 
 function buildArgs(options: DockerRunOptions): string[] {
-  const args: string[] = [];
+  const args: string[] = [...LEAST_PRIVILEGE_ARGS];
 
   if (options.networkHost) args.push('--network', 'host');
 
