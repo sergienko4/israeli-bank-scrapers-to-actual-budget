@@ -27,8 +27,12 @@ const GUIDANCE_FILES = [
   'docker-compose.yml', 'docker-compose.vm.yml', '.github/workflows/release.yml',
 ];
 
-/** A capability grant in docker run, Compose or Kubernetes syntax. */
-const CAPABILITY_GRANT = /--cap-add|\bcap_add\b|^\s*add\s*:|SYS_ADMIN/;
+/**
+ * A capability grant in docker run, Compose, Kubernetes or Helm syntax, in any
+ * letter case: an added capability, a privileged container, or SYS_ADMIN itself.
+ */
+const CAPABILITY_GRANT =
+  /--cap-add|\bcap_add\b|--privileged\b|\bprivileged\s*:\s*true\b|^\s*add\s*:|\bcapabilities\b.*\badd\b|SYS_ADMIN/i;
 
 /** The browser profile folder the HTTP-only importer no longer uses. */
 const BROWSER_PROFILE_FOLDER = /chrome-data/;
@@ -58,6 +62,15 @@ function matchingLines(pattern: RegExp): string[] {
 }
 
 describe('least-privilege deployment guidance', () => {
+  it.each([
+    'docker run --privileged sergienko4/israeli-bank-importer:latest',
+    '    privileged: true',
+    'securityContext: { capabilities: { drop: [ALL], add: [NET_ADMIN] } }',
+    '--set securityContext.capabilities.add[0]=sys_admin',
+  ])('recognises the grant in %s', (line) => {
+    expect(CAPABILITY_GRANT.test(line)).toBe(true);
+  });
+
   it('grants the container no Linux capability', () => {
     expect(matchingLines(CAPABILITY_GRANT)).toEqual([]);
   });
