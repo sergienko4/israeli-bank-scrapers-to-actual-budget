@@ -12,7 +12,7 @@ import { execFileSync } from 'child_process';
 
 import { describe, it, expect } from 'vitest';
 
-import { hasDockerImage } from './helpers/dockerRunner.js';
+import { hasDockerImage, LEAST_PRIVILEGE_ARGS } from './helpers/dockerRunner.js';
 
 /** Image the E2E job builds before running this suite. */
 const DOCKER_IMAGE = 'israeli-bank-importer:e2e';
@@ -52,7 +52,7 @@ function docker(args: readonly string[], timeoutMs = 30_000): string {
  * @returns Trimmed stdout of the command.
  */
 function runInImage(entrypoint: string, args: readonly string[]): string {
-  return docker(['run', '--rm', '--entrypoint', entrypoint, DOCKER_IMAGE, ...args], 150_000);
+  return docker(['run', '--rm', ...LEAST_PRIVILEGE_ARGS, '--entrypoint', entrypoint, DOCKER_IMAGE, ...args], 150_000);
 }
 
 describe.runIf(hasDockerImage())('published image contents E2E', () => {
