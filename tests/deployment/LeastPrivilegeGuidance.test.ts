@@ -7,10 +7,10 @@
  * sandbox) hands any in-container compromise near-root power for nothing, and a
  * browser-profile mount keeps a folder the importer never reads. No file users
  * copy a deployment from, and no file that starts the image, may bring either
- * back. Every container of the image that the guidance documents, the compose
- * files define or the CI and Docker E2E suites start drops every capability,
- * blocks escalation and grants none back, so whatever users copy is hardened
- * and the documented hardening stays proven.
+ * back. Every container of the image that the guidance documents, the release
+ * notes publish, the compose files define or the CI and Docker E2E suites
+ * start drops every capability, blocks escalation and grants none back, so
+ * whatever users copy is hardened and the documented hardening stays proven.
  */
 
 import { readdirSync, readFileSync } from 'node:fs';
@@ -39,14 +39,29 @@ interface IContainerSpec {
   readonly securityContext?: ISecurityContext;
 }
 
+/** Text this suite scans, labelled for failure messages. */
+interface ISource {
+  readonly label: string;
+  readonly text: string;
+}
+
 /** Repository root, resolved from this test file. */
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
 /** Root files users copy a run command or compose block from; every docs page is guidance too. */
 const ROOT_GUIDES = ['README.md', 'README.docker-hub.md'];
 
+/** The workflows folder; a workflow can also publish an example through echo. */
+const WORKFLOW_DIR = '.github/workflows';
+
+/** The workflow whose release notes publish a docker run and a compose example per version. */
+const RELEASE_WORKFLOW = `${WORKFLOW_DIR}/release.yml`;
+
+/** The release notes, labelled as the release workflow echoes them. */
+const RELEASE_NOTES = `echoed by ${RELEASE_WORKFLOW}`;
+
 /** Folders whose workflows and E2E helpers start the image with docker run. */
-const RUNNER_DIRS = ['.github/workflows', 'tests/e2e', 'tests/e2e/helpers'];
+const RUNNER_DIRS = [WORKFLOW_DIR, 'tests/e2e', 'tests/e2e/helpers'];
 
 /** Compose files that start the image: the shipped ones and the local E2E stack. */
 const COMPOSE_FILES = [
@@ -67,6 +82,15 @@ const LINE_CONTINUATION = /(?:\\| `)\n[\s>]*/g;
 
 /** A fenced YAML block in a Markdown page, at any indent: the indent, then the body. */
 const YAML_BLOCK = /^( *)```ya?ml\n([\s\S]*?)^\1```/gm;
+
+/** A one-line shell echo of a quoted string: the quote, then the text. */
+const ECHO_LINE = /^\s*echo (["'])(.*)\1\s*$/;
+
+/** A backslash escape that a double-quoted shell string undoes. */
+const SHELL_ESCAPE = /\\([\\"$`])/g;
+
+/** A release-workflow line that hardens an example, in docker run or compose form. */
+const HARDENING_LINE = /cap[-_]drop|security[-_]opt|no-new-privileges|- ALL"/;
 
 /**
  * A capability grant in docker run, Compose, Kubernetes or Helm syntax, in any
@@ -131,16 +155,62 @@ function matchingLines(pattern: RegExp): string[] {
 }
 
 /**
- * Lists every command or docker argument list that starts a container, with
- * line continuations joined so a multi-line docker run reads as one.
- * @returns One `file: command` entry per container start.
+ * Reads a repository file as a scan source.
+ * @param file - Path relative to the repository root.
+ * @returns The file's text, labelled by its path.
+ */
+function fileSource(file: string): ISource {
+  return { label: file, text: readRepoFile(file) };
+}
+
+/**
+ * Renders what a workflow prints with one-line echo commands, undoing
+ * double-quote escapes and blanking every other line, so an example it
+ * publishes reads as users see it, at the workflow's own line numbers.
+ * @param file - The workflow's path, relative to the repository root.
+ * @param workflow - The workflow's text; the committed file by default.
+ * @returns The echoed text, labelled by the workflow.
+ */
+function echoedSource(file: string, workflow: string = readRepoFile(file)): ISource {
+  const lines = workflow.split('\n').map((line) => {
+    const echo = ECHO_LINE.exec(line);
+    if (echo === null) return '';
+    return echo[1] === '"' ? echo[2].replaceAll(SHELL_ESCAPE, '$1') : echo[2];
+  });
+  return { label: `echoed by ${file}`, text: lines.join('\n') };
+}
+
+/**
+ * Lists what every workflow echoes, since a workflow can publish an example
+ * that way, as the release notes do.
+ * @returns One echoed source per workflow.
+ */
+function echoedSources(): ISource[] {
+  return runnerFiles()
+    .filter((file) => file.startsWith(`${WORKFLOW_DIR}/`))
+    .map((file) => echoedSource(file));
+}
+
+/**
+ * Lists the commands or docker argument lists in a source that start a
+ * container, with line continuations joined so a multi-line docker run reads
+ * as one.
+ * @param source - The labelled text to scan.
+ * @returns One `label: command` entry per container start.
+ */
+function startsIn(source: ISource): string[] {
+  return source.text.replaceAll(LINE_CONTINUATION, ' ')
+    .split('\n')
+    .filter((line) => CONTAINER_START.test(line))
+    .map((line) => `${source.label}: ${line.trim()}`);
+}
+
+/**
+ * Lists every container start in the scanned files and in what the workflows echo.
+ * @returns One `label: command` entry per container start.
  */
 function containerStarts(): string[] {
-  return scannedFiles().flatMap((file) => readRepoFile(file)
-    .replaceAll(LINE_CONTINUATION, ' ')
-    .split('\n')
-    .filter((text) => CONTAINER_START.test(text))
-    .map((text) => `${file}: ${text.trim()}`));
+  return [...scannedFiles().map(fileSource), ...echoedSources()].flatMap(startsIn);
 }
 
 /**
@@ -171,20 +241,28 @@ function dedent(body: string, indent: string): string {
 }
 
 /**
- * Lists every YAML source that may define a container of the image: each
- * compose file, and each fenced YAML block in the guidance that names it.
- * @returns One entry per source, labelled by file, or by file and fence line.
+ * Lists the fenced YAML blocks in a Markdown source.
+ * @param source - The labelled Markdown to scan.
+ * @returns One source per block, labelled by the source and the fence's line.
  */
-function yamlSources(): { label: string; yaml: string }[] {
-  const composes = COMPOSE_FILES.map((file) => ({ label: file, yaml: readRepoFile(file) }));
-  const blocks = guidanceFiles().flatMap((file) => {
-    const text = readRepoFile(file);
-    return [...text.matchAll(YAML_BLOCK)].map((match) => ({
-      label: `${file}:${String(text.slice(0, match.index).split('\n').length)}`,
-      yaml: dedent(match[2], match[1]),
-    }));
-  });
-  return [...composes, ...blocks].filter(({ yaml }) => yaml.includes(IMAGE_NAME));
+function yamlBlocks(source: ISource): ISource[] {
+  const { label, text } = source;
+  return [...text.matchAll(YAML_BLOCK)].map((match) => ({
+    label: `${label}:${String(text.slice(0, match.index).split('\n').length)}`,
+    text: dedent(match[2], match[1]),
+  }));
+}
+
+/**
+ * Lists every YAML source that may define a container of the image: each
+ * compose file, and each fenced YAML block that names it in the guidance or
+ * in what the workflows echo.
+ * @returns One labelled source per compose file or block.
+ */
+function yamlSources(): ISource[] {
+  const pages = [...guidanceFiles().map(fileSource), ...echoedSources()];
+  const sources = [...COMPOSE_FILES.map(fileSource), ...pages.flatMap(yamlBlocks)];
+  return sources.filter(({ text }) => text.includes(IMAGE_NAME));
 }
 
 /**
@@ -202,12 +280,15 @@ function imageSpecs(node: unknown): IContainerSpec[] {
 }
 
 /**
- * Lists every container of the image that the compose files and the guidance
- * define, failing on a YAML source that does not parse.
+ * Lists every container of the image that YAML sources define, failing on a
+ * source that does not parse.
+ * @param sources - The YAML to read; every compose file and documented block by default.
  * @returns One labelled spec per container.
  */
-function containerSpecs(): { label: string; spec: IContainerSpec }[] {
-  return yamlSources().flatMap(({ label, yaml }) => parseAllDocuments(yaml).flatMap((doc) => {
+function containerSpecs(
+  sources: readonly ISource[] = yamlSources(),
+): { label: string; spec: IContainerSpec }[] {
+  return sources.flatMap(({ label, text }) => parseAllDocuments(text).flatMap((doc) => {
     expect(doc.errors, label).toEqual([]);
     return imageSpecs(doc.toJS()).map((spec) => ({ label, spec }));
   }));
@@ -283,18 +364,30 @@ describe('least-privilege containers', () => {
     expect(isLeastPrivilegedSpec(container)).toBe(false);
   });
 
-  it('starts every documented, CI and E2E container with no capability', () => {
+  it('starts every documented, published, CI and E2E container with no capability', () => {
     const starts = containerStarts();
     expect(starts.some((start) => start.startsWith('docs/'))).toBe(true);
+    expect(starts.some((start) => start.startsWith(RELEASE_NOTES))).toBe(true);
     expect(starts.some((start) => start.startsWith('tests/e2e/'))).toBe(true);
     expect(starts.filter((start) => !isLeastPrivilegedStart(start))).toEqual([]);
   });
 
-  it('defines every documented and shipped container of the image with no capability', () => {
+  it('defines every documented, published and shipped container of the image with no capability', () => {
     const specs = containerSpecs();
     expect(specs.some(({ label }) => label.startsWith('docs/'))).toBe(true);
+    expect(specs.some(({ label }) => label.startsWith(RELEASE_NOTES))).toBe(true);
     expect(specs.some(({ label }) => label.startsWith('tests/e2e/'))).toBe(true);
     const exposed = specs.filter(({ spec }) => !isLeastPrivilegedSpec(spec));
     expect(exposed.map(({ label }) => label)).toEqual([]);
+  });
+
+  it('flags both release-note examples once their hardening is removed', () => {
+    const unhardened = readRepoFile(RELEASE_WORKFLOW).split('\n')
+      .filter((line) => !HARDENING_LINE.test(line))
+      .join('\n');
+    const notes = echoedSource(RELEASE_WORKFLOW, unhardened);
+    const specs = containerSpecs(yamlBlocks(notes));
+    expect(startsIn(notes).map((start) => isLeastPrivilegedStart(start))).toEqual([false]);
+    expect(specs.map(({ spec }) => isLeastPrivilegedSpec(spec))).toEqual([false]);
   });
 });
