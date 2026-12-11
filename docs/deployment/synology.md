@@ -17,7 +17,6 @@ In **File Station**, create:
 ├── config.json
 ├── data/
 ├── cache/
-├── chrome-data/
 └── logs/
 ```
 
@@ -38,7 +37,7 @@ In **Container Manager** → **Registry** → search `sergienko4/israeli-bank-im
 
 ### Advanced — Capabilities
 
-Add capability: `SYS_ADMIN` (required for the Camoufox sandbox).
+Add no capability: the importer runs as a non-root user and needs none.
 
 ### Advanced — Environment
 
@@ -54,7 +53,6 @@ Add capability: `SYS_ADMIN` (required for the Camoufox sandbox).
 | `/volume1/docker/actual-importer/config.json` | `/app/config.json` | Read-only |
 | `/volume1/docker/actual-importer/data` | `/app/data` | Read/write |
 | `/volume1/docker/actual-importer/cache` | `/app/cache` | Read/write |
-| `/volume1/docker/actual-importer/chrome-data` | `/app/chrome-data` | Read/write |
 | `/volume1/docker/actual-importer/logs` | `/app/logs` | Read/write |
 
 ### Advanced — Network

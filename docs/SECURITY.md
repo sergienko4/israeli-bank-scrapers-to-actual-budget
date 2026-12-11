@@ -58,27 +58,22 @@ DISCOUNT_NUM=your_num
 
 ## 🐳 Docker Security
 
-### Required Capabilities
+### Linux Capabilities
 
-The importer requires `SYS_ADMIN` capability for Camoufox (Firefox) browser sandboxing:
+The importer needs no Linux capabilities. It runs as the non-root `node` user
+and talks to the banks over HTTPS with no browser, so drop every capability
+and block privilege escalation:
 
 ```yaml
-cap_add:
-  - SYS_ADMIN
+cap_drop:
+  - ALL
+security_opt:
+  - no-new-privileges:true
 ```
 
-**Why is this needed?**
-
-- Camoufox (Firefox) requires kernel namespaces for browser sandboxing
-- This is standard for headless browser automation
-- Without it, the browser cannot launch
-
-**Is this safe?**
-
-- ✅ Safe when running **trusted code** (this open-source project)
-- ✅ Container still runs as non-root user (`node`)
-- ✅ No other privileged operations are performed
-- ⚠️ **Only run trusted Docker images** with this capability
+The shipped `docker-compose.yml` does this, and the Docker E2E tests run the
+image the same way. If your deployment follows an older guide that added a
+capability for a browser sandbox, remove it.
 
 ### Volume Mounts
 
@@ -127,7 +122,6 @@ The importer uses these volumes:
 | `config.json` | Bank credentials | 🔴 **HIGH** |
 | `data/` | Actual Budget cache, long-term bank tokens, import history, OTP requests, push device tokens | 🔴 **HIGH** |
 | `cache/` | Scraper cache | 🟡 **MEDIUM** |
-| `chrome-data/` | Browser profile (legacy, unused with Camoufox) | 🟢 **LOW** |
 
 **Recommendations**:
 
@@ -263,7 +257,7 @@ If a security vulnerability is discovered in a released version:
 - ✅ Base image pinned to digest (supply chain protection)
 - ✅ Minimal base image (node:26-slim)
 - ✅ Health checks enabled (auto-restart on failure)
-- ✅ `cap_drop: ALL` + only `SYS_ADMIN` (least privilege)
+- ✅ `cap_drop: ALL` with no capability added back (least privilege)
 - ✅ `no-new-privileges` security option
 - ✅ Dedicated `/dev/shm` tmpfs for browser shared memory
 
@@ -351,7 +345,7 @@ Before deploying to production:
 - [ ] Regular Docker image updates
 - [ ] Monitor logs for anomalies
 - [ ] Backup `config.json` securely
-- [ ] Limit `SYS_ADMIN` to trusted images only
+- [ ] Drop every Linux capability and set `no-new-privileges`
 
 ---
 

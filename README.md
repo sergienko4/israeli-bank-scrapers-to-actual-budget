@@ -216,11 +216,10 @@ docker pull ghcr.io/sergienko4/israeli-bank-importer
 # or
 docker pull sergienko4/israeli-bank-importer
 
-docker run --rm --cap-add SYS_ADMIN \
+docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
   -v $(pwd)/config.json:/app/config.json:ro \
   -v $(pwd)/data:/app/data \
   -v $(pwd)/cache:/app/cache \
-  -v $(pwd)/chrome-data:/app/chrome-data \
   -v $(pwd)/logs:/app/logs \
   -e TZ=Asia/Jerusalem \
   -e SCHEDULE="0 */8 * * *" \

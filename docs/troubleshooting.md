@@ -2,23 +2,6 @@
 
 Common issues and how to resolve them.
 
-## Container fails to launch (browser sandbox)
-
-**Symptom:** logs show `Failed to launch browser` or `sandbox creation failed`.
-
-**Fix:** ensure `--cap-add SYS_ADMIN` is set. Camoufox/Firefox needs it for namespace sandboxing.
-
-```bash
-docker run --cap-add SYS_ADMIN ...
-```
-
-In `docker-compose.yml`:
-
-```yaml
-cap_add:
-  - SYS_ADMIN
-```
-
 ## "out-of-sync-migrations" from Actual Budget
 
 **Symptom:** the container log shows `Database is out of sync with migrations`
@@ -226,7 +209,7 @@ which shows how to go back to the previous save or keep the new one.
 **Fix:** use absolute Windows paths and quote them:
 
 ```powershell
-docker run --rm --cap-add SYS_ADMIN `
+docker run --rm --cap-drop ALL --security-opt no-new-privileges:true `
   -v "C:\path\to\config.json:/app/config.json:ro" `
   -v "C:\path\to\data:/app/data" `
   sergienko4/israeli-bank-importer
