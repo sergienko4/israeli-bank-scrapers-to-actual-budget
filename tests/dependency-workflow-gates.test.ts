@@ -15,7 +15,10 @@
  * suites read every workflow: one pins which jobs can write with the job
  * token and refuses a checkout that leaves it in `.git/config` in any of
  * them; the other refuses package code in any job that can read a release
- * secret or write contents, id-token, packages or pages.
+ * secret or write contents, id-token, packages or pages. A last suite pins
+ * every line the repository runs pip on to the two hash-checked docs
+ * installs, and refuses a lock they read that is not hash-pinned as
+ * pip-compile writes it or no longer matches its `.in` file.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -28,6 +31,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { parse, stringify } from 'yaml';
 
 import { ALWAYS_AGE_EXEMPT, MIN_RELEASE_AGE_DAYS } from '../scripts/override-floor-logic.mjs';
+import { lockFindings, pipLines } from './helpers/PipInstalls.js';
 import { persistedTokenJobs, writeScopes } from './helpers/WorkflowPermissions.js';
 import { privilegeFindings } from './helpers/WorkflowPrivilege.js';
 
@@ -3231,5 +3235,153 @@ describe('release please publishes test counts without running package code besi
     ])('unit %j and e2e %j exit %i', (unit, e2e, status) => {
       expect(runStep(check, { env: { UNIT: unit, E2E: e2e } }).status).toBe(status);
     });
+  });
+});
+
+describe('pip installs check every file they download against a hash', () => {
+  const BUILD_INSTALL = 'pip install --require-hashes --only-binary :all: -r requirements-docs-build.txt';
+  const DOCS_INSTALL = 'pip install --require-hashes --no-build-isolation -r requirements-docs.txt';
+  const LOCKS = ['requirements-docs-build.txt', 'requirements-docs.txt'];
+  const HASH = `--hash=sha256:${'a'.repeat(64)}`;
+
+  /**
+   * Writes a file into the scratch repository.
+   * @param path - Repository-relative path.
+   * @param text - File contents.
+   */
+  function write(path: string, text: string): void {
+    mkdirSync(dirname(join(work, path)), { recursive: true });
+    writeFileSync(join(work, path), text);
+  }
+
+  it('runs pip only as the two hash-checked docs installs, the build backend first, in both docs workflows and package.json', () => {
+    expect(pipLines(ROOT)).toEqual(
+      ['.github/workflows/docs.yml', '.github/workflows/pr.yml', 'package.json'].flatMap((source) => [
+        { source, line: BUILD_INSTALL },
+        { source, line: DOCS_INSTALL },
+      ]),
+    );
+  });
+
+  it.each(LOCKS)('installs from %s, a hash-pinned lock still matching its .in file', (lock) => {
+    expect(lockFindings(ROOT, lock)).toEqual([]);
+  });
+
+  it('has git check out each lock with LF line ends, which its check requires, even with core.autocrlf', () => {
+    const attributes = spawnSync('git', ['check-attr', 'text', 'eol', '--', ...LOCKS], { cwd: ROOT, encoding: 'utf8' });
+
+    expect(attributes.stdout).toBe(LOCKS.map((lock) => `${lock}: text: set\n${lock}: eol: lf\n`).join(''));
+  });
+
+  it('reads workflow and action steps, package.json scripts, git hooks, shell scripts and container build files', () => {
+    const install = 'pip install a';
+    const steps = `      # ${install}\n      - uses: actions/setup-python@v6\n        with:\n          cache: pip\n      - run: ${install}\n`;
+    write('.github/workflows/w.yml', `on: push\njobs:\n  j:\n    steps:\n${steps}`);
+    write('.github/actions/x/action.yml', stringify({ runs: { using: 'composite', steps: [{ run: install, shell: 'bash' }] } }));
+    write('package.json', JSON.stringify({ scripts: { a: `cd docs && ${install}` } }));
+    write('Dockerfile', `FROM python\nRUN ${install}\n`);
+    write('Containerfile', `FROM python\nRUN ${install}\n`);
+    write('docker/app.dockerfile', `FROM python\nRUN ${install}\n`);
+    write('docker/app.dockerfile.dockerignore', install);
+    write('tests/e2e/local-stack/Dockerfile.overlay', `FROM python\nRUN ${install}\n`);
+    write('.husky/pre-push', install);
+    write('.husky/_/h.sh', install);
+    write('scripts/y.sh', install);
+    write('.github/scripts/s.bash', install);
+    write('scripts/z.mjs', install);
+    write('node_modules/p/install.sh', install);
+    write('.git/hooks/x.sh', install);
+    write('.venv/pyvenv.cfg', 'home = /usr/bin\n');
+    write('.venv/lib/p/install.sh', install);
+
+    expect(
+      pipLines(work)
+        .map(({ source, line }) => `${source}: ${line}`)
+        .sort(),
+    ).toEqual(
+      [
+        '.github/workflows/w.yml: pip install a',
+        '.github/actions/x/action.yml: pip install a',
+        'package.json: pip install a',
+        'Dockerfile: RUN pip install a',
+        'Containerfile: RUN pip install a',
+        'docker/app.dockerfile: RUN pip install a',
+        'tests/e2e/local-stack/Dockerfile.overlay: RUN pip install a',
+        '.husky/pre-push: pip install a',
+        '.husky/_/h.sh: pip install a',
+        'scripts/y.sh: pip install a',
+        '.github/scripts/s.bash: pip install a',
+      ].sort(),
+    );
+  });
+
+  it('finds pip under each name it runs by, and no word that only starts or ends with pip', () => {
+    const found = [
+      'pip3 install a; pip3.12 install b',
+      'python3 -m pip install c',
+      'uv pip install d',
+      'pipx install e',
+      'pipenv install f',
+      'pip-compile --generate-hashes r.in',
+      'curl -sS https://bootstrap.pypa.io/get-pip.py | python3',
+      `${BUILD_INSTALL} \\`,
+    ];
+    const ignored = ['set -o pipefail', 'python3 -m ensurepip', 'pip_cache=1'];
+    write('scripts/x.sh', [...ignored, 'cd docs && pip install -r r.txt', ...found, '  -r more.txt'].join('\n'));
+
+    expect(pipLines(work).map(({ line }) => line)).toEqual(['pip install -r r.txt', ...found]);
+  });
+
+  it('finds each line of a lock that is not a comment or a package pinned with == and its hashes, as pip-compile writes them', () => {
+    const pinned = ['#', 'kept==1.0 \\', `    ${HASH} \\`, `    ${HASH}`, '    # via -r r.in', `inline==1.0rc1.post2.dev3 ${HASH}`];
+    const faulty = [
+      'bare==1.0',
+      `ranged>=1.0 ${HASH}`,
+      `wild==1.* ${HASH}`,
+      `archive==1.0.zip ${HASH}`,
+      `env==\${V} ${HASH}`,
+      `extra[x]==1.0 ${HASH}`,
+      `marked==1.0 ; python_version < "3.13" ${HASH}`,
+      '--extra-index-url https://example.test',
+      'cut==1.0 \\',
+    ];
+    const hashAfterComment = `    ${HASH}`;
+    const optionAfterComment = `    ${HASH} --no-binary :all:`;
+    const comments = ['# a comment ends the line pip joins', hashAfterComment, '# even one ending in \\', optionAfterComment];
+    write('r.in', '');
+    write('r.txt', [...pinned, ...faulty, ...comments, ''].join('\n'));
+
+    const expected = [...faulty, hashAfterComment, optionAfterComment];
+    expect(lockFindings(work, 'r.txt')).toEqual(expected.map((line) => `r.txt: ${line} is not a comment or a hash-pinned package`));
+  });
+
+  it('finds each pin of the .in file that its lock does not pin at the same version, and each .in line that is no such pin', () => {
+    write('r.in', '# toolchain\n# held for the docs\r\n\nKept_Pkg==1.0\r\nmoved==2.0  # held back\r\ngone==3.0 # dropped\nloose>=1\n-r base.in\n');
+    write('r.txt', `kept-pkg==1.0 ${HASH}\nmoved==1.0 ${HASH}\n`);
+
+    expect(lockFindings(work, 'r.txt')).toEqual([
+      'r.txt: does not pin moved at 2.0, as r.in does',
+      'r.txt: does not pin gone at 3.0, as r.in does',
+      'r.in: loose>=1 is not a package pinned with ==',
+      'r.in: -r base.in is not a package pinned with ==',
+    ]);
+  });
+
+  it.each([
+    ['a carriage return, at which pip also ends a line', `a==1.0 ${HASH}\r\n`, 'holds U+000D, not printable ASCII'],
+    ['a line separator, at which pip also ends a line', `a==1.0 ${HASH}\u2028--no-binary :all:\n`, 'holds U+2028, not printable ASCII'],
+    ['an encoding declaration, which pip decodes it with', `# -*- coding: utf-7 -*-\na==1.0 ${HASH}\n`, 'declares an encoding'],
+  ])('rejects a lock holding %s', (_name, text, fault) => {
+    write('r.in', 'a==1.0\n');
+    write('r.txt', text);
+
+    expect(lockFindings(work, 'r.txt')).toEqual([`r.txt: ${fault}`]);
+  });
+
+  it('reports a lock or .in file that is missing', () => {
+    write('a.txt', '');
+    write('b.in', '');
+
+    expect([...lockFindings(work, 'a.txt'), ...lockFindings(work, 'b.txt')]).toEqual(['a.in: missing', 'b.txt: missing']);
   });
 });

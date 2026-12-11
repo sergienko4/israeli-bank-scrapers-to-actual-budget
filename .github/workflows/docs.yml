@@ -54,10 +54,18 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: requirements-docs.txt
+          cache-dependency-path: |
+            requirements-docs.txt
+            requirements-docs-build.txt
 
+      # Every download is checked against the hashed locks. setuptools comes
+      # first, wheels only, so the two docs packages that publish no wheel
+      # build with it rather than with a build backend fetched unchecked.
+      # See docs/architecture/ci-pipeline.md.
       - name: Install MkDocs deps
-        run: pip install -r requirements-docs.txt
+        run: |
+          pip install --require-hashes --only-binary :all: -r requirements-docs-build.txt
+          pip install --require-hashes --no-build-isolation -r requirements-docs.txt
 
       - name: Generate TypeDoc API docs
         run: npm run docs
