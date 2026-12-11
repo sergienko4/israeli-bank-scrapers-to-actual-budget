@@ -6,9 +6,10 @@
  * capability. Guidance that adds one (SYS_ADMIN was once advised for a browser
  * sandbox) hands any in-container compromise near-root power for nothing, and a
  * browser-profile mount keeps a folder the importer never reads. No file users
- * copy a deployment from may bring either back. The CI runs, the Docker E2E
- * suites and the compose files start the image with every capability dropped
- * and escalation blocked, so the documented hardening stays proven.
+ * copy a deployment from, and no file that starts the image, may bring either
+ * back. The CI runs, the Docker E2E suites and the compose files start the
+ * image with every capability dropped, escalation blocked and none granted
+ * back, so the documented hardening stays proven.
  */
 
 import { readdirSync, readFileSync } from 'node:fs';
@@ -18,10 +19,14 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
+import { LEAST_PRIVILEGE_ARGS } from '../e2e/helpers/dockerRunner.js';
+
 /** The parts of a compose service this suite reads. */
 interface IComposeService {
   readonly image?: string;
   readonly cap_drop?: readonly string[];
+  readonly cap_add?: readonly string[];
+  readonly privileged?: boolean;
   readonly security_opt?: readonly string[];
 }
 
@@ -78,12 +83,31 @@ function guidanceFiles(): string[] {
 }
 
 /**
- * Finds the guidance lines that match a pattern.
+ * Lists the workflow and E2E files that start the image.
+ * @returns Paths of the runner files, relative to the repository root.
+ */
+function runnerFiles(): string[] {
+  return RUNNER_DIRS.flatMap((dir) => readdirSync(join(REPO_ROOT, dir))
+    .filter((name) => /\.(?:ya?ml|ts)$/.test(name))
+    .map((name) => `${dir}/${name}`));
+}
+
+/**
+ * Lists every file the line scans read: the guidance, the compose files and
+ * the runner files, so a grant cannot hide where the image is started.
+ * @returns Unique paths, relative to the repository root.
+ */
+function scannedFiles(): string[] {
+  return [...new Set([...guidanceFiles(), ...COMPOSE_FILES, ...runnerFiles()])];
+}
+
+/**
+ * Finds the scanned lines that match a pattern.
  * @param pattern - Pattern tested against each line.
  * @returns One `file:line: text` entry per matching line.
  */
 function matchingLines(pattern: RegExp): string[] {
-  return guidanceFiles().flatMap((file) => readFileSync(join(REPO_ROOT, file), 'utf8')
+  return scannedFiles().flatMap((file) => readFileSync(join(REPO_ROOT, file), 'utf8')
     .split('\n')
     .map((text, index) => ({ text, line: index + 1 }))
     .filter(({ text }) => pattern.test(text))
@@ -96,23 +120,28 @@ function matchingLines(pattern: RegExp): string[] {
  * @returns One `file: command` entry per container start.
  */
 function containerStarts(): string[] {
-  return RUNNER_DIRS.flatMap((dir) => readdirSync(join(REPO_ROOT, dir))
-    .filter((name) => /\.(?:ya?ml|ts)$/.test(name))
-    .flatMap((name) => readFileSync(join(REPO_ROOT, dir, name), 'utf8')
-      .replaceAll(/\\\n\s*/g, ' ')
-      .split('\n')
-      .filter((text) => CONTAINER_START.test(text))
-      .map((text) => `${dir}/${name}: ${text.trim()}`)));
+  return runnerFiles().flatMap((file) => readFileSync(join(REPO_ROOT, file), 'utf8')
+    .replaceAll(/\\\n\s*/g, ' ')
+    .split('\n')
+    .filter((text) => CONTAINER_START.test(text))
+    .map((text) => `${file}: ${text.trim()}`));
 }
 
 /**
- * Tells whether a container start drops every capability and blocks escalation.
+ * Tells whether a container start drops every capability, blocks escalation
+ * and grants none back. A spread of the shared hardening counts as the
+ * arguments it holds, so emptying that constant fails every start using it.
  * @param start - One `file: command` entry.
- * @returns True when the command applies both least-privilege flags.
+ * @param sharedArgs - The arguments a `...LEAST_PRIVILEGE_ARGS` spread passes.
+ * @returns True when the start is least-privileged.
  */
-function isLeastPrivilegedStart(start: string): boolean {
-  return start.includes('LEAST_PRIVILEGE_ARGS')
-    || (start.includes('--cap-drop ALL') && start.includes('no-new-privileges:true'));
+function isLeastPrivilegedStart(
+  start: string, sharedArgs: readonly string[] = LEAST_PRIVILEGE_ARGS,
+): boolean {
+  const args = start.replaceAll('...LEAST_PRIVILEGE_ARGS', sharedArgs.join(' '))
+    .replaceAll(/['",]/g, ' ');
+  return /--cap-drop[\s=]+ALL\b/.test(args) && args.includes('no-new-privileges:true')
+    && !CAPABILITY_GRANT.test(args);
 }
 
 /**
@@ -129,13 +158,17 @@ function imageServices(): { label: string; service: IComposeService }[] {
 }
 
 /**
- * Tells whether a compose service drops every capability and blocks escalation.
+ * Tells whether a compose service drops every capability, blocks escalation
+ * and grants none back: `cap_add` re-adds what `cap_drop` removed, and
+ * `privileged` overrides both.
  * @param service - A compose service.
- * @returns True when the service sets both least-privilege options.
+ * @returns True when the service is least-privileged.
  */
 function isLeastPrivilegedService(service: IComposeService): boolean {
   return service.cap_drop?.includes('ALL') === true
-    && service.security_opt?.includes('no-new-privileges:true') === true;
+    && service.security_opt?.includes('no-new-privileges:true') === true
+    && (service.cap_add ?? []).length === 0
+    && service.privileged !== true;
 }
 
 describe('least-privilege deployment guidance', () => {
@@ -158,6 +191,28 @@ describe('least-privilege deployment guidance', () => {
 });
 
 describe('least-privilege containers', () => {
+  it.each([
+    'docker run --rm --cap-drop ALL --security-opt no-new-privileges:true --cap-add SYS_ADMIN israeli-bank-importer',
+    'docker run --rm --privileged --cap-drop ALL --security-opt no-new-privileges:true israeli-bank-importer',
+    "'run', '--rm', ...LEAST_PRIVILEGE_ARGS, '--cap-add', 'NET_ADMIN', DOCKER_IMAGE,",
+  ])('rejects a start that grants a capability back: %s', (start) => {
+    expect(isLeastPrivilegedStart(start)).toBe(false);
+  });
+
+  it('rejects a start whose shared hardening holds no arguments', () => {
+    expect(isLeastPrivilegedStart("'run', '--rm', ...LEAST_PRIVILEGE_ARGS, DOCKER_IMAGE,", [])).toBe(false);
+  });
+
+  it.each([
+    ['an added capability', { cap_add: ['SYS_ADMIN'] }],
+    ['a privileged container', { privileged: true }],
+  ])('rejects a hardened service that also has %s', (_grant, extra) => {
+    const service = {
+      image: IMAGE_NAME, cap_drop: ['ALL'], security_opt: ['no-new-privileges:true'], ...extra,
+    };
+    expect(isLeastPrivilegedService(service)).toBe(false);
+  });
+
   it('starts every CI and Docker E2E container with no capability', () => {
     const starts = containerStarts();
     expect(starts.length).toBeGreaterThan(0);
