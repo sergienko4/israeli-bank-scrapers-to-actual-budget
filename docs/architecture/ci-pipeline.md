@@ -458,6 +458,33 @@ mappings.
 | `E2E_TELEGRAM_BOT_TOKEN`| `pr.yml` → e2e → `_e2e-suite.yml`        |
 | `E2E_TELEGRAM_CHAT_ID`  | `pr.yml` → e2e → `_e2e-suite.yml`        |
 
+## Job token scopes
+
+Every workflow sets `permissions:`. A job's own `permissions:` replace its
+workflow's, so the workflow's apply only to a job that sets none. Only
+these jobs can write with the job token (`GITHUB_TOKEN`):
+
+| Job                               | Writes              | For                              |
+|-----------------------------------|---------------------|----------------------------------|
+| `docs.yml` → deploy               | `pages`, `id-token` | publishing the docs site         |
+| `lockfile-refresh.yml` → advisory | `issues`            | the advisory tracking issue      |
+| `pr-status-watch.yml` → reflect   | `pull-requests`     | the sticky PR status comment     |
+| `pr.yml` → security               | `security-events`   | the CodeQL SARIF upload          |
+| `pr.yml` → trivy                  | `security-events`   | the Trivy SARIF upload           |
+| `release.yml` → build             | `packages`          | GHCR candidate images            |
+| `release.yml` → publish           | `packages`          | GHCR release tags                |
+| `stale.yml` → stale               | `issues`            | marking and closing stale issues |
+
+Uploading or downloading an artifact of the same run needs no `actions`
+scope: the artifact actions authenticate with the runner's runtime token,
+not the job token. Every checkout in these jobs passes
+`persist-credentials: false`, so no later step can read the token from
+`.git/config`. `tests/dependency-workflow-gates.test.ts` pins the same list,
+so a new write scope fails it until the job is added there; add it to this
+table too. The test also fails when such a job keeps the token on checkout,
+or calls a reusable workflow of another repository, whose checkouts no file
+here shows.
+
 ## Dependabot grouping
 
 `.github/dependabot.yml` batches related updates into per-group PRs (06:00
@@ -865,7 +892,10 @@ that is missing locally still blocks the merge.
 3. If it needs a new central value, add it to `.github/config/ci-config.yml`
    under the appropriate section.
 4. If it's branch-protection-required, add the exact `name:` to the ruleset.
-5. Update the table in this document.
+5. If it needs a job-token write scope, grant it in the job's own
+   `permissions:`, check out with `persist-credentials: false`, and add the
+   job to the table under "Job token scopes" and to its test.
+6. Update the table in this document.
 
 ## Rollback plan
 
