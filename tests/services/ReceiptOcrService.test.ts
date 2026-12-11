@@ -1,6 +1,13 @@
+import { mkdir } from 'node:fs/promises';
+
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import ReceiptOcrService from '../../src/Services/ReceiptOcrService.js';
 import { assertProcedureSuccess } from '../helpers/factories.js';
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  return { ...actual, mkdir: vi.fn().mockResolvedValue(undefined) };
+});
 
 const mockLogger = { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() };
 
@@ -65,6 +72,30 @@ describe('ReceiptOcrService', () => {
       const result = await service.recognize(Buffer.from('bad'));
       expect(result.success).toBe(false);
       if (!result.success) expect(result.message).toContain('worker crash');
+    });
+
+    it('starts the worker only after the cache directory exists', async () => {
+      const { createWorker } = await import('tesseract.js');
+      let finishMkdir: (value: undefined) => void = () => undefined;
+      vi.mocked(mkdir).mockReturnValueOnce(new Promise((resolve) => { finishMkdir = resolve; }));
+      const recognizing = new ReceiptOcrService().recognize(Buffer.from('fake-image'));
+      await vi.waitFor(() => { expect(mkdir).toHaveBeenCalledOnce(); });
+      expect(createWorker).not.toHaveBeenCalled();
+      finishMkdir(undefined);
+      assertProcedureSuccess(await recognizing);
+      const [[, , options]] = vi.mocked(createWorker).mock.calls;
+      expect(mkdir).toHaveBeenCalledWith(options?.cachePath, { recursive: true });
+    });
+
+    it('still runs OCR and warns once when the cache directory fails', async () => {
+      vi.mocked(mkdir).mockRejectedValueOnce(new Error('EACCES: permission denied'));
+      const result = await new ReceiptOcrService().recognize(Buffer.from('fake-image'));
+      assertProcedureSuccess(result);
+      expect(result.data.text).toBe('Mock OCR text');
+      expect(mockLogger.warn).toHaveBeenCalledOnce();
+      expect(mockLogger.warn).toHaveBeenCalledWith(
+        'OCR cache directory unavailable: EACCES: permission denied'
+      );
     });
   });
 

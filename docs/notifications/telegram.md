@@ -112,6 +112,7 @@ Import transactions directly from receipt photos.
 - Accuracy: ~81 % confidence on Hebrew receipts after preprocessing.
 - Priority extraction: `לתשלום` (total) > `סה"כ` (subtotal) > `₪` prefix > largest formatted number.
 - No temp files: photo processed as in-memory `Buffer`. OCR language data cached in `./data/tesseract/`.
+- The first receipt downloads the language data (about 6 MB) into that folder; later receipts read it from there. If the folder cannot be created, OCR still works but downloads the data for every receipt, and the log warns `OCR cache directory unavailable` with the cause. Check that the data folder (`/app/data` in Docker) is writable.
 - 2-minute timeout auto-cancels abandoned flows.
 - A photo that fails to download, or whose menu fails to send, is tried again, as any failed message is: the flow keeps waiting for the photo until its menu is sent. The waits before those tries count toward the 2-minute timeout: if the flow times out first, the bot stops waiting for that photo, and you need to send `/import_receipt` and the photo again.
 

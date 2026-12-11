@@ -12,6 +12,8 @@
  * working byte-identically.
  */
 
+import { mkdir } from 'node:fs/promises';
+
 import { createWorker } from 'tesseract.js';
 
 import { getLogger } from '../Logger/Index.js';
@@ -86,12 +88,29 @@ async function runWorker(languages: string, processed: Buffer): Promise<OcrTextR
 }
 
 /**
- * Creates a tesseract.js worker with the standard cache path.
+ * Creates a tesseract.js worker that caches traineddata in TESSERACT_CACHE.
  * @param languages - Tesseract language codes (e.g. 'heb+eng').
  * @returns Initialized tesseract worker.
  */
 async function createOcrWorker(languages: string): Promise<OcrWorker> {
+  await ensureCacheDir();
   return await createWorker(languages, undefined, { cachePath: TESSERACT_CACHE });
+}
+
+/**
+ * Creates the cache directory, which tesseract.js never creates itself: its
+ * cache write fails silently, so every OCR re-downloads the traineddata.
+ * A failure is warn-logged and OCR continues without the cache.
+ * @returns True when the directory exists, false when it could not be created.
+ */
+async function ensureCacheDir(): Promise<boolean> {
+  try {
+    await mkdir(TESSERACT_CACHE, { recursive: true });
+    return true;
+  } catch (error: unknown) {
+    getLogger().warn(`OCR cache directory unavailable: ${errorMessage(error)}`);
+    return false;
+  }
 }
 
 /**
