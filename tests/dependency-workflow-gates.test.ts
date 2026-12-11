@@ -3241,6 +3241,7 @@ describe('release please publishes test counts without running package code besi
 describe('pip installs check every file they download against a hash', () => {
   const BUILD_INSTALL = 'pip install --require-hashes --only-binary :all: -r requirements-docs-build.txt';
   const DOCS_INSTALL = 'pip install --require-hashes --no-build-isolation -r requirements-docs.txt';
+  const LOCKS = ['requirements-docs-build.txt', 'requirements-docs.txt'];
   const HASH = `--hash=sha256:${'a'.repeat(64)}`;
 
   /**
@@ -3262,8 +3263,14 @@ describe('pip installs check every file they download against a hash', () => {
     );
   });
 
-  it.each(['requirements-docs-build.txt', 'requirements-docs.txt'])('installs from %s, a hash-pinned lock still matching its .in file', (lock) => {
+  it.each(LOCKS)('installs from %s, a hash-pinned lock still matching its .in file', (lock) => {
     expect(lockFindings(ROOT, lock)).toEqual([]);
+  });
+
+  it('has git check out each lock with LF line ends, which its check requires, even with core.autocrlf', () => {
+    const attributes = spawnSync('git', ['check-attr', 'text', 'eol', '--', ...LOCKS], { cwd: ROOT, encoding: 'utf8' });
+
+    expect(attributes.stdout).toBe(LOCKS.map((lock) => `${lock}: text: set\n${lock}: eol: lf\n`).join(''));
   });
 
   it('reads workflow and action steps, package.json scripts, git hooks, shell scripts and container build files', () => {

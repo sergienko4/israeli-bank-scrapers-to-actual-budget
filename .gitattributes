@@ -7,3 +7,6 @@
 
 # Dockerfile must stay LF so RUN layers parse on Linux.
 Dockerfile text eol=lf
+
+# pip locks must stay LF: their test refuses any carriage return.
+requirements-docs*.txt text eol=lf
