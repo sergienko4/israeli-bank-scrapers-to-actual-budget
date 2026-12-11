@@ -83,11 +83,13 @@ See per-bank pages: [Banks index](https://sergienko4.github.io/israeli-bank-scra
 >
 > ```bash
 > # Report only — lists suspected stale rows, changes nothing
-> docker run --rm -v "$PWD/config.json:/app/config.json:ro" \
+> docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
+>   -v "$PWD/config.json:/app/config.json:ro" \
 >   ghcr.io/sergienko4/israeli-bank-importer --cleanup-card-refunds
 >
 > # Delete them once you have reviewed the list
-> docker run --rm -v "$PWD/config.json:/app/config.json:ro" \
+> docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
+>   -v "$PWD/config.json:/app/config.json:ro" \
 >   ghcr.io/sergienko4/israeli-bank-importer --cleanup-card-refunds --confirm
 > ```
 >

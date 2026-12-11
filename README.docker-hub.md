@@ -26,7 +26,7 @@ docker compose logs -f
 ```bash
 docker pull sergienko4/israeli-bank-importer
 
-docker run --rm \
+docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
   -v $(pwd)/config.json:/app/config.json:ro \
   -v $(pwd)/data:/app/data \
   -v $(pwd)/cache:/app/cache \

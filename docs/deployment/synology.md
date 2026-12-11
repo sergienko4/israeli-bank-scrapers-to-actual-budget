@@ -26,57 +26,50 @@ Edit `config.json` with your bank credentials. See [Quick Start](https://github.
 
 In **Container Manager** → **Registry** → search `sergienko4/israeli-bank-importer` → **Download** → choose `latest`.
 
-## Step 3 — Create the container
+## Step 3 — Create the project
 
-**Container Manager** → **Container** → **Create** → select the downloaded image.
+Container Manager's single-container wizard cannot block privilege escalation, so create a **Project** instead: it runs a Compose file, which can.
 
-### General settings
+**Container Manager** → **Project** → **Create**:
 
-- **Container Name:** `israeli-bank-importer`
-- **Enable auto-restart**: ✔
+- **Project name:** `actual-importer`
+- **Path:** `/volume1/docker/actual-importer`
+- **Source:** **Create docker-compose.yml**, then paste:
 
-### Advanced — Capabilities
+```yaml
+services:
+  importer:
+    image: sergienko4/israeli-bank-importer:latest
+    container_name: israeli-bank-importer
+    restart: unless-stopped
+    cap_drop:
+      - ALL                     # no Linux capability: the importer needs none
+    security_opt:
+      - no-new-privileges:true  # block setuid privilege escalation
+    environment:
+      - TZ=Asia/Jerusalem
+      - SCHEDULE=0 */8 * * *    # or your chosen cron
+    volumes:
+      - /volume1/docker/actual-importer/config.json:/app/config.json:ro
+      - /volume1/docker/actual-importer/data:/app/data
+      - /volume1/docker/actual-importer/cache:/app/cache
+      - /volume1/docker/actual-importer/logs:/app/logs
+```
 
-Add no capability: the importer runs as a non-root user and needs none.
+Keep `cap_drop` and `security_opt`: the importer runs as a non-root user, so they cost nothing and limit what a compromised process can do.
 
-### Advanced — Environment
-
-| Variable | Value |
-|----------|-------|
-| `TZ` | `Asia/Jerusalem` |
-| `SCHEDULE` | `0 */8 * * *` (or your chosen cron) |
-
-### Advanced — Volume
-
-| Host file/folder | Container path | Mount type |
-|------------------|----------------|------------|
-| `/volume1/docker/actual-importer/config.json` | `/app/config.json` | Read-only |
-| `/volume1/docker/actual-importer/data` | `/app/data` | Read/write |
-| `/volume1/docker/actual-importer/cache` | `/app/cache` | Read/write |
-| `/volume1/docker/actual-importer/logs` | `/app/logs` | Read/write |
-
-### Advanced — Network
-
-Use `bridge` (default). If Actual Budget runs on the same NAS, pick the same custom network so DNS resolution works.
+If Actual Budget runs on the same NAS, add its service to this project, as the [Docker Compose](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/deployment/docker-compose.md) guide does, so the importer reaches it by service name.
 
 ## Step 4 — Start
 
-Click **Apply**. The container should show **Running**.
+Finish the wizard and choose to start the project. The container should show **Running**.
 
 Tail logs via **Container** → select → **Details** → **Log**.
 
 ## Update
 
-**Container Manager** → **Registry** → re-download `sergienko4/israeli-bank-importer:latest` → **Image** → right-click old image → **Clear** → **Container** → **Restart**.
-
-Or via SSH:
-
-```bash
-sudo docker pull sergienko4/israeli-bank-importer:latest
-sudo docker stop israeli-bank-importer
-sudo docker rm israeli-bank-importer
-# Re-create via Container Manager (settings persist if you exported them).
-```
+1. **Container Manager** → **Image**: when `sergienko4/israeli-bank-importer` shows **Update available**, click **Update**.
+2. **Project** → select `actual-importer` → **Stop**, then **Build** to re-create the container from the new image, then **Start**.
 
 ## See also
 
