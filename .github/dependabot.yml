@@ -115,6 +115,17 @@ updates:
       # supported major continue to be proposed.
       - dependency-name: typescript
         update-types: ["version-update:semver-major"]
+      # playwright-core 1.65 and 1.66 add `downloadOptions.legacyInterceptor`
+      # to every Browser.setDownloadOptions call. Camoufox, the Firefox build
+      # the portal E2E tests drive through @hieutran094/camoufox-js, rejects
+      # the unknown property ("not described in this scheme"), so every
+      # browser.newContext fails and E2E, a required check, cannot pass: the
+      # grouped dev bump to 1.66.0 failed on every attempt. Only those two
+      # minors are ignored, so 1.67 is still proposed and E2E re-tests it.
+      # Drop this entry once a Camoufox release accepts the property
+      # (daijro/camoufox#1103) and config/camoufox-pin.json moves to it.
+      - dependency-name: playwright-core
+        versions: ["1.65.x", "1.66.x"]
     groups:
       # Dev tooling churns weekly and used to consume every available PR
       # slot (5 open dev PRs at once), starving runtime dependencies such

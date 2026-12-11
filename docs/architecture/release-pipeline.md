@@ -307,6 +307,12 @@ rejected by the `typedoc` and `typescript-eslint` peer ranges, so `npm ci`
 fails with `ERESOLVE` before any job runs. Remove the entry once both peers
 publish stable TS 7 support.
 
+`playwright-core` 1.65.x and 1.66.x are ignored as well: both add a
+`legacyInterceptor` download option that Camoufox rejects, so every portal
+E2E test fails at `browser.newContext`. Later releases are still proposed and
+E2E re-tests each one. Remove the entry once a Camoufox release accepts the
+option (`daijro/camoufox#1103`) and `config/camoufox-pin.json` moves to it.
+
 ---
 
 ## Cutting a release (operator steps)
