@@ -290,7 +290,7 @@ See [Oracle Cloud deployment guide](https://github.com/sergienko4/israeli-bank-s
 
 **Symptom:** `PROXY_SERVER` or `proxy.server` has no effect.
 
-**Fix:** proxy support is **not yet wired** to Camoufox (v7.9.0+). The config is preserved for future use. See [Proxy docs](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/configuration/proxy.md).
+**Fix:** proxy support is **not yet wired**: the importer validates the setting but does not pass it to the scraper. The config is preserved for future use. See [Proxy docs](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/configuration/proxy.md).
 
 ## Portal rate limit locks everyone out
 

@@ -310,7 +310,7 @@ exports[`portal payload identity > serves the manifest unchanged, to full nestin
           "min": 1,
         },
         {
-          "help": "No-op with Camoufox; kept for backward compatibility.",
+          "help": "No effect; kept for backward compatibility.",
           "key": "clearSession",
           "kind": "boolean",
           "label": "Clear session",
@@ -577,7 +577,7 @@ exports[`portal payload identity > serves the manifest unchanged, to full nestin
       "doc": "configuration/proxy.md",
       "fields": [
         {
-          "help": "socks5://host:port or http://host:port (not used with Camoufox yet).",
+          "help": "socks5://host:port or http://host:port (accepted but not used yet).",
           "key": "server",
           "kind": "string",
           "label": "Proxy server",

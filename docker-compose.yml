@@ -134,4 +134,3 @@ volumes:
   actual-data:
   importer-data:
   importer-cache:
-  # importer-chrome:  # Legacy (unused with Camoufox v7.9.0+)

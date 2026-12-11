@@ -1,7 +1,7 @@
 # Proxy
 
 !!! warning "Not yet wired"
-    Proxy support is **not currently wired** to Camoufox (scraper v7.9.0+). The config keys below are preserved for forward compatibility and will be honored once the scraper library re-adds proxy passthrough.
+    Proxy support is **not currently wired**: the importer validates the config keys below but does not pass them to the scraper. They are preserved for forward compatibility.
 
 ## Configuration
 

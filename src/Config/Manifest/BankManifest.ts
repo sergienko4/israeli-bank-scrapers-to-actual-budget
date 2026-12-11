@@ -52,7 +52,7 @@ const BANK_FIELDS: readonly IManifestField[] = [
   },
   {
     key: 'clearSession', label: 'Clear session', kind: 'boolean',
-    help: 'No-op with Camoufox; kept for backward compatibility.',
+    help: 'No effect; kept for backward compatibility.',
   },
   {
     key: 'timeout', label: 'Navigation timeout (ms)', kind: 'number', min: 0,

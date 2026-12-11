@@ -6,8 +6,8 @@
  * exercised in tests and local runs without a packaged build.
  *
  * The child node binary is resolved via process.execPath (absolute path) so
- * the spawn does not rely on PATH lookup. The child still inherits PATH so
- * downstream tools (e.g. the Camoufox browser launcher) can locate Firefox.
+ * the spawn does not rely on PATH lookup. The child still inherits PATH with
+ * the rest of the scheduler's environment.
  */
 
 import type { ChildProcess } from 'node:child_process';

@@ -102,7 +102,7 @@ After creating every PR:
 - Vitest for testing, v8 coverage provider
 - Dependencies: @actual-app/api, @sergienko4/israeli-bank-scrapers (fork), cron-parser, pino, pino-pretty
 - devDependency: `@faker-js/faker` v10.5 — typed test factories
-- Camoufox (Firefox anti-detect) replaces Chromium+Stealth (scraper v7.9.0+)
+- Scraper is HTTP-only and the image ships no browser; Camoufox (Firefox) is used only as the Portal UI E2E test browser
 
 ## Test Factories
 
@@ -119,7 +119,3 @@ After creating every PR:
 - `release-please.yml`: on push to main → release PR + test count badge
 - `release.yml`: on tag push `v*` → multi-arch build+push → SBOM → enriched notes
 - Ruleset: squash only, required checks: Build+Test, Container Scan, CodeQL Security Scan, Docs Quality, E2E Tests, SonarCloud Analysis, License Compliance
-
-## Docker Desktop Camoufox Issue
-
-Real bank scraping hangs on Docker Desktop for Windows with Camoufox (Firefox). Zombie `RDD Process` children. Don't waste time debugging — use mock scraper data for local E2E. Real scraping works on native Linux Docker.

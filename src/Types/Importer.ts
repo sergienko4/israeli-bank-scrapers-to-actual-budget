@@ -10,7 +10,7 @@ import type { ILogConfig } from './Logging.js';
 import type { INotificationConfig, ISpendingWatchRule } from './Notifications.js';
 import type { IPortalConfig } from './Portal.js';
 
-/** Optional SOCKS5/HTTP proxy for Chromium scraping (useful in restricted networks). */
+/** Optional SOCKS5/HTTP proxy; validated but not yet passed to the scraper. */
 export interface IProxyConfig {
   server: string;  // socks5://host:port or http://host:port
 }
@@ -24,7 +24,7 @@ export interface IImporterConfig {
   categorization?: ICategorizationConfig;
   spendingWatch?: ISpendingWatchRule[];  // Spending watch rules (empty/missing = disabled)
   delayBetweenBanks?: number;  // Milliseconds to wait between bank imports (default: 0)
-  proxy?: IProxyConfig;   // Optional proxy for Chromium (socks5/http)
+  proxy?: IProxyConfig;   // Optional proxy (socks5/http); not used yet
   portal?: IPortalConfig; // Optional config web portal (disabled by default)
 }
 

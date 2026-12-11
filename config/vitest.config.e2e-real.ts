@@ -9,8 +9,8 @@
  *  - NEVER runs in CI (no GitHub Actions workflow references this config)
  *
  * Long testTimeout (10 min) accommodates SMS OTP roundtrips that require
- * a human-in-the-loop. Serial execution avoids contention on the shared
- * Camoufox browser process pool.
+ * a human-in-the-loop. Serial execution keeps those interactive OTP prompts
+ * one at a time.
  */
 
 import { defineConfig } from 'vitest/config';
