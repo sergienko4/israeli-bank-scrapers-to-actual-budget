@@ -534,7 +534,7 @@ the token's source and digest, never the token. Then:
 
 A token that was still valid, and failed only on a passing error, is retired
 too. That can cost one SMS on the next run, which mints a new token. Pepper
-sends no long-term token, so nothing is retired for it.
+and the FIBI banks send no long-term token, so nothing is retired for them.
 
 **Reading.** The resolver reads every entry's refusals once per attempt, and
 checks the stored and the configured token against that one snapshot; see

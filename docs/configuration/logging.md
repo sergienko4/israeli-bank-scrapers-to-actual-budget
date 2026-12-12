@@ -133,6 +133,8 @@ followed by `=` or `:`:
   as names like `clientSecret` and `new_password`
 - any name ending in `phoneNumber`, `phone_number` or `phone-number`, since a
   phone number is personal data and the login for OneZero, PayBox and Pepper
+- any name ending in `authState`, `auth_state` or `auth-state`, which covers
+  the device state Pepper and the FIBI banks keep (`persistentAuthState`)
 - `auth`, `authorization`, `bearer`, `jwt`, `creditCard` and `cvv` as a word
   of their own: at the start of a name, or after any character that is not an
   English letter or digit, such as `_`, `.` or a Hebrew prefix letter as in

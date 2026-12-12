@@ -62,7 +62,8 @@ never re-sent. See the next section.
 
 ## "OTP rejected … this run asks for no new code"
 
-**Symptom:** after you enter a code for OneZero, Pepper or PayBox, the log shows
+**Symptom:** after you enter a code for OneZero, Pepper, PayBox, Hapoalim,
+Yahav, Visa Cal, Isracard or Amex, the log shows
 `OTP rejected for <bank> — this run asks for no new code`, and a notification
 says the code was rejected.
 

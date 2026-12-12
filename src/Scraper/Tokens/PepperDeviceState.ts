@@ -24,7 +24,8 @@
  * its account (Pepper's phone number, a FIBI bank's username), and saving the
  * state is its proof the device is kept. When the store cannot bind a state
  * to this login, or cannot be read, neither option is attached and the bank
- * logs in with an SMS code, as it did before.
+ * logs in as it did before: Pepper with an SMS code, a FIBI bank with one
+ * only when the bank asks for it.
  */
 
 import type { ScraperOptions } from '@sergienko4/israeli-bank-scrapers';
@@ -372,8 +373,8 @@ function isConfigured(seed: unknown): boolean {
 /**
  * Copies a device-auth bank's entry without its configured long-term token.
  *
- * <p>The provider refuses that token next to the device callback. Pepper's
- * device state replaced its token and the FIBI banks never had one, so a
+ * <p>Pepper's device state replaced that token, and the provider refuses it
+ * next to Pepper's device callback; the FIBI banks never had one. So a
  * configured one only earns a warning to remove it.
  * @param params - The attempt's capture parameters, carrying its key and logger.
  * @param bankConfig - The entry's config; never modified.
