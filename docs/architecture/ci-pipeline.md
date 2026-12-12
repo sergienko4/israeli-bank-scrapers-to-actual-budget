@@ -680,6 +680,7 @@ opens a PR when anything moved:
     back. Any other result is
     labelled `needs-manual-review`. An advisory still unfixed after this step
     fails the PR's own `npm run audit` gate.
+
 - **An orphaned `allowScripts` pin is dropped, never rotated.** When
   `npm update` moves a package to a release without an install script, its
   pin no longer matches anything and `npm run lint:allow-scripts` fails the

@@ -241,6 +241,7 @@ tools that kept producing image alerts.
     > allow it. A hand-written floor remains the runbook for an advisory the
     > planner rejects, which the "Unresolved dependency advisories" issue
     > lists.
+
 - **`dependency-bump.yml` stays the human fallback.** Pull requests opened by
   the manual bump workflow are never auto-merged.
 - **Security updates stay individual.** Dependabot groups apply to version

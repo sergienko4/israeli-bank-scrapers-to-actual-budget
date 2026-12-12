@@ -234,6 +234,7 @@ recover on their own once `main` is clean.
         advisory sets, so a pull request that fixes the base's advisory but adds
         another is labelled too; its rebase onto a clean `main` fails again,
         which clears the label, so the cost is one nudge.
+
     - The `rebase-behind` job audits `main` on every run. When the audit
       exits 0, labelled pull requests join the armed ones in its queue, oldest
       first, under the existing two-hour wait, two-nudge cap and one nudge per
