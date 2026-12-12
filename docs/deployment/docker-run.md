@@ -65,22 +65,7 @@ for the sizing.
 
 ## Hardened defaults
 
-```bash
-docker run -d \
-  --name israeli-bank-importer \
-  --restart unless-stopped \
-  --cap-drop ALL \
-  --security-opt no-new-privileges:true \
-  --memory 2g \
-  --memory-swap 2g \
-  -v $(pwd)/config.json:/app/config.json:ro \
-  -v $(pwd)/data:/app/data \
-  -v $(pwd)/cache:/app/cache \
-  -v $(pwd)/logs:/app/logs \
-  -e TZ=Asia/Jerusalem \
-  -e SCHEDULE="0 */8 * * *" \
-  sergienko4/israeli-bank-importer
-```
+The production command above already sets every hardening flag:
 
 | Flag | Why |
 |------|-----|
@@ -90,12 +75,12 @@ docker run -d \
 
 ## Memory sizing
 
-The 2 GB ceiling was sized before 1.45.0, when every bank scrape also started a
-browser: a measured end-to-end run of the heaviest bank inside a `--memory 2g`
-container peaked at ~1.2 GB and settled back to ~400 MB between banks. Since
-1.45.0 the importer scrapes banks without a browser, so the same ceiling leaves
-more headroom. Keep it anyway: it is what stops a leak like the one below from
-taking the host down.
+The 2 GB ceiling was sized before 1.45.0, when the image still shipped a browser
+for bank scrapes: a measured end-to-end run of the heaviest bank inside a
+`--memory 2g` container peaked at ~1.2 GB and settled back to ~400 MB between
+banks. Since 1.45.0 the importer scrapes banks without a browser, so the same
+ceiling leaves more headroom. Keep it anyway: it is what stops a leak like the
+one below from taking the host down.
 
 > **Keep `PRETTY_LOGS=false`.** The scraper library's `pino-pretty` transport
 > starts a `thread-stream` worker thread owning a 4 MB `SharedArrayBuffer` and a

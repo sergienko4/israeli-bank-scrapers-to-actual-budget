@@ -86,7 +86,7 @@ Both forms are set on purpose — `deploy.resources` is ignored by Compose v1, `
 
 **Do not remove them.** Without a ceiling, a memory leak lets the container keep allocating host RAM until the machine stops scheduling processes and becomes unreachable. With the ceiling, only the import process is killed and the host is unaffected.
 
-The 2 GB figure was measured before 1.45.0, when every bank scrape also started a browser:
+The 2 GB figure was measured before 1.45.0, when the image still shipped a browser for bank scrapes:
 
 | Component | Measured before 1.45.0 |
 | --- | --- |
