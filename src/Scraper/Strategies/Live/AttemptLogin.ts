@@ -79,8 +79,9 @@ function plainLogin(
 /**
  * Builds a device-auth bank's credentials, which never carry a long-term token.
  *
- * Pepper logs in with the device state attached to the provider options, or
- * enrolls with an SMS code, and refuses a long-term token next to either.
+ * Pepper and the FIBI banks log in with the device state attached to the
+ * provider options, or enroll this device, which may ask for an SMS code.
+ * The provider refuses a long-term token next to the device options.
  * @param context - Account key and logger for this attempt.
  * @param bankConfig - The entry as configured.
  * @param retriever - The attempt's OTP retriever, when it can ask for an SMS code.

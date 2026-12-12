@@ -157,11 +157,11 @@ interface IFinishedAttempt {
  * Acts on what an attempt's result says about its token.
  *
  * Warns when a sent token did not log in and the run could not ask for a
- * code, removes a Pepper device state the result proves refused, stores any
- * token the result carried, and only then retires a long-term token that
- * cannot be used again. Storing first keeps a failed result that carries the
- * same token from writing it back after retirement; retirement still removes
- * only the exact digest it was given, so a replacement is kept.
+ * code, removes a device-auth bank's device state the result proves refused,
+ * stores any token the result carried, and only then retires a long-term
+ * token that cannot be used again. Storing first keeps a failed result that
+ * carries the same token from writing it back after retirement; retirement
+ * still removes only the exact digest it was given, so a replacement is kept.
  * @param deps - Strategy dependencies exposing the token stores.
  * @param scrapeOpts - Resolved scrape options for the current bank.
  * @param attempt - The attempt's result and watches.

@@ -69,7 +69,7 @@ export interface IInitializedLiveScrape {
   readonly hasTokenCapture: boolean;
   /** Whether the credentials carry a long-term token, so a refusal can warn. */
   readonly tokenWatch: IWarmTokenWatch;
-  /** Whether Pepper's stored device state was sent, so a refusal can remove it. */
+  /** Whether the stored device state was sent, so a refusal can remove it. */
   readonly deviceWatch: IDeviceStateWatch;
   /**
    * The token the login callback published most recently, or an empty string.

@@ -33,10 +33,10 @@ type ProviderScraper = ILiveProviderScraper;
  * Builds the provider scraper and credentials for one live attempt.
  *
  * Lifecycle callbacks are attached here: the token capture for the API-direct
- * banks, whose logins mint a durable token, and Pepper's device login, which
- * keeps the state that replaced its long-term token. The retriever is attached
- * for exactly the banks the token capture skips, since the API-direct ones read
- * it from the credentials.
+ * banks, whose logins mint a durable token, and the device login of Pepper
+ * and the FIBI banks, which keeps the device state the bank hands back. The
+ * retriever is attached for exactly the banks the token capture skips, since
+ * the API-direct ones read it from the credentials.
  * The capture and the token resolver share one parameter bundle, so the
  * token an attempt sends is read under the key and login it is stored under;
  * the resolver also reads the tokens that were not accepted before.
@@ -114,8 +114,8 @@ function attemptLoginOf(
 }
 
 /**
- * Attaches the callbacks that keep an API-direct login across runs: the
- * token capture, and Pepper's device login.
+ * Attaches the callbacks that keep a login across runs: the token capture for
+ * the API-direct banks, and the device login of Pepper and the FIBI banks.
  * @param options - Provider options that receive the callbacks.
  * @param captureParams - Account key, login, store and logger for this attempt.
  * @param source - The attempt's options and OTP retriever.
