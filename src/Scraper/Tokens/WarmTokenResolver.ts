@@ -4,8 +4,9 @@
  * <p>The choice policy lives in {@link chooseToken}. This module reads the
  * refusal list, warns when a cold login cannot ask for a code, registers the
  * sent value with the masker, and tags the attempt with the token's digest.
- * Pepper never asks here: its enrolled-device state replaced its long-term
- * token, and `PepperDeviceState` chooses what it sends.
+ * No device-auth bank asks here: Pepper's enrolled-device state replaced its
+ * long-term token, the FIBI banks never had one, and `PepperDeviceState`
+ * chooses what each sends.
  */
 
 import { registerSecretValues } from '../../Logger/SecretValues.js';
