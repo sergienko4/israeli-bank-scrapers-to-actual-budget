@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, beforeAll } from 'vitest';
 import {
-  createLogger, getLogger, getLogBuffer, deriveLogFormat
+  createLogger, getLogger, deriveLogFormat
 } from '../../src/Logger/Index.js';
 import PinoAdapter from '../../src/Logger/PinoAdapter.js';
 import LogMediator from '../../src/Logger/LogMediator.js';
@@ -37,16 +37,6 @@ describe('logger factory', () => {
   it('getLogger creates default if not initialized', () => {
     createLogger();
     expect(getLogger()).toBeInstanceOf(PinoAdapter);
-  });
-
-  it('getLogBuffer returns a LogBuffer instance', () => {
-    createLogger();
-    expect(getLogBuffer()).toBeDefined();
-  });
-
-  it('buffer is always disabled (no longer functional)', () => {
-    createLogger();
-    expect(getLogBuffer().isEnabled()).toBe(false);
   });
 
   it('falls back to PinoAdapter for unknown format', () => {
