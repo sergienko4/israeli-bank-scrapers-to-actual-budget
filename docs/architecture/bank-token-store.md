@@ -1,11 +1,14 @@
 # Bank token store
 
-`src/Scraper/Tokens/BankTokenStore.ts` keeps the long-term tokens that
-OneZero and PayBox mint after an SMS login, and the device state Pepper issues
-when an SMS login enrolls the importer, so a later run can log in without
-another SMS. Each is a standing bypass of the second factor, and this page
-calls both tokens unless it says otherwise. Upstream measured one OneZero token
-valid for ten years; that is one observation, not a promise.
+`src/Scraper/Tokens/BankTokenStore.ts` keeps the long-term tokens and device
+states banks hand back, one per bank account. OneZero, PayBox, Hapoalim,
+Yahav, Visa Cal, Isracard and Amex return a long-term token or session bundle
+after login; Pepper and the FIBI banks (Beinleumi, Massad, Otsar Hahayal and
+Pagi) hand back an enrolled device's state. Replaying one lets a later run
+skip part of the login, such as an SMS code, so each is a standing bypass of
+that step, and this page calls them all tokens unless it says otherwise.
+Upstream measured one OneZero token valid for ten years; that is one
+observation, not a promise.
 
 The store is a thin adapter over [`SecureJsonStore`](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/architecture/secure-json-store.md),
 which owns every filesystem guarantee: no-follow reads, owner-only files,
@@ -68,9 +71,12 @@ names and matches them case-insensitively, so `oneZero`, `onezero` and
 keys. Renaming an entry orphans its token, which costs one SMS. A blank or
 missing entry name falls back to `bankId` alone.
 
-Pepper's device state is stored under its own bank id, `pepper-device`, so it
-never shares a key with the long-term token an earlier release saved under
-`pepper:<entry name>`. That legacy entry stays in the file, unsent; see
+Pepper and the FIBI banks keep their device state under
+`<bankId>-device:<config entry name>` instead, such as
+`pepper-device:<entry name>` or `otsarhahayal-device:<entry name>`, so it
+never shares a key with a long-term token. For Pepper that keeps it apart from
+the token an earlier release saved under `pepper:<entry name>`, which stays in
+the file, unsent; see
 [Pepper device state](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/architecture/bank-token-store.md#pepper-device-state).
 
 The entry name is used verbatim, and the key is stored verbatim: normalising
@@ -81,10 +87,10 @@ previous token, both would then need an SMS on every run.
 (`src/Scraper/Tokens/LoginFingerprint.ts`): SHA-256, as 64 lowercase hex
 characters, of the bank's company id and its identity fields. The identity
 fields are upstream's `loginFields` minus `password`, each in the form the
-provider receives it, so OneZero is keyed by email and Pepper and PayBox by
-phone number. The password never enters it. A Pepper device state or a PayBox
-token logs in by itself, so the binding is what stops one entry from importing
-another's account.
+provider receives it, so OneZero is keyed by email, Pepper and PayBox by
+phone number, and the FIBI banks by username. The password never enters it.
+A Pepper device state or a PayBox token logs in by itself, so the binding is
+what stops one entry from importing another's account.
 
 **Invariant:** the file binds each token to exactly one login, and that
 binding never moves.
@@ -226,8 +232,9 @@ nothing that account could send, and the next write sets any damage aside. A
 failure names the key and the cause, never the token
 (`Could not remove the long-term token for <key>: <cause>`).
 
-Pepper's device state is removed after Pepper refused it; see
-[Pepper device state](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/architecture/bank-token-store.md#pepper-device-state). A long-term token the bank
+A device state is removed after the bank refused it; see
+[Pepper device state](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/architecture/bank-token-store.md#pepper-device-state) and
+[FIBI device memory](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/architecture/bank-token-store.md#fibi-device-memory). A long-term token the bank
 refuses is replaced by the next SMS login instead. The exception is a token
 that ends a run with the one-SMS-login error, which is retired; see
 [Refused tokens](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/architecture/bank-token-store.md#refused-tokens).
@@ -406,7 +413,7 @@ After an attempt that sent the state, `settleToken` calls
 removes the state only when the result is a `GENERIC` failure that says Pepper
 refused the state itself:
 
-- `persistent auth state invalid: <category>` (or `persistent auth failed: device-id`); or
+- `persistent auth state invalid: <category>`; or
 - `login HTTP 401` or `login HTTP 403` from the Pepper renewal login step.
 
 Every renewal request is signed with the state's device key, and
@@ -430,6 +437,44 @@ that fails warns with the cause, and the next run sends the state again.
 `tests/scraper/PepperStateRefusal.test.ts` checks the wording this rule reads
 against the installed upstream bundle, so a bump that rewords it fails the
 tests.
+
+### FIBI device memory
+
+Beinleumi, Massad, Otsar Hahayal and Pagi (the FIBI banks) can remember the
+importer's device, so a later run can skip the SMS code the bank may ask for
+on a new one. `attachDeviceAuth` keeps that state for them as it does for
+Pepper: under `<bankId>-device:<config entry name>`, such as
+`beinleumi-device:<entry name>` or `otsarhahayal-device:<entry name>`, bound
+to the attempt's login fingerprint, and each attempt resumes, enrolls or logs
+in as before by the same rules. Log lines name the bank by its company id,
+such as `Using the stored beinleumi device state for <key>`.
+
+Where they differ from Pepper:
+
+- the state holds the device id the bank remembers for the entry's username.
+  Upstream hands it back only on the run that enrolls the device, so a run
+  that resumes it writes nothing;
+- enrolling may not ask for a code, so a run with no state and no OTP
+  retriever gets no `twoFactorAuth` warning;
+- these banks never had a long-term token. A configured `otpLongTermToken` is
+  dropped with the same WARN, naming `<bankId>:<config entry name>`.
+
+After an attempt that sent the state, `forgetRefusedState` removes it when the
+result is:
+
+- `persistent auth state invalid: <category>` (`GENERIC`), as for Pepper; or
+- `persistent auth failed: flow` with `TWO_FACTOR_RETRIEVER_MISSING` or
+  `INVALID_OTP`: the remembered device fell back to a code, and the run had no
+  OTP retriever or sent a wrong code.
+
+The same flow failure with `INVALID_PASSWORD` keeps the state and warns, for
+Beinleumi,
+`Kept the beinleumi device state for <key>; beinleumi refused the password, so check the password in the config`.
+Every other failure keeps it silently, including a flow failure of any other
+type, such as `GENERIC`, `TIMEOUT`, `ACCOUNT_BLOCKED` or `CHANGE_PASSWORD`. A
+removal warns
+`Removed the beinleumi device state for <key>; the next run can enroll the device again and may ask for an SMS code`.
+`tests/scraper/PepperStateRefusal.test.ts` pins these verdicts.
 
 ## Refused tokens
 
@@ -554,12 +599,15 @@ while the registry holds its digest. The configured token is
 input the operator asserts for its own entry; tracking every replaced token
 until it expires was judged more machinery than this risk warrants.
 
-Replay is tested end to end for all three banks against a fake bank built from
-upstream's published login fields and warm-login rules
+Replay is tested end to end for OneZero and PayBox against a fake bank built
+from upstream's published login fields and warm-login rules
 (`tests/e2e/WarmStartReplay.e2e.test.ts`,
-`tests/scraper/ApiDirectBankContract.test.ts`). Pepper's device login is tested
-end to end through the shipped import assembly against a fake Pepper that
-follows upstream's persistent-auth flow
+`tests/scraper/ApiDirectBankContract.test.ts`). For Hapoalim, Yahav, Visa Cal,
+Isracard and Amex, a fake provider hands back a token on one run and the next
+run must send it (`tests/e2e/WarmStartCapture.e2e.test.ts`). Pepper's device
+login is tested end to end through the shipped import assembly against a fake
+Pepper that follows upstream's persistent-auth flow, and a FIBI bank's device
+memory against a fake Beinleumi that enrolls, resumes and fails the flow
 (`tests/e2e/PepperDeviceState.e2e.test.ts`). The real transport is not: only
-the opt-in real-bank suite (`tests/e2e-real/`) reaches the live Pepper, PayBox
-and OneZero APIs.
+the opt-in real-bank suite (`tests/e2e-real/`) reaches the live Pepper, PayBox,
+OneZero and Visa Cal APIs.
