@@ -1,13 +1,21 @@
 /**
- * Pepper's durable device login: which state an attempt sends, and how the
- * callback keeps the one Pepper hands back.
+ * A device-auth bank's durable device login: which state an attempt sends,
+ * and how the callback keeps the one the bank hands back.
  *
  * <p>From scraper 8.7.4 Pepper enrolls this host as a device with one SMS
  * code and hands back an opaque state. Sending it on later runs logs in with
  * no SMS. The state lives in the bank token store under its own key,
  * `pepper-device:<entry>`, apart from the legacy `pepper:<entry>` token, which
- * Pepper never sends again. Cases run a real {@link BankTokenStore} over a
- * {@link FakeFileSystem}, except those that need a store which fails.
+ * Pepper never sends again.
+ *
+ * <p>The FIBI banks (Beinleumi, Massad, Otsar Hahayal, Pagi) remember a device
+ * through the same two options, each under `<bank>-device:<entry>`. Their
+ * cases pin that key for each bank, a cold start that attaches the save
+ * callback with no warning even when no code can be asked for, a resume that
+ * sends the stored state, and warnings that name the bank.
+ *
+ * <p>Cases run a real {@link BankTokenStore} over a {@link FakeFileSystem},
+ * except those that need a store which fails.
  */
 
 import { CompanyTypes } from '@sergienko4/israeli-bank-scrapers';
