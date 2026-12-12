@@ -38,8 +38,8 @@
  * - two block quotes in one chunk with text or code between them, which the
  *   docs site reads as one quote;
  * - a list item right under an HTML block in a block quote;
- * - a line of only `>` markers indented four spaces or more, which the docs
- *   site keeps as text;
+ * - a line indented four spaces or more that holds only two or more `>`
+ *   markers, which the docs site keeps as text;
  * - spacing, such as whether an item's text is a paragraph, or the spaces
  *   GitHub keeps at the start of indented code in a list item.
  *
