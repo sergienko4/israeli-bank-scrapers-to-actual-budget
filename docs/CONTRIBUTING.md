@@ -64,6 +64,7 @@ All contributors must follow [GUIDELINES.md](https://github.com/sergienko4/israe
 - **SOLID principles** — single responsibility, open/closed
 - **Security first** — never commit credentials
 - **Absolute links in `docs/`** — link with full GitHub URLs, same-page anchors included, as the `docs/**/*.md` review rule in `.coderabbit.yaml` asks. `tests/docs-links.test.ts` parses every page and fails on a relative link, and on a `blob/main` or `tree/main` link into this repository whose file or heading does not exist
+- **Four spaces per list level in `docs/`** — indent a nested list, or a paragraph, fenced code block, table or quote under a list item, four spaces for each list it is in. GitHub places such a block by the item's text (two columns after `-`, three after `1.`), but the docs site's Python-Markdown places it by four-space steps, so a two- or three-space indent moves it out of its item there. `tests/docs-list-indent.test.ts` parses every page and fails on a block the two place at different levels
 
 ---
 
