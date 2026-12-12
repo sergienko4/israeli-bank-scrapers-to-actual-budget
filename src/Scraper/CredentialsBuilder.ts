@@ -29,12 +29,12 @@ function coerceCredsPhone(raw: string, bankId: string): string {
  * Builds scraper credentials for a bank.
  * Normalises phoneNumber at this boundary so the upstream
  * `validateInternationalDigits` step never falls back to the raw input.
- * When otpRetriever is provided, it is included in the credentials for
- * banks that read otpCodeRetriever from credentials (oneZero, pepper,
- * payBox), and is also passed via ScraperOptions for banks that use
- * OtpHandler (beinleumi). The otpLongTermToken branch covers API-direct
- * banks; the retriever is still attached when supplied so upstream's
- * cold-path fallback works when the token is stale.
+ * When otpRetriever is provided, it is included in the credentials for every
+ * bank, and `attachOtpRetriever` also passes it via ScraperOptions for every
+ * bank that is not API-direct (such as Beinleumi). The otpLongTermToken
+ * branch serves the API-direct banks that replay a token; the retriever is
+ * still attached when supplied so upstream's cold-path fallback works when
+ * the token is stale.
  * @param bankConfig - The IBankConfig containing login credentials for the bank.
  * @param otpRetriever - Optional async function that returns an OTP code on demand.
  * @returns ScraperCredentials object ready for use with the israeli-bank-scrapers library.

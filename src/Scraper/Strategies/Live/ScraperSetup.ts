@@ -134,8 +134,9 @@ function attachLoginHooks(
 
 /**
  * Assembles provider options including start date and OTP retriever.
- * The OTP retriever is conditionally attached based on bank type to avoid
- * double prompts for banks that read from credentials (oneZero, pepper, payBox).
+ * The API-direct banks get no retriever here: they read it from their
+ * credentials, and an options copy would overwrite that one in upstream's
+ * `{ ...creds, ...opts }` merge (see `attachOtpRetriever`).
  * @param scrapeOpts - Resolved scrape options for the current bank.
  * @param otpRetriever - Optional OTP retriever attached for 2FA banks.
  * @returns Provider options passed to createScraper().

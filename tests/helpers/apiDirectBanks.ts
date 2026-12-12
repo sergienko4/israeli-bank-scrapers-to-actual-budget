@@ -1,12 +1,15 @@
 /**
- * The three API-direct banks, described the way their login works.
+ * The API-direct banks whose cold login always asks for an SMS code,
+ * described the way their login works.
  *
- * <p>OneZero, Pepper and PayBox log in through an API with an SMS code, and
- * mint a long-term token that later logins send instead. The rows below are
- * written down from what each bank does, not derived from the importer's
- * code, so a fake bank built from them stays independent of the code it
- * checks. `ApiDirectBankContract.test.ts` holds each row against upstream's
- * published metadata and the importer's registry, so a row cannot drift.
+ * <p>OneZero, Pepper and PayBox log in through an API with an SMS code and
+ * hand back what later logins send instead: a long-term token for OneZero and
+ * PayBox, and from scraper 8.7.4 an enrolled device's state for Pepper. The
+ * rows below are written down from what each bank does, not derived from the
+ * importer's code, so a fake bank built from them stays independent of the
+ * code it checks. `ApiDirectBankContract.test.ts` holds each row against
+ * upstream's published metadata and the importer's registry, so a row cannot
+ * drift.
  */
 
 import { faker } from '@faker-js/faker';
@@ -60,7 +63,7 @@ function payBoxClaims(): Readonly<Record<string, unknown>> {
 }
 
 /**
- * The API-direct banks.
+ * One row for each of the three banks.
  *
  * <p>OneZero's token is its `idToken`, valid for ten years (upstream 8.7.3).
  * Pepper and PayBox do not publish a lifetime; the importer never reads one,
@@ -85,11 +88,11 @@ export const API_DIRECT_BANKS: readonly IApiDirectBank[] = Object.freeze([
 ]);
 
 /**
- * The API-direct banks that still log in with a long-term token.
+ * Of those three banks, the ones that still log in with a long-term token.
  *
  * <p>From scraper 8.7.4 Pepper logs in as an enrolled device and never sends
  * one, so the token replay suites leave it out and its device login has a
- * suite of its own. Contracts every API-direct bank shares still run on
+ * suite of its own. Contracts all three share still run on
  * {@link API_DIRECT_BANKS}.
  */
 export const LONG_TERM_TOKEN_BANKS: readonly IApiDirectBank[] = Object.freeze(
