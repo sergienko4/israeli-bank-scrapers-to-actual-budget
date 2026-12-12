@@ -50,10 +50,6 @@ const BANK_FIELDS: readonly IManifestField[] = [
     key: 'twoFactorTimeout', label: '2FA timeout (s)', kind: 'number', min: 1,
     help: 'Seconds to wait for OTP reply. Default 300.',
   },
-  {
-    key: 'timeout', label: 'Navigation timeout (ms)', kind: 'number', min: 0,
-    help: 'Navigation timeout in ms. Default 30000.',
-  },
 ];
 
 /** Fields for each Actual Budget target under a bank. */

@@ -43,9 +43,6 @@ export interface IBankConfig {
   twoFactorAuth?: boolean;          // Default: false. Set true for banks requiring OTP
   twoFactorTimeout?: number;        // Seconds to wait for OTP reply. Default: 300
 
-  // Scraper tuning (per bank)
-  timeout?: number;                  // Navigation timeout in ms. Default: 30000
-
   [key: string]: unknown; // Allow other bank-specific fields
 }
 

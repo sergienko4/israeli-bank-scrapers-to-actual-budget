@@ -73,15 +73,9 @@ numbers or transaction data.
 }
 ```
 
-## Scraper tuning
+## Timeouts and retries
 
-Pass through to the scraper library for banks that timeout on slow connections:
-
-| Option | Default | Description |
-|--------|---------|-------------|
-| `timeout` | `30000` | Navigation timeout in ms — increase to `60000` for slow networks (Oracle Cloud) |
-
-Scrape retries are not a bank setting; [Error / retry state machine](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/architecture.md#error--retry-state-machine) explains when the importer retries a failed scrape.
+A bank has no scrape timeout or retry setting. The importer gives each scrape attempt up to 10 minutes, and [Error / retry state machine](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/architecture.md#error--retry-state-machine) explains when it retries a failed scrape.
 
 ## 2FA / OTP
 

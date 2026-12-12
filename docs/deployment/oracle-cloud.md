@@ -1,6 +1,6 @@
 # Oracle Cloud (free tier)
 
-Oracle Cloud's "Always Free" ARM Ampere VMs work great for the importer — but the network egress to Israeli banks is slow enough that default scraper timeouts trip up Amex, Isracard, and Visa Cal. This guide documents the tuning that's reliably worked.
+Oracle Cloud's "Always Free" ARM Ampere VMs work great for the importer. This guide covers the VM, Docker and the delay between banks.
 
 ## Provision the VM
 
@@ -17,40 +17,6 @@ sudo usermod -aG docker $USER
 exit && ssh ...   # reconnect for group membership
 ```
 
-## Tune per-bank scraper
-
-The default `timeout` of 30 000 ms is too tight from many Oracle Cloud regions to Israeli WAFs. Set higher per-bank values for the heaviest banks:
-
-```json
-"amex": {
-  "id": "...",
-  "card6Digits": "...",
-  "password": "...",
-  "timeout": 60000,
-  "daysBack": 14,
-  "targets": [...]
-},
-"isracard": {
-  "id": "...",
-  "card6Digits": "...",
-  "password": "...",
-  "timeout": 60000,
-  "daysBack": 14,
-  "targets": [...]
-},
-"visaCal": {
-  "username": "...",
-  "password": "...",
-  "timeout": 60000,
-  "daysBack": 14,
-  "targets": [...]
-}
-```
-
-| Option | Default | Oracle Cloud value |
-|--------|---------|---------------------|
-| `timeout` | 30 000 ms | **60 000 ms** for Amex / Isracard / Visa Cal |
-
 ## Rate limiting
 
 Increase the inter-bank delay to give the IP some quiet time between scrapes — Oracle Cloud public IPs sometimes look bot-ish to Israeli bank WAFs:
@@ -65,6 +31,6 @@ The image is multi-arch, so it runs natively on ARM Ampere, and the importer nee
 
 ## See also
 
-- [Bank options — scraper tuning](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/configuration/banks.md#scraper-tuning)
+- [Bank options — timeouts and retries](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/configuration/banks.md#timeouts-and-retries)
 - [Rate limiting](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/configuration/rate-limiting.md)
 - [Troubleshooting](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/troubleshooting.md)

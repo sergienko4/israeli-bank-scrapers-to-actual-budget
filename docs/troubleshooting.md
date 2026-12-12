@@ -243,21 +243,6 @@ Run with `DRY_RUN=true` first to preview what would be imported.
 
 **Fix:** every install site runs `scripts/camoufox-fetch.mjs`, which downloads the build pinned in `config/camoufox-pin.json` straight from its release asset URL (no GitHub API call, so no API rate limit) and retries a failed download. In CI the `docker/camoufox-cache` composite action caches the result per pin, installer version and runner architecture. Locally, run `npm run camoufox:install` once, and again whenever `config/camoufox-pin.json` changes; it skips the download when the pinned build is already installed. A `digest mismatch` means the downloaded archive is not the one the pin names — retry, and if it persists, check the pin's SHA-256 against the release asset (see [Bumping the Camoufox browser](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/CONTRIBUTING.md#bumping-the-camoufox-browser)).
 
-## Scraper times out on Oracle Cloud / slow VMs
-
-**Symptom:** banks fail with `Navigation timeout of 30000ms exceeded`.
-
-**Fix:** set per-bank tuning:
-
-```json
-"amex": {
-  "timeout": 60000,
-  "...": "..."
-}
-```
-
-See [Oracle Cloud deployment guide](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/deployment/oracle-cloud.md) for details.
-
 ## Container is OOM-killed or the host becomes unresponsive
 
 **Symptom:** the importer disappears mid-run, `docker inspect israeli-bank-importer --format '{{.State.OOMKilled}}'` reports `true`, or — with no memory limit set — the whole host stops responding while still accepting TCP connections.
@@ -290,7 +275,7 @@ See [Oracle Cloud deployment guide](https://github.com/sergienko4/israeli-bank-s
 
 **Symptom:** bank requests must leave through a VPN or proxy, but the importer has no proxy setting.
 
-**Fix:** route the whole container through a network-level proxy or VPN instead — for example, a [gluetun](https://github.com/qdm12/gluetun) sidecar whose network namespace the importer shares. The old `proxy` block and `PROXY_SERVER` were validated but never applied, and have been removed; a config that still contains them loads unchanged (see [Upgrading](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/UPGRADING.md)).
+**Fix:** route the whole container through a network-level proxy or VPN instead — for example, a [gluetun](https://github.com/qdm12/gluetun) sidecar whose network namespace the importer shares. The old `proxy` block and `PROXY_SERVER` have had no effect since 1.33.0 and have been removed; a config that still contains them loads unchanged (see [Upgrading](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/UPGRADING.md)).
 
 ## Portal rate limit locks everyone out
 

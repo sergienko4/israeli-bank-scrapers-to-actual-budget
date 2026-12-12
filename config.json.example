@@ -65,7 +65,6 @@
       "password": "your_password",
       "twoFactorAuth": false,
       "daysBack": 30,
-      "timeout": 60000,
       "targets": [{ "actualAccountId": "uuid", "reconcile": false, "accounts": "all" }]
     },
 
@@ -146,7 +145,6 @@
     "daysBack": "1-30. Import last N days. Cannot use with startDate",
     "startDate": "YYYY-MM-DD. Fixed date, max 1 year back. Cannot use with daysBack",
     "id (Max)": "Optional. Israeli ID (ת.ז.) for Max second-login verification (Flow B). Omit if not prompted",
-    "timeout": "Navigation timeout in ms. Default: 30000. Increase for slow connections (e.g., 60000)",
     "accountName": "Optional. Friendly label shown in logs and Telegram instead of the bank account number",
     "reconcile": "false (default). true = auto-adjust balance to match bank",
     "twoFactorAuth": "false (default). true = bot asks for SMS OTP via Telegram",
