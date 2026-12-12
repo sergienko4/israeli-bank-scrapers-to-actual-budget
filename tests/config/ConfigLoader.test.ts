@@ -636,13 +636,30 @@ describe('ConfigLoader', () => {
   });
 
   describe('settings that were removed', () => {
-    it('still loads a config that keeps a proxy block and a bank clearSession', () => {
+    afterEach(() => { vi.unstubAllEnvs(); });
+
+    it('still loads a config that keeps every removed setting', () => {
       const config = makeValidConfig();
       mockFileConfig({
         ...config,
         proxy: { server: 'invalid://never-applied' },
-        banks: { discount: { ...config.banks.discount, clearSession: true } },
+        logConfig: { maxBufferSize: 150 },
+        banks: {
+          discount: {
+            ...config.banks.discount,
+            clearSession: true,
+            navigationRetryCount: 3,
+            failureScreenshotPath: '/app/data/screenshots',
+          },
+        },
       });
+      const result = new ConfigLoader('/test/config.json').load();
+      expect(isSuccess(result)).toBe(true);
+    });
+
+    it('still loads when PROXY_SERVER holds a value the old check rejected', () => {
+      mockFileConfig(makeValidConfig());
+      vi.stubEnv('PROXY_SERVER', 'invalid://never-applied');
       const result = new ConfigLoader('/test/config.json').load();
       expect(isSuccess(result)).toBe(true);
     });
