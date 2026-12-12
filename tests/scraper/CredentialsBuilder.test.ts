@@ -13,7 +13,6 @@ const { mockLogger } = vi.hoisted(() => ({
 vi.mock('../../src/Logger/Index.js', () => ({
   getLogger: () => mockLogger,
   createLogger: vi.fn(),
-  getLogBuffer: vi.fn(),
 }));
 
 const idBank = { id: 'user123', password: TEST_CREDENTIAL } as IBankConfig;
