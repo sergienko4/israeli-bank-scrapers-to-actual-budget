@@ -11,15 +11,14 @@
  * heading of the Markdown file it points at.
  */
 
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 
-import type { MicromarkToken, Rule } from 'markdownlint-cli2/markdownlint';
-import { lint } from 'markdownlint-cli2/markdownlint/promise';
+import type { MicromarkToken } from 'markdownlint-cli2/markdownlint';
 import { describe, expect, it } from 'vitest';
 
-const ROOT = fileURLToPath(new URL('../', import.meta.url));
+import { allOf, docsPages, parse, readRepoFile, ROOT } from './helpers/docsMarkdown.js';
+
 const SELF_URL =
   /^https:\/\/github\.com\/sergienko4\/israeli-bank-scrapers-to-actual-budget\/(?:blob|tree)\/main\/([^?#]*)(\?[^#]*)?(?:#(.*))?$/;
 const SCHEME = /^[a-z][a-z\d+.-]*:/i;
@@ -56,53 +55,6 @@ interface IAttribute {
   readonly line: number;
   readonly value: string;
 }
-
-/**
- * Reads a repository file as text.
- * @param relPath - Path relative to the repository root.
- * @returns File content.
- */
-const readRepoFile = (relPath: string): string => readFileSync(join(ROOT, relPath), 'utf8');
-
-/**
- * Lists every Markdown page under docs/.
- * @returns Repository-relative POSIX paths, sorted.
- */
-function docsPages(): string[] {
-  const entries = readdirSync(join(ROOT, 'docs'), { recursive: true, encoding: 'utf8' });
-  const pages = entries.filter((entry) => entry.endsWith('.md'));
-  return pages.map((entry) => `docs/${entry.split(sep).join('/')}`).sort((a, b) => a.localeCompare(b));
-}
-
-/**
- * Parses Markdown with markdownlint's micromark parser, which knows
- * CommonMark and GitHub's extensions, through markdownlint-cli2.
- * @param markdown - Markdown source.
- * @returns The top-level tokens.
- */
-async function parse(markdown: string): Promise<readonly MicromarkToken[]> {
-  let tokens: readonly MicromarkToken[] = [];
-  const capture: Rule = {
-    names: ['capture-tokens'],
-    description: 'Hands the parsed tokens to this test',
-    tags: ['test'],
-    parser: 'micromark',
-    function: (params) => {
-      tokens = params.parsers.micromark.tokens;
-    },
-  };
-  const config = { default: false, 'capture-tokens': true };
-  await lint({ strings: { page: markdown }, config, customRules: [capture] });
-  return tokens;
-}
-
-/**
- * Lists tokens and every token under them, in document order.
- * @param tokens - Parsed tokens.
- * @returns The tokens, flattened.
- */
-const allOf = (tokens: readonly MicromarkToken[]): MicromarkToken[] =>
-  tokens.flatMap((token) => [token, ...allOf(token.children)]);
 
 /**
  * Tells whether a token is the body of an MkDocs admonition, collapsible
