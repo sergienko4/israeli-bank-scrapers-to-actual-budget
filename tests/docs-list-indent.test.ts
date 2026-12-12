@@ -9,13 +9,13 @@
  * item's text, two columns in after `-` and three after `1.`. And it splits
  * a page into chunks at blank lines, and at headings, rules and HTML blocks
  * outside lists, then reads each chunk from its first block. A block quote
- * takes the rest of its chunk, and splits its own text the same way: a line
- * that holds only `>` ends a chunk inside the quote, not outside it. So a
- * list item in a chunk that starts with anything but an item of its own
- * list, or of a list that holds it, leaves its list there: it becomes text
- * of the block above it, or an item nested in the item above. A quote, table
- * or paragraph right under another block in a list item can become text of
- * that block too.
+ * takes the rest of its chunk and splits its own text the same way, though
+ * not at HTML blocks; a line that holds only `>` ends a chunk inside the
+ * quote, not outside it. So a list item in a chunk that starts with anything
+ * but an item of its own list, or of a list that holds it, leaves its list
+ * there: it becomes text of the block above it, or an item nested in the item
+ * above. A quote, table or paragraph right under another block in a list item
+ * can become text of that block too.
  *
  * This test parses every page with markdownlint's Markdown parser and fails
  * on a nested list item, or another block under a list item that starts a
@@ -35,6 +35,11 @@
  * - a fenced code block right under a table, quote or nested list in a list
  *   item;
  * - a block right under a list, with no blank line between them;
+ * - two block quotes in one chunk with text or code between them, which the
+ *   docs site reads as one quote;
+ * - a list item right under an HTML block in a block quote;
+ * - a line of only `>` markers indented four spaces or more, which the docs
+ *   site keeps as text;
  * - spacing, such as whether an item's text is a paragraph, or the spaces
  *   GitHub keeps at the start of indented code in a list item.
  *
