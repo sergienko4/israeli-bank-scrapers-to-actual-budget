@@ -265,7 +265,14 @@ Run with `DRY_RUN=true` first to preview what would be imported.
 
    Kubernetes users set `resources.limits.memory: 2Gi`.
 
-If v1.45.0 or later is still OOM-killed, the run needed more memory than its limit; raise the limit.
+If v1.45.0 or later is still OOM-killed, find out which memory ran out before you raise anything. `OOMKilled` can be `true` both when the container reaches its own limit and when the whole host runs out of memory, so read the host's kernel log instead:
+
+```bash
+sudo journalctl -k | grep -i "out of memory"    # or: sudo dmesg | grep -i "out of memory"
+```
+
+- `Memory cgroup out of memory: Killed process …` — the container reached its own limit. Raise the limit.
+- `Out of memory: Killed process …` — the host ran out of memory while the container was under its limit. A higher limit will not help; free memory on the host.
 
 `NODE_OPTIONS=--max-old-space-size` does **not** solve this: it caps only the JS heap, not native memory such as receipt OCR's. See [Docker Compose → Memory limits](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/deployment/docker-compose.md).
 

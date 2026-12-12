@@ -95,7 +95,7 @@ The 2 GB figure was measured before 1.45.0, when the image still shipped a brows
 | Receipt OCR (tesseract + sharp) | ~300 MB |
 | Headroom | remainder |
 
-Since 1.45.0 the importer scrapes banks without a browser, so the same ceiling leaves more headroom. Raise it only if you see the container OOM-killed; check with `docker inspect israeli-bank-importer --format '{{.State.OOMKilled}}'`.
+Since 1.45.0 the importer scrapes banks without a browser, so the same ceiling leaves more headroom. Raise it only after the host's kernel log shows that the container reached its own limit: `OOMKilled: true` can also mean the whole host ran out of memory, and then a higher limit will not help. [Troubleshooting → Container is OOM-killed](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/troubleshooting.md#container-is-oom-killed-or-the-host-becomes-unresponsive) shows the check.
 
 > `--max-old-space-size` is **not** a substitute. It caps only the JS heap, not native memory such as the image buffers and WebAssembly memory that receipt OCR uses. The cgroup limit is what actually protects the host.
 
