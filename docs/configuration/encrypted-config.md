@@ -56,8 +56,10 @@ variable, sets it to an empty string.
 
 ## Long-term bank tokens
 
-The same password seals the long-term tokens that OneZero and PayBox logins
-save, and Pepper's device state, in `bank-tokens.json` on the data volume.
+The same password seals the long-term tokens that OneZero, PayBox, Hapoalim,
+Yahav, Visa Cal, Isracard and Amex logins save, and the device state of Pepper
+and the FIBI banks (Beinleumi, Massad, Otsar Hahayal and Pagi), in
+`bank-tokens.json` on the data volume.
 The importer seals each record itself; do not run `encrypt-config.js` on that
 file, or the importer reads it as damaged.
 
