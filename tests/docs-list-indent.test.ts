@@ -8,12 +8,14 @@
  * one level more for indented code, where GitHub lines the block up with the
  * item's text, two columns in after `-` and three after `1.`. And it splits
  * a page into chunks at blank lines, and at headings, rules and HTML blocks
- * outside lists, then reads each chunk from its first block. So a list item
- * in a chunk that starts with anything but an item of its own list, or of a
- * list that holds it, leaves its list there: it becomes text of the block
- * above it, or an item nested in the item above. A quote, table or paragraph
- * right under another block in a list item can become text of that block
- * too.
+ * outside lists, then reads each chunk from its first block. A block quote
+ * takes the rest of its chunk, and splits its own text the same way: a line
+ * that holds only `>` ends a chunk inside the quote, not outside it. So a
+ * list item in a chunk that starts with anything but an item of its own
+ * list, or of a list that holds it, leaves its list there: it becomes text
+ * of the block above it, or an item nested in the item above. A quote, table
+ * or paragraph right under another block in a list item can become text of
+ * that block too.
  *
  * This test parses every page with markdownlint's Markdown parser and fails
  * on a nested list item, or another block under a list item that starts a
@@ -30,8 +32,6 @@
  * - a nested item six or seven spaces in right under its item's text, which
  *   GitHub reads as text;
  * - tabs after a block-quote marker;
- * - a list item right under an empty `>` line that ends a quote, which the
- *   test takes for a blank line;
  * - a fenced code block right under a table, quote or nested list in a list
  *   item;
  * - a block right under a list, with no blank line between them;
@@ -63,8 +63,10 @@ const LEADING_BLANKS = /^[ \t]*/;
 interface IPage {
   readonly tokens: readonly MicromarkToken[];
   readonly lines: readonly string[];
-  /** The line each line's chunk starts on, by line number. */
-  readonly chunkStart: readonly number[];
+  /** The line each line's chunk starts on, by block-quote depth, then line number. */
+  readonly chunkStart: readonly (readonly number[])[];
+  /** The blocks that start on each line, in document order. */
+  readonly blocks: ReadonlyMap<number, readonly MicromarkToken[]>;
 }
 
 /** A block under a list item, and the facts that set its level. */
@@ -134,6 +136,24 @@ function indentOf(token: MicromarkToken, lines: readonly string[], quoteMarkers:
 }
 
 /**
+ * Finds the block quote a token is in.
+ * @param token - A token.
+ * @returns The nearest block quote around the token, or null.
+ */
+const quoteOf = (token: MicromarkToken): MicromarkToken | null =>
+  token.parent === null || token.parent.type === 'blockQuote' ? token.parent : quoteOf(token.parent);
+
+/**
+ * Counts the block quotes a token is in.
+ * @param token - A token.
+ * @returns The number of quotes.
+ */
+function quoteDepthOf(token: MicromarkToken): number {
+  const quote = quoteOf(token);
+  return quote === null ? 0 : 1 + quoteDepthOf(quote);
+}
+
+/**
  * Lists the lines inside fenced code blocks, which the docs site sets aside
  * before it splits a page into chunks.
  * @param tokens - Every token of a page.
@@ -146,34 +166,79 @@ function fencedLines(tokens: readonly MicromarkToken[]): Set<number> {
 }
 
 /**
- * Lists the lines a chunk ends on: blank lines outside fenced code, and the
- * last lines of headings, rules and HTML blocks outside lists.
+ * Lists the lines a chunk ends on in text inside a given number of block
+ * quotes: lines outside fenced code left blank once that many `>` markers
+ * are taken off, and the last lines of headings, rules and HTML blocks in
+ * such text outside lists.
  * @param tokens - Every token of a page.
  * @param lines - The lines of the page.
+ * @param depth - The number of block quotes.
  * @returns The line numbers.
  */
-function chunkEnds(tokens: readonly MicromarkToken[], lines: readonly string[]): Set<number> {
+function chunkEnds(tokens: readonly MicromarkToken[], lines: readonly string[], depth: number): Set<number> {
   const fenced = fencedLines(tokens);
-  const blanks = lines.flatMap((text, index) => (BLANK_LINE.test(text) && !fenced.has(index + 1) ? [index + 1] : []));
-  const breaks = tokens.filter((token) => CHUNK_ENDS.has(token.type) && !LISTS.has(token.parent?.type ?? ''));
+  const blank = (text: string, line: number): boolean =>
+    BLANK_LINE.test(text) && text.split('>').length - 1 <= depth && !fenced.has(line);
+  const blanks = lines.flatMap((text, index) => (blank(text, index + 1) ? [index + 1] : []));
+  const breaks = tokens.filter(
+    (token) => CHUNK_ENDS.has(token.type) && !LISTS.has(token.parent?.type ?? '') && quoteDepthOf(token) === depth,
+  );
   return new Set([...blanks, ...breaks.map((token) => token.endLine)]);
 }
 
 /**
- * Parses a page and finds the chunk each of its lines is in.
+ * Finds the line each line's chunk starts on.
+ * @param ends - The lines chunks end on.
+ * @param count - The number of lines.
+ * @returns The start line, by line number.
+ */
+function chunkStartsFrom(ends: ReadonlySet<number>, count: number): number[] {
+  const starts = [1];
+  for (let line = 1; line <= count; line += 1) starts.push(ends.has(line - 1) ? line : starts[line - 1]);
+  return starts;
+}
+
+/**
+ * Groups the blocks of a page by the line they start on, in document order.
+ * A block quote is a block of the text around it.
+ * @param tokens - Every token of a page, in document order.
+ * @returns The blocks, by line number.
+ */
+function blocksByLine(tokens: readonly MicromarkToken[]): Map<number, MicromarkToken[]> {
+  const inFlow = (token: MicromarkToken): boolean => token.parent === null || CONTAINERS.has(token.parent.type);
+  const byLine = new Map<number, MicromarkToken[]>();
+  for (const block of tokens.filter((token) => inFlow(token) && !NOT_BLOCKS.has(token.type))) {
+    byLine.set(block.startLine, [...(byLine.get(block.startLine) ?? []), block]);
+  }
+  return byLine;
+}
+
+/**
+ * Parses a page and finds the chunks of its text, and of the text of each
+ * of its block quotes.
  * @param markdown - Markdown source.
  * @returns The page.
  */
 async function readPage(markdown: string): Promise<IPage> {
   const tokens = allOf(await parse(markdown));
   const lines = markdown.split('\n');
-  const ends = chunkEnds(tokens, lines);
-  const chunkStart = [1];
-  lines.forEach((_, index) => {
-    chunkStart.push(ends.has(index) ? index + 1 : chunkStart[index]);
-  });
-  return { tokens, lines, chunkStart };
+  const quotes = tokens.filter((token) => token.type === 'blockQuote');
+  const deepest = quotes.reduce((most, quote) => Math.max(most, quoteDepthOf(quote) + 1), 0);
+  const chunkStart = Array.from({ length: deepest + 1 }, (_, depth) =>
+    chunkStartsFrom(chunkEnds(tokens, lines, depth), lines.length),
+  );
+  return { tokens, lines, chunkStart, blocks: blocksByLine(tokens) };
 }
+
+/**
+ * Finds the line a token's chunk starts on, in the text of the block quote
+ * the token is in, or of the page.
+ * @param token - A token.
+ * @param page - The parsed page.
+ * @returns The line number.
+ */
+const chunkStartOf = (token: MicromarkToken, page: IPage): number =>
+  Math.max(quoteOf(token)?.startLine ?? 1, page.chunkStart[quoteDepthOf(token)][token.startLine]);
 
 /**
  * Lists the blocks of list items that start below their item's first line.
@@ -187,7 +252,7 @@ function blocksUnderItems(page: IPage): IBlock[] {
     indent: indentOf(token, page.lines, quoteMarkers),
     depth: depthOf(token),
     type: token.type,
-    startsChunk: page.chunkStart[token.startLine] === token.startLine,
+    startsChunk: chunkStartOf(token, page) === token.startLine,
   }));
 }
 
@@ -223,29 +288,18 @@ const listsOf = (token: MicromarkToken | null): MicromarkToken[] =>
   token !== null && LISTS.has(token.type) ? [token, ...listsOf(token.parent)] : [];
 
 /**
- * Finds the first block on each line: the block the docs site reads a
- * chunk from when the chunk starts on that line.
- * @param tokens - Every token of a page, in document order.
- * @returns The first block, by line number.
- */
-function firstBlocks(tokens: readonly MicromarkToken[]): Map<number, MicromarkToken> {
-  const inFlow = (token: MicromarkToken): boolean => token.parent === null || CONTAINERS.has(token.parent.type);
-  const blocks = tokens.filter((token) => inFlow(token) && !CONTAINERS.has(token.type) && !LAYOUT.has(token.type));
-  return new Map([...blocks].reverse().map((block) => [block.startLine, block]));
-}
-
-/**
  * Tells whether the docs site keeps a list item an item: it does when the
  * item starts its chunk, or the chunk starts with an item of the item's own
- * list or of a list it is in.
+ * list or of a list it is in. Both are read in the text the item is in: the
+ * page's, or its block quote's.
  * @param item - A list item marker.
  * @param page - The parsed page.
- * @param first - The first block on each line of the page.
  * @returns True when the item stays an item.
  */
-function staysAnItem(item: MicromarkToken, page: IPage, first: ReadonlyMap<number, MicromarkToken>): boolean {
-  const start = page.chunkStart[item.startLine];
-  const head = first.get(start);
+function staysAnItem(item: MicromarkToken, page: IPage): boolean {
+  const start = chunkStartOf(item, page);
+  const quote = quoteOf(item);
+  const head = page.blocks.get(start)?.find((block) => quoteOf(block) === quote);
   const headList = head?.type === 'listItemPrefix' ? head.parent : null;
   return start === item.startLine || (headList !== null && listsOf(item.parent).includes(headList));
 }
@@ -257,9 +311,8 @@ function staysAnItem(item: MicromarkToken, page: IPage, first: ReadonlyMap<numbe
  * @returns The line numbers.
  */
 function swallowedItems(page: IPage): number[] {
-  const first = firstBlocks(page.tokens);
   const items = page.tokens.filter((token) => token.type === 'listItemPrefix');
-  return items.filter((item) => !staysAnItem(item, page, first)).map((item) => item.startLine);
+  return items.filter((item) => !staysAnItem(item, page)).map((item) => item.startLine);
 }
 
 /**
@@ -322,6 +375,8 @@ describe('the docs list check', () => {
     ['an item right under a list nested in the item above', '- Outer\n\n    - Inner\n- Outer 2', ['line 4: needs a blank line above']],
     ['an item right under a fenced block', '- Item 1\n\n    ```sh\n    run\n    ```\n- Item 2', ['line 6: needs a blank line above']],
     ['an item right under a heading in the item above', '- Item 1\n\n    ## Heading\n- Item 2', ['line 4: needs a blank line above']],
+    ['an item right under a heading in a block quote', '- Item 1\n\n    > ## Heading\n- Item 2', ['line 4: needs a blank line above']],
+    ['an item right under an empty line that ends a block quote', '- Item 1\n\n    > Quote\n    >\n- Item 2', ['line 5: needs a blank line above']],
     ['a list right under a paragraph', 'Intro:\n- Item', ['line 2: needs a blank line above']],
   ])('flags %s', async (_form, markdown, problems) => {
     expect(await problemsIn(markdown)).toEqual(problems);
@@ -337,6 +392,9 @@ describe('the docs list check', () => {
     ['an item after a blank line', '- Item 1\n\n    More.\n\n- Item 2'],
     ['an item right under a list nested in the item above', '- Item 1\n    - Nested\n- Item 2'],
     ['a list right under a heading', '## Heading\n- Item'],
+    ['a list in a block quote that starts a list item', '- > - A\n  > - B'],
+    ['a list in a block quote, around a heading', '> - Item 1\n> ## Heading\n> - Item 2'],
+    ['a list under a paragraph in a block quote, past an empty line', '> Intro:\n>\n> - Item'],
   ])('accepts %s', async (_form, markdown) => {
     expect(await problemsIn(markdown)).toEqual([]);
   });
