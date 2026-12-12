@@ -7,7 +7,6 @@ const { mockLogger } = vi.hoisted(() => ({
 vi.mock('../../src/Logger/Index.js', () => ({
   getLogger: () => mockLogger,
   createLogger: vi.fn(),
-  getLogBuffer: vi.fn(),
   deriveLogFormat: vi.fn(() => 'words'),
 }));
 

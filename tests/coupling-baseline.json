@@ -1,12 +1,12 @@
 {
   "generatedAt": "2026-11-09",
-  "totalFiles": 363,
+  "totalFiles": 362,
   "scoreDistribution": {
     "critical8plus": 0,
     "high5to7": 1,
     "medium3to4": 24,
     "low1to2": 43,
-    "clean0": 295
+    "clean0": 294
   },
   "wrongDirectionDeps": 0,
   "files": [
@@ -744,17 +744,16 @@
     {
       "path": "src/Logger/Index.ts",
       "layer": "CC",
-      "lines": 93,
+      "lines": 89,
       "valueImports": 7,
       "typeImports": 2,
       "crossLayerValueDeps": [],
       "newClasses": [
         "FileLogger",
-        "LogBuffer",
         "LogMediator",
         "PinoAdapter"
       ],
-      "newCount": 5,
+      "newCount": 3,
       "ocpRisks": [],
       "score": 1
     },
@@ -1765,20 +1764,6 @@
       "crossLayerValueDeps": [],
       "newClasses": [],
       "newCount": 0,
-      "ocpRisks": [],
-      "score": 0
-    },
-    {
-      "path": "src/Logger/LogBuffer.ts",
-      "layer": "CC",
-      "lines": 90,
-      "valueImports": 0,
-      "typeImports": 0,
-      "crossLayerValueDeps": [],
-      "newClasses": [
-        "Array"
-      ],
-      "newCount": 2,
       "ocpRisks": [],
       "score": 0
     },

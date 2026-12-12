@@ -16,7 +16,6 @@ const mockLogger = { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn(
 vi.mock('../../src/Logger/Index.js', () => ({
   getLogger: () => mockLogger,
   createLogger: vi.fn(),
-  getLogBuffer: vi.fn(),
 }));
 
 // ── Date-range policy fake ───────────────────────────────────────────────────

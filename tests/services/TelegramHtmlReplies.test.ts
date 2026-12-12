@@ -19,7 +19,6 @@ const { mockGetRecent } = vi.hoisted(() => ({ mockGetRecent: vi.fn<(count: numbe
 vi.mock('../../src/Logger/Index.js', () => ({
   getLogger: () => ({ info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() }),
   createLogger: vi.fn(),
-  getLogBuffer: vi.fn().mockReturnValue({ isEnabled: () => false }),
   LogFileReader: vi.fn().mockImplementation(function() { return { getRecent: mockGetRecent }; }),
   deriveLogFormat: vi.fn().mockReturnValue('words'),
 }));

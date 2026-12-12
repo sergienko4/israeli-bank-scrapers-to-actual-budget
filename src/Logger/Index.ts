@@ -9,7 +9,6 @@ import type { ILogConfig, LogFormat, MessageFormat } from '../Types/Index.js';
 import { isFail } from '../Types/Index.js';
 import FileLogger from './FileLogger.js';
 import type { ILogger } from './ILogger.js';
-import LogBuffer from './LogBuffer.js';
 import cleanOldLogs from './LogCleanup.js';
 import LogMediator from './LogMediator.js';
 import PinoAdapter from './PinoAdapter.js';
@@ -38,8 +37,6 @@ export function deriveLogFormat(
 }
 
 let instance: ILogger | null = null;
-// Initialised eagerly so getLogBuffer() never needs a conditional
-let bufferInstance: LogBuffer = new LogBuffer(0);
 
 /**
  * Builds a file-backed logger or falls back to stdout.
@@ -66,7 +63,6 @@ function fileLoggerOrStdout(logDir: string, stdout: ILogger): ILogger {
  */
 export function createLogger(config?: ILogConfig): ILogger {
   const format: LogFormat = config?.format ?? 'words';
-  bufferInstance = new LogBuffer(0); // buffer deprecated; kept for backward compat
   const stdout = new PinoAdapter(createPinoInstance(format), format);
   if (config?.logDir) {
     instance = fileLoggerOrStdout(config.logDir, stdout);
@@ -85,17 +81,8 @@ export function getLogger(): ILogger {
   return instance;
 }
 
-/**
- * Returns the global LogBuffer instance used by the bot's /logs command.
- * @returns The current LogBuffer singleton.
- */
-export function getLogBuffer(): LogBuffer {
-  return bufferInstance;
-}
-
 export { default as FileLogger } from './FileLogger.js';
 export { ILogger, LogContext, LogLevel } from './ILogger.js';
-export { default as LogBuffer } from './LogBuffer.js';
 export { default as LogFileReader } from './LogFileReader.js';
 export { default as LogMediator } from './LogMediator.js';
 export { default as PinoAdapter } from './PinoAdapter.js';

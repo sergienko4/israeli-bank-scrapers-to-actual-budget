@@ -10,7 +10,6 @@ vi.mock('../../src/Logger/Index.js', () => ({
   createLogger: mockCreateLogger,
   deriveLogFormat: mockDeriveLogFormat,
   getLogger: vi.fn(),
-  getLogBuffer: vi.fn(),
 }));
 
 const { mockLoad, MockConfigLoader } = vi.hoisted(() => {

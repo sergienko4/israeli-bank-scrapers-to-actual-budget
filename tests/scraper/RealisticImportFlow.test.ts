@@ -30,7 +30,6 @@ import type { IBankTransaction } from '../../src/Types/Index.js';
 
 vi.mock('../../src/Logger/Index.js', () => ({
   getLogger: () => ({ info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() }),
-  getLogBuffer: vi.fn(),
   createLogger: vi.fn(),
 }));
 
