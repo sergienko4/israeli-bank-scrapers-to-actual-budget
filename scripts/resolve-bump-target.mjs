@@ -150,10 +150,9 @@ function readJson(file) {
  *
  * The manifest section cannot answer this. `npm prune --omit=dev` keeps every
  * package the production graph reaches, so a devDependency that a runtime
- * dependency also requires survives the prune and ships — which is true here of
- * `playwright-core` and `@hieutran094/camoufox-js`, both pulled in by the
- * scraper. The lockfile records that reachability, and marks a package `dev`
- * only when nothing in production needs it.
+ * dependency also requires survives the prune and ships. The lockfile records
+ * that reachability, and marks a package `dev` only when nothing in production
+ * needs it.
  *
  * @param {Record<string, any>} lockfile The parsed lockfile.
  * @param {string} name The package being bumped.

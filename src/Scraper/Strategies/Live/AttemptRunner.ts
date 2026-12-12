@@ -49,8 +49,9 @@ export default async function runLiveScrape(
 /**
  * Announces the scrape and clears staged token files a killed run left behind.
  *
- * Only API-direct banks sweep, and the sweep only ever warns, so it cannot
- * cost the scrape. The token file and the refused-token file are both swept.
+ * Only API-direct and device-auth banks sweep, and the sweep only ever warns,
+ * so it cannot cost the scrape. The token file and the refused-token file are
+ * both swept.
  * @param deps - Strategy dependencies exposing the token stores.
  * @param scrapeOpts - Resolved scrape options for the current bank.
  * @returns True when both stores were swept.

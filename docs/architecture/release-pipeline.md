@@ -205,17 +205,18 @@ propagates everywhere.
 ```mermaid
 flowchart LR
     subgraph BLD["docker/build-image"]
-      CAM["docker/camoufox-cache"]
       BX["docker/setup-buildx"]
-      BP["docker/build-push-action<br/>SKIP_BROWSER_FETCH, no layer cache"]
+      BP["docker/build-push-action<br/>no layer cache"]
     end
 
+    CAM["docker/camoufox-cache"]
     SETUP["ci/setup<br/>node + npm ci"]
     TRIVY["security/trivy-scan"]
 
     RELW["release.yml"] --> BLD
     E2EW["_e2e-suite.yml"] --> BLD
     E2EW --> SETUP
+    E2EW --> CAM
     PRW["pr.yml"] --> BLD
     PRW --> TRIVY
     PRW --> SETUP

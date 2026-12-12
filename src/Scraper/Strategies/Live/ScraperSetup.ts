@@ -164,7 +164,8 @@ function attemptLogin(scrapeOpts: LiveOpts): string {
  *
  * Shared by the login callback, the attempt runner's result backstop and the
  * leftover sweep, so the callback and the backstop derive the same key and
- * login, and all three apply the same bank filter.
+ * login. The callback and the backstop skip banks that are not API-direct; the
+ * sweep also runs for device-auth banks.
  * @param deps - Strategy dependencies exposing the token store.
  * @param scrapeOpts - Resolved scrape options for the current bank.
  * @returns Parameter bundle accepted by the capture helpers.

@@ -2,7 +2,7 @@
  * Installs, or with --verify checks, the Camoufox build pinned in
  * config/camoufox-pin.json. Every install site runs this instead of
  * `camoufox-js fetch`, which installs whatever build upstream published last:
- * the Dockerfile, the CI cache action and `npm run camoufox:install`.
+ * the CI cache action and `npm run camoufox:install`.
  *
  * Usage: node scripts/camoufox-fetch.mjs [--verify]
  *   (no flag)  install the pinned build unless it is already installed
