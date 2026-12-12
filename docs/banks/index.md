@@ -35,7 +35,6 @@ Every bank entry shares the same shape on top of its credentials:
   "targets": [
     { "actualAccountId": "uuid", "reconcile": true, "accounts": "all" }
   ],
-  "timeout": 30000,                // optional, raise for slow networks
   "twoFactorAuth": false,          // optional
   "twoFactorTimeout": 300          // optional, seconds
 }
