@@ -12,7 +12,8 @@
  * in a chunk that starts with anything but an item of its own list, or of a
  * list that holds it, leaves its list there: it becomes text of the block
  * above it, or an item nested in the item above. A quote, table or paragraph
- * right under another block in a list item becomes text of that block too.
+ * right under another block in a list item can become text of that block
+ * too.
  *
  * This test parses every page with markdownlint's Markdown parser and fails
  * on a nested list item, or another block under a list item that starts a
@@ -23,15 +24,24 @@
  * other than a list item or fenced code block, with no blank line above it
  * (`needs a blank line above`).
  *
- * Not checked: the lines after a block's first line; markers wider than four
- * columns, such as `100.`; a nested item six or seven spaces in right under
- * its item's text, which GitHub reads as text; tabs after a block-quote
- * marker; lists in MkDocs admonition and tab bodies, which GitHub shows as
- * code, or as text of the line above, never as lists; and spacing, such as
- * whether an item's text is a paragraph, or the spaces GitHub keeps at the
- * start of indented code in a list item. Some blank lines it asks for are
- * not needed, such as above a block quote indented less than four spaces
- * right under its item's text.
+ * Not checked, though the docs site can read them otherwise:
+ * - the lines after a block's first line;
+ * - markers wider than four columns, such as `100.`;
+ * - a nested item six or seven spaces in right under its item's text, which
+ *   GitHub reads as text;
+ * - tabs after a block-quote marker;
+ * - a list item right under an empty `>` line that ends a quote, which the
+ *   test takes for a blank line;
+ * - a fenced code block right under a table, quote or nested list in a list
+ *   item;
+ * - a block right under a list, with no blank line between them;
+ * - spacing, such as whether an item's text is a paragraph, or the spaces
+ *   GitHub keeps at the start of indented code in a list item.
+ *
+ * Lists in MkDocs admonition and tab bodies are not checked either: GitHub
+ * shows those bodies as code, or as text of the line above, never as lists.
+ * Some blank lines the test asks for are not needed, such as above a block
+ * quote indented less than four spaces right under its item's text.
  */
 
 import type { MicromarkToken } from 'markdownlint-cli2/markdownlint';
