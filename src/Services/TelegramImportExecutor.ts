@@ -12,7 +12,7 @@
 import type { ILogger } from '../Logger/ILogger.js';
 import type { IBatchResult, Procedure } from '../Types/Index.js';
 import { fail, succeed } from '../Types/Index.js';
-import { escapeHtml } from '../Utils/Index.js';
+import { errorMessage, escapeHtml } from '../Utils/Index.js';
 import type { IAuditLog } from './AuditLogService.js';
 import type { ImportMediator } from './ImportMediator.js';
 import type { INotifier } from './Notifications/INotifier.js';
@@ -127,8 +127,8 @@ export class TelegramImportExecutor {
     try {
       await this._notifier.sendMessage(text);
       return succeed({ status: 'reply-sent' });
-    } catch {
-      this._logger.debug('Failed to send Telegram reply');
+    } catch (error: unknown) {
+      this._logger.warn(`Failed to send Telegram reply: ${errorMessage(error)}`);
       return succeed({ status: 'reply-failed' });
     }
   }

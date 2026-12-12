@@ -192,7 +192,7 @@ export class TelegramQueryCommands {
       await this._notifier.sendMessage(text);
       return succeed({ status: 'reply-sent' });
     } catch (error: unknown) {
-      this._logger.debug(`Failed to send reply: ${errorMessage(error)}`);
+      this._logger.warn(`Failed to send reply: ${errorMessage(error)}`);
       return succeed({ status: 'reply-failed' });
     }
   }

@@ -80,7 +80,7 @@ export class ReceiptImportFlow {
    */
   public async reply(text: string): Promise<Procedure<{ status: string }>> {
     try { await this._notifier.sendMessage(text); }
-    catch (error: unknown) { getLogger().debug(`Reply error: ${errorMessage(error)}`); return succeed({ status: 'reply-failed' }); }
+    catch (error: unknown) { getLogger().warn(`Reply error: ${errorMessage(error)}`); return succeed({ status: 'reply-failed' }); }
     return succeed({ status: 'reply-sent' });
   }
 

@@ -172,7 +172,7 @@ async function safeReply(
 ): Promise<Procedure<{ status: string }>> {
   try { await notifier.sendMessage(text); return succeed({ status: 'reply-sent' }); }
   catch (error: unknown) {
-    getLogger().debug(`Reply error: ${errorMessage(error)}`);
+    getLogger().warn(`Reply error: ${errorMessage(error)}`);
     return succeed({ status: 'reply-failed' });
   }
 }

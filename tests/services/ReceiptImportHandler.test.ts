@@ -562,6 +562,7 @@ describe('ReceiptImportHandler', () => {
       expect(result.success).toBe(true);
       assertProcedureSuccess(result);
       expect(result.data.status).toBe('unexpected-photo');
+      expect(mockLogger.warn).toHaveBeenCalledWith(expect.stringContaining('network down'));
     });
   });
 
@@ -592,6 +593,21 @@ describe('ReceiptImportHandler', () => {
       expect(mockNotifier.sendMessage).toHaveBeenCalledWith(
         expect.stringContaining('Missing date or amount')
       );
+    });
+
+    it('warns when the missing-fields reply cannot be sent', async () => {
+      vi.spyOn(mockOcr, 'recognize').mockResolvedValue(
+        succeed({ text: 'Random text\nwith no parseable data' })
+      );
+      mockApi.aqlQuery.mockResolvedValue({ data: [] });
+      await handler.start();
+      await handler.handlePhoto('file-123');
+      await handler.onAccountSelected('acc-1');
+      mockNotifier.sendMessage.mockRejectedValue(new Error('send failed'));
+
+      await handler.onCategorySelected('cat-1');
+
+      expect(mockLogger.warn).toHaveBeenCalledWith(expect.stringContaining('send failed'));
     });
   });
 
