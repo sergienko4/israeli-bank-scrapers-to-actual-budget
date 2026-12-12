@@ -318,9 +318,9 @@ See [Oracle Cloud deployment guide](https://github.com/sergienko4/israeli-bank-s
 
 ## A Telegram message or reply is missing
 
-**Symptom:** a notification or a command reply never arrives, and the log contains `Could not connect to Telegram; trying again`.
+**Symptom:** a notification or a command reply never arrives, and the log has a warning or an error about the failed send. When the connection could not be opened, `Could not connect to Telegram; trying again` comes before it.
 
-**Fix:** the importer could not open a connection to `api.telegram.org`, so it tried again after 1 s and then 2 s. When all three tries fail, or the connection breaks after the message was sent (Telegram may already have it), the message is not sent again and the log records the failure. Check that the host's DNS works and that it can reach `api.telegram.org` on port 443.
+**Fix:** when the importer cannot open a connection to `api.telegram.org`, it tries again after 1 s and then 2 s. When all three tries fail, or the connection breaks after the message was sent (Telegram may already have it), the message is not sent again. Check that the host's DNS works and that it can reach `api.telegram.org` on port 443.
 
 ## Receipt OCR returns wrong amount
 
