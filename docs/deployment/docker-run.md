@@ -58,46 +58,29 @@ docker run -d \
 ```
 
 `--memory` is not optional for a long-running deployment. Without a cgroup
-ceiling a stalled scrape can consume every byte of host RAM before the kernel
+ceiling a memory leak can consume every byte of host RAM before the kernel
 reclaims it — see
 [Hardened defaults](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/deployment/docker-run.md#hardened-defaults)
 for the sizing.
 
 ## Hardened defaults
 
-```bash
-docker run -d \
-  --name israeli-bank-importer \
-  --restart unless-stopped \
-  --cap-drop ALL \
-  --security-opt no-new-privileges:true \
-  --tmpfs /dev/shm:size=256m \
-  --memory 2g \
-  --memory-swap 2g \
-  -v $(pwd)/config.json:/app/config.json:ro \
-  -v $(pwd)/data:/app/data \
-  -v $(pwd)/cache:/app/cache \
-  -v $(pwd)/logs:/app/logs \
-  -e TZ=Asia/Jerusalem \
-  -e SCHEDULE="0 */8 * * *" \
-  sergienko4/israeli-bank-importer
-```
+The production command above already sets every hardening flag:
 
 | Flag | Why |
 |------|-----|
 | `--cap-drop ALL` | Drop every Linux capability; the importer needs none |
 | `--security-opt no-new-privileges:true` | Block setuid escalation |
-| `--tmpfs /dev/shm:size=256m` | Firefox-family browsers stream to `/dev/shm`; allocate it explicitly |
-| `--memory 2g` + `--memory-swap 2g` | Cap the container so a stalled scrape can never exhaust host RAM. Sized from measurements: ~200 MB Node + ~1 GB worst-case bank browser + ~300 MB OCR + headroom. `--max-old-space-size` is not a substitute — it caps only the JS heap, and most of the footprint is native browser memory |
+| `--memory 2g` + `--memory-swap 2g` | Cap the container so a memory leak can never exhaust host RAM. Sized before 1.45.0 from measurements: ~200 MB Node + ~1 GB worst-case bank browser (not started since 1.45.0) + ~300 MB OCR + headroom. `--max-old-space-size` is not a substitute — it caps only the JS heap, not native memory such as receipt OCR's |
 
 ## Memory sizing
 
-Banks are scraped one child process at a time, so the ceiling is set by the
-single heaviest bank — not by how many banks you configure. Thirteen banks need
-the same 2 GB as one.
-
-A measured end-to-end run of the heaviest bank inside a `--memory 2g` container
-peaks at ~1.2 GB and settles back to ~400 MB between banks.
+The 2 GB ceiling was sized before 1.45.0, when the image still shipped a browser
+for bank scrapes: a measured end-to-end run of the heaviest bank inside a
+`--memory 2g` container peaked at ~1.2 GB and settled back to ~400 MB between
+banks. Since 1.45.0 the importer scrapes banks without a browser, so the same
+ceiling leaves more headroom. Keep it anyway: it is what stops a leak like the
+one below from taking the host down.
 
 > **Keep `PRETTY_LOGS=false`.** The scraper library's `pino-pretty` transport
 > starts a `thread-stream` worker thread owning a 4 MB `SharedArrayBuffer` and a

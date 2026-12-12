@@ -259,7 +259,6 @@ If a security vulnerability is discovered in a released version:
 - ✅ Health checks enabled (auto-restart on failure)
 - ✅ `cap_drop: ALL` with no capability added back (least privilege)
 - ✅ `no-new-privileges` security option
-- ✅ Dedicated `/dev/shm` tmpfs for browser shared memory
 
 #### Application Security
 

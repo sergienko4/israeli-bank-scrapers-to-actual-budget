@@ -84,20 +84,20 @@ services:
 
 Both forms are set on purpose — `deploy.resources` is ignored by Compose v1, `mem_limit` is ignored by Swarm.
 
-**Do not remove them.** A stalled bank scrape can strand a browser process; without a ceiling the container keeps allocating host RAM until the machine stops scheduling processes and becomes unreachable. With the ceiling, only the import process is killed and the host is unaffected.
+**Do not remove them.** Without a ceiling, a memory leak lets the container keep allocating host RAM until the machine stops scheduling processes and becomes unreachable. With the ceiling, only the import process is killed and the host is unaffected.
 
-The 2 GB figure is measured, not guessed:
+The 2 GB figure was measured before 1.45.0, when the image still shipped a browser for bank scrapes:
 
-| Component | Measured |
+| Component | Measured before 1.45.0 |
 | --- | --- |
 | Node baseline | ~200 MB |
-| One bank browser (worst case, heavy SPA) | ~1 GB |
+| One bank browser (worst case, heavy SPA) — not started since 1.45.0 | ~1 GB |
 | Receipt OCR (tesseract + sharp) | ~300 MB |
 | Headroom | remainder |
 
-Raise it only if you see the container OOM-killed on a bank that legitimately needs more; check with `docker inspect israeli-bank-importer --format '{{.State.OOMKilled}}'`.
+Since 1.45.0 the importer scrapes banks without a browser, so the same ceiling leaves more headroom. Raise it only after the host's kernel log shows that the container reached its own limit: `OOMKilled: true` can also mean the whole host ran out of memory, and then a higher limit will not help. [Troubleshooting → Container is OOM-killed](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/troubleshooting.md#container-is-oom-killed-or-the-host-becomes-unresponsive) shows the check.
 
-> `--max-old-space-size` is **not** a substitute. It caps only the JS heap, while most of the importer's footprint is native memory owned by the browser. The cgroup limit is what actually protects the host.
+> `--max-old-space-size` is **not** a substitute. It caps only the JS heap, not native memory such as the image buffers and WebAssembly memory that receipt OCR uses. The cgroup limit is what actually protects the host.
 
 ## Health
 

@@ -247,15 +247,11 @@ Run with `DRY_RUN=true` first to preview what would be imported.
 
 **Symptom:** the importer disappears mid-run, `docker inspect israeli-bank-importer --format '{{.State.OOMKilled}}'` reports `true`, or — with no memory limit set — the whole host stops responding while still accepting TCP connections.
 
-**Cause:** a bank scrape that exceeds its deadline used to leave its browser process running. Each retry launched another, so a single bank could hold several browsers at once and RSS climbed without bound. Fixed in v1.42.2: every attempt now closes the browsers it launched, whether it succeeded, failed, or timed out. You will see this line in the logs when a browser is reclaimed:
-
-```text
-🧹 Reclaimed 1 abandoned browser(s) after Scraping discount
-```
+**Cause:** before v1.42.2, a bank scrape that exceeded its deadline left its browser process running. Each retry launched another, so a single bank could hold several browsers at once and RSS climbed without bound. v1.42.2 made every attempt close the browsers it launched, and since v1.45.0 the importer starts no browser at all.
 
 **Fix:**
 
-1. Upgrade to v1.42.2 or later.
+1. Upgrade to v1.45.0 or later.
 2. Always run with a memory limit — this is the guard that keeps a runaway container from taking the host with it:
 
    ```bash
@@ -269,7 +265,16 @@ Run with `DRY_RUN=true` first to preview what would be imported.
 
    Kubernetes users set `resources.limits.memory: 2Gi`.
 
-`NODE_OPTIONS=--max-old-space-size` does **not** solve this: it caps only the JS heap, and most of the importer's memory is native browser allocation outside the heap. See [Docker Compose → Memory limits](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/deployment/docker-compose.md).
+If v1.45.0 or later is still OOM-killed, find out which memory ran out before you raise anything. `OOMKilled` can be `true` both when the container reaches its own limit and when the whole host runs out of memory, so read the host's kernel log instead:
+
+```bash
+sudo journalctl -k | grep -i "out of memory"    # or: sudo dmesg | grep -i "out of memory"
+```
+
+- `Memory cgroup out of memory: Killed process …` — the container reached its own limit. Raise the limit.
+- `Out of memory: Killed process …` — the host ran out of memory while the container was under its limit. A higher limit will not help; free memory on the host.
+
+`NODE_OPTIONS=--max-old-space-size` does **not** solve this: it caps only the JS heap, not native memory such as receipt OCR's. See [Docker Compose → Memory limits](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/deployment/docker-compose.md).
 
 ## Routing bank traffic through a VPN
 
