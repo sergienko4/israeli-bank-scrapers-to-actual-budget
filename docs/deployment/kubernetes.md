@@ -146,9 +146,9 @@ spec:
 
 ## Resource limits
 
-Both patterns set `resources.limits.memory: 2Gi`. **Keep it.** A stalled bank scrape can strand a browser process; without a limit the pod keeps allocating node RAM until the kubelet evicts unrelated workloads or the node stops responding. With the limit, only this pod is OOM-killed.
+Both patterns set `resources.limits.memory: 2Gi`. **Keep it.** Without a limit, a memory leak lets the pod keep allocating node RAM until the kubelet evicts unrelated workloads or the node stops responding. With the limit, only this pod is OOM-killed.
 
-The 2 Gi figure is measured: ~200 MB Node baseline + ~1 GB worst-case bank browser + ~300 MB receipt OCR + headroom. Setting `NODE_OPTIONS=--max-old-space-size` instead does **not** work — it caps only the JS heap, while most of the footprint is native browser memory.
+The 2 Gi figure was measured before 1.45.0: ~200 MB Node baseline + ~1 GB worst-case bank browser + ~300 MB receipt OCR + headroom. Since 1.45.0 the importer starts no browser, so the same limit leaves more headroom. Setting `NODE_OPTIONS=--max-old-space-size` instead does **not** work — it caps only the JS heap, not native memory such as receipt OCR's.
 
 ## Secrets
 
