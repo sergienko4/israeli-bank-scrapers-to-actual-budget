@@ -3,7 +3,6 @@ dist/
 tests/
 coverage/
 cache/
-chrome-data/
 data/
 data-local-test/
 docs/

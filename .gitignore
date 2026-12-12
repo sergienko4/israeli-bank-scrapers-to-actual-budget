@@ -18,6 +18,8 @@ credentials.*.json
 data/
 data-local-test/
 cache/
+# Browser profile mounted by older docker-compose.yml files; a clone may still
+# hold one, with bank session cookies, so keep it out of commits.
 chrome-data/
 
 # Logs
