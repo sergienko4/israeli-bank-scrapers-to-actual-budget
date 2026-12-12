@@ -82,7 +82,6 @@ docker pull ghcr.io/sergienko4/israeli-bank-importer:<tag>
 | `SCHEDULE` | _(none)_ | Cron expression; omit to run once and exit |
 | `CREDENTIALS_ENCRYPTION_PASSWORD` | _(none)_ | Decryption password for encrypted `config.json` / `credentials.json` |
 | `DRY_RUN` | `false` | When `true`, scrape banks but skip Actual Budget writes |
-| `PROXY_SERVER` | _(none)_ | `socks5://`, `socks4://`, `http://`, `https://` — kept for future use |
 
 ---
 
