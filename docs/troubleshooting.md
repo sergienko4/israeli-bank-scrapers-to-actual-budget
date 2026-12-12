@@ -264,7 +264,8 @@ Run with `DRY_RUN=true` first to preview what would be imported.
    ```
 
    Kubernetes users set `resources.limits.memory: 2Gi`.
-3. If v1.45.0 or later is still OOM-killed, the run needed more memory than its limit; raise the limit.
+
+If v1.45.0 or later is still OOM-killed, the run needed more memory than its limit; raise the limit.
 
 `NODE_OPTIONS=--max-old-space-size` does **not** solve this: it caps only the JS heap, not native memory such as receipt OCR's. See [Docker Compose → Memory limits](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/deployment/docker-compose.md).
 
