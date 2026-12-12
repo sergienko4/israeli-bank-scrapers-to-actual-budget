@@ -92,7 +92,7 @@ After creating every PR:
 - Use `git add -A` ONLY after checking `git status` — it can stage unintended files
 - Squash merges mean local branches won't be detected as merged by `git branch -d` — use `git branch -D`
 - E2E Docker: use `execFileSync`/`execFile` with arg arrays, NEVER `execSync` with string (CodeQL shell injection)
-- Docker browser binary UID: anything installed as root during build must be accessible to `node` user at runtime
+- Docker file ownership: anything installed as root during build must be accessible to `node` user at runtime
 - Lychee local vs CI: locally use explicit globs + `--exclude-path CHANGELOG.md`
 - PR workflow: create PR, monitor CI, do NOT auto-merge — user must review and approve first
 

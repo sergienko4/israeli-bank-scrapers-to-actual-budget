@@ -361,10 +361,10 @@ function isConfigured(seed: unknown): boolean {
 }
 
 /**
- * Copies a Pepper entry without its configured long-term token.
+ * Copies a device-auth bank's entry without its configured long-term token.
  *
- * <p>Pepper refuses that token next to the device callback, and the device
- * state replaces it, so a configured one only earns a warning to remove it.
+ * <p>The device state replaces that token, and Pepper refuses it next to the
+ * device callback, so a configured one only earns a warning to remove it.
  * @param params - The attempt's capture parameters, carrying its key and logger.
  * @param bankConfig - The entry's config; never modified.
  * @returns A new config whose `otpLongTermToken` is undefined.

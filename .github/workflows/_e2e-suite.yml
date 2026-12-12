@@ -1,7 +1,7 @@
 name: E2E Suite (reusable)
 
 # Reusable E2E pipeline shared by pr.yml (per-PR) and e2e-schedule.yml
-# (weekly). Centralises the Docker build + browser-smoke + import-runs +
+# (weekly). Centralises the Docker build + scraper-API smoke + import-runs +
 # pipeline-verify sequence so a fix lands in one place across both
 # callers. Caller passes a timeout and standard E2E secrets.
 

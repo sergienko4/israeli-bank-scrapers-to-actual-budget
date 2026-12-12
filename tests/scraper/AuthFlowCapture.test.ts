@@ -315,7 +315,7 @@ describe('sweepTokenLeftovers', () => {
     expect(fileSystem.hasEntry(abandoned)).toBe(false);
   });
 
-  it('does not touch the store for a bank that is not API-direct', () => {
+  it('does not touch the store for a bank that uses neither a long-term token nor device auth', () => {
     const { store, fileSystem } = makeStore();
     expect(sweepTokenLeftovers(captureFor(store, CompanyTypes.Discount))).toBe(false);
     expect(fileSystem.calls).toHaveLength(0);

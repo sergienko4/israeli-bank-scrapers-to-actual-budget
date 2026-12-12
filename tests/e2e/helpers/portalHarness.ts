@@ -1,8 +1,8 @@
 /**
  * E2E harness for the config portal.
  *
- * Launches the SAME browser the product uses — Camoufox (a hardened Firefox,
- * via `@hieutran094/camoufox-js` + `playwright-core`) — and starts the REAL
+ * Launches the pinned Camoufox build (a hardened Firefox, via
+ * `@hieutran094/camoufox-js` + `playwright-core`) and starts the REAL
  * in-process portal server against a freshly seeded temp config directory, so
  * tests can drive the served SPA exactly as a user would. No chromium, no
  * mocks: real browser, real Fastify routes, real file writes.
@@ -49,7 +49,7 @@ export interface IPortalServer {
 const BROWSER_FRAME_ALLOWANCE = 200;
 
 /**
- * Launches the product's Camoufox (Firefox) browser in headless mode.
+ * Launches the pinned Camoufox (Firefox) browser in headless mode.
  *
  * The binary is the pinned build `scripts/camoufox-fetch.mjs` installs
  * (`npm run camoufox:install` locally, the camoufox-cache action in CI), so

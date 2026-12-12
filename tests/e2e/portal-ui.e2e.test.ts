@@ -8,7 +8,7 @@
  * fields, bank cards, targets and a manifest-only field (delayBetweenBanks) all
  * render + persist with no UI-specific code.
  *
- * Always runs — never skipped. The browser is the product's own Camoufox build.
+ * Always runs — never skipped. The browser is the pinned Camoufox build.
  */
 
 import { createHash } from 'node:crypto';

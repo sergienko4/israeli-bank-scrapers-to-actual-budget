@@ -20,7 +20,7 @@ const SHIPPED_COMPOSE_FILES = ['docker-compose.yml', 'docker-compose.vm.yml'] as
 /** Upper bound for the importer ceiling; larger values stop protecting a small VM. */
 const MAX_REASONABLE_LIMIT_BYTES = 4 * 1024 ** 3;
 
-/** Minimum ceiling that still fits Node plus one bank browser plus receipt OCR. */
+/** Minimum ceiling that still fits Node plus receipt OCR, with headroom. */
 const MIN_REASONABLE_LIMIT_BYTES = 1024 ** 3;
 
 /** Compose byte-size suffix multipliers. */
