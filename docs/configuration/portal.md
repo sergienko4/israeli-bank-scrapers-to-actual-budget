@@ -141,6 +141,10 @@ portal:
   image: sergienko4/israeli-bank-importer:latest
   container_name: israeli-bank-portal
   restart: unless-stopped
+  cap_drop:
+    - ALL                                    # no Linux capability
+  security_opt:
+    - no-new-privileges:true                 # block setuid escalation
   command: ["node", "dist/Portal.js"]
   ports:
     - "8080:8080"

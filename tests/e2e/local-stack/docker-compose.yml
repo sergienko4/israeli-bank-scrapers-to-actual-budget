@@ -24,6 +24,10 @@ services:
   portal:
     image: israeli-bank-importer:e2e
     command: ["node", "dist/Portal.js"]
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "8080:8080"
     environment:
@@ -61,6 +65,10 @@ services:
   # run, which is exactly why leg B exists.
   importer-dryrun:
     image: israeli-bank-importer:e2e
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     environment:
       - DRY_RUN=true
       - CONFIG_PATH=/app/config/config.json
@@ -75,6 +83,10 @@ services:
   # step. This is the path PR #637 fixes; without the fix nothing is recorded.
   importer-fail:
     image: israeli-bank-importer:e2e
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     environment:
       - CONFIG_PATH=/app/config/config.json
       - E2E_MOCK_SCRAPER_DIR=/app/mock-scraper-dir

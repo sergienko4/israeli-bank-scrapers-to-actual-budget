@@ -15,7 +15,7 @@ Deploy the importer to a long-running VM (Hetzner, DigitalOcean, AWS EC2, GCP, y
 ```bash
 ssh -i "your_ssh_key.key" ubuntu@your_vm_ip_address
 
-mkdir -p /home/ubuntu/actual-importer/{data,cache,chrome-data,logs}
+mkdir -p /home/ubuntu/actual-importer/{data,cache,logs}
 cd /home/ubuntu/actual-importer
 ```
 
@@ -67,8 +67,6 @@ services:
     restart: unless-stopped
     cap_drop:
       - ALL
-    cap_add:
-      - SYS_ADMIN
     security_opt:
       - no-new-privileges:true
     tmpfs:
@@ -80,7 +78,6 @@ services:
       - /home/ubuntu/actual-importer/config.json:/app/config.json:ro
       - /home/ubuntu/actual-importer/data:/app/data
       - /home/ubuntu/actual-importer/cache:/app/cache
-      - /home/ubuntu/actual-importer/chrome-data:/app/chrome-data
       - /home/ubuntu/actual-importer/logs:/app/logs
     depends_on:
       - actual_server
@@ -118,7 +115,7 @@ docker image prune -f               # cleanup old layers
 - [ ] Transactions appear in Actual Budget
 - [ ] `daysBack` or `startDate` set for the history you want
 - [ ] `SCHEDULE` set with the right `TZ`
-- [ ] `--cap-add SYS_ADMIN` (or `cap_add: SYS_ADMIN`)
+- [ ] `cap_drop: ALL` and `no-new-privileges:true`, with no capability added
 - [ ] All required volumes mounted
 - [ ] `restart: unless-stopped` so the container survives reboots
 - [ ] First scheduled run confirmed in logs

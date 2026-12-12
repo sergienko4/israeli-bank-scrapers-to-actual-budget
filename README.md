@@ -83,11 +83,13 @@ See per-bank pages: [Banks index](https://sergienko4.github.io/israeli-bank-scra
 >
 > ```bash
 > # Report only — lists suspected stale rows, changes nothing
-> docker run --rm -v "$PWD/config.json:/app/config.json:ro" \
+> docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
+>   -v "$PWD/config.json:/app/config.json:ro" \
 >   ghcr.io/sergienko4/israeli-bank-importer --cleanup-card-refunds
 >
 > # Delete them once you have reviewed the list
-> docker run --rm -v "$PWD/config.json:/app/config.json:ro" \
+> docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
+>   -v "$PWD/config.json:/app/config.json:ro" \
 >   ghcr.io/sergienko4/israeli-bank-importer --cleanup-card-refunds --confirm
 > ```
 >
@@ -216,11 +218,10 @@ docker pull ghcr.io/sergienko4/israeli-bank-importer
 # or
 docker pull sergienko4/israeli-bank-importer
 
-docker run --rm --cap-add SYS_ADMIN \
+docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
   -v $(pwd)/config.json:/app/config.json:ro \
   -v $(pwd)/data:/app/data \
   -v $(pwd)/cache:/app/cache \
-  -v $(pwd)/chrome-data:/app/chrome-data \
   -v $(pwd)/logs:/app/logs \
   -e TZ=Asia/Jerusalem \
   -e SCHEDULE="0 */8 * * *" \

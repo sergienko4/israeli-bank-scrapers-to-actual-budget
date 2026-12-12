@@ -11,11 +11,10 @@ docker pull sergienko4/israeli-bank-importer
 === "Linux / macOS"
 
     ```bash
-    docker run --rm --cap-add SYS_ADMIN \
+    docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
       -v $(pwd)/config.json:/app/config.json:ro \
       -v $(pwd)/data:/app/data \
       -v $(pwd)/cache:/app/cache \
-      -v $(pwd)/chrome-data:/app/chrome-data \
       -v $(pwd)/logs:/app/logs \
       -e TZ=Asia/Jerusalem \
       -e SCHEDULE="0 */8 * * *" \
@@ -25,11 +24,10 @@ docker pull sergienko4/israeli-bank-importer
 === "Windows (PowerShell)"
 
     ```powershell
-    docker run --rm --cap-add SYS_ADMIN `
+    docker run --rm --cap-drop ALL --security-opt no-new-privileges:true `
       -v "${PWD}\config.json:/app/config.json:ro" `
       -v "${PWD}\data:/app/data" `
       -v "${PWD}\cache:/app/cache" `
-      -v "${PWD}\chrome-data:/app/chrome-data" `
       -v "${PWD}\logs:/app/logs" `
       -e TZ=Asia/Jerusalem `
       -e SCHEDULE="0 */8 * * *" `
@@ -46,13 +44,13 @@ Drop `--rm`, add `--restart unless-stopped`, cap the memory, and run detached:
 docker run -d \
   --name israeli-bank-importer \
   --restart unless-stopped \
-  --cap-add SYS_ADMIN \
+  --cap-drop ALL \
+  --security-opt no-new-privileges:true \
   --memory 2g \
   --memory-swap 2g \
   -v $(pwd)/config.json:/app/config.json:ro \
   -v $(pwd)/data:/app/data \
   -v $(pwd)/cache:/app/cache \
-  -v $(pwd)/chrome-data:/app/chrome-data \
   -v $(pwd)/logs:/app/logs \
   -e TZ=Asia/Jerusalem \
   -e SCHEDULE="0 */8 * * *" \
@@ -72,7 +70,6 @@ docker run -d \
   --name israeli-bank-importer \
   --restart unless-stopped \
   --cap-drop ALL \
-  --cap-add SYS_ADMIN \
   --security-opt no-new-privileges:true \
   --tmpfs /dev/shm:size=256m \
   --memory 2g \
@@ -80,7 +77,6 @@ docker run -d \
   -v $(pwd)/config.json:/app/config.json:ro \
   -v $(pwd)/data:/app/data \
   -v $(pwd)/cache:/app/cache \
-  -v $(pwd)/chrome-data:/app/chrome-data \
   -v $(pwd)/logs:/app/logs \
   -e TZ=Asia/Jerusalem \
   -e SCHEDULE="0 */8 * * *" \
@@ -89,7 +85,7 @@ docker run -d \
 
 | Flag | Why |
 |------|-----|
-| `--cap-drop ALL` + `--cap-add SYS_ADMIN` | Drop every Linux capability except the one Camoufox needs for sandboxing |
+| `--cap-drop ALL` | Drop every Linux capability; the importer needs none |
 | `--security-opt no-new-privileges:true` | Block setuid escalation |
 | `--tmpfs /dev/shm:size=256m` | Firefox-family browsers stream to `/dev/shm`; allocate it explicitly |
 | `--memory 2g` + `--memory-swap 2g` | Cap the container so a stalled scrape can never exhaust host RAM. Sized from measurements: ~200 MB Node + ~1 GB worst-case bank browser + ~300 MB OCR + headroom. `--max-old-space-size` is not a substitute — it caps only the JS heap, and most of the footprint is native browser memory |
@@ -125,24 +121,6 @@ colour codes into the container log. See
 [Logging](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/configuration/logging.md)
 for the full procedure.
 
-## Browser fingerprint OS (`CAMOUFOX_OS`)
-
-Camoufox presents the fingerprint of one operating system and renders pages
-with that system's fonts. The image ships only the Windows font set, so leave
-`CAMOUFOX_OS` unset or set it to `windows`. The scraper reads the value
-case-insensitively and treats anything other than `linux`, `macos` or
-`windows` as `windows`.
-
-`linux` or `macos` stops the container at startup, before any bank login:
-
-```text
-Camoufox font check failed: CAMOUFOX_OS=macos selects the macos fingerprint, but /home/node/.cache/camoufox/fonts has no macos fonts. Unset CAMOUFOX_OS or set it to one of: windows.
-```
-
-The same check stops startup if the Camoufox install has lost its fonts.
-Camoufox itself would launch with fallback fonts, and its font fingerprint
-would then contradict the OS it claims to be.
-
 ## Volumes reference
 
 | Mount | Purpose | Required |
@@ -150,7 +128,6 @@ would then contradict the OS it claims to be.
 | `/app/config.json` | Bank credentials + Actual Budget connection | Yes (mount `:ro`) |
 | `/app/data` | Actual Budget local sync data and saved bank login tokens; must be writable | Yes |
 | `/app/cache` | Scraper run cache | Recommended |
-| `/app/chrome-data` | Legacy browser session (no-op with Camoufox v7.9.0+) | Optional |
 | `/app/logs` | Rotating log files | Required for `/logs` Telegram command |
 
 ## See also

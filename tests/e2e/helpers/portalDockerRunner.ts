@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { setTimeout } from 'node:timers/promises';
 
 import { errorMessage } from '../../../src/Utils/Index.js';
+import { LEAST_PRIVILEGE_ARGS } from './dockerRunner.js';
 
 const DOCKER_IMAGE = 'israeli-bank-importer:e2e';
 const CONTAINER_CONFIG_PATH = '/app/config/config.json';
@@ -65,7 +66,8 @@ function dockerArgs(opts: IStartPortalContainerOptions): string[] {
   const gateway = opts.hostGateway === true ? ['--add-host', 'host.docker.internal:host-gateway'] : [];
   const extra = Object.entries(opts.env ?? {}).flatMap(([key, value]) => ['-e', `${key}=${value}`]);
   return [
-    'run', '-d', ...hostUserArgs(), ...gateway, '-p', portSpec, '-v', volumeSpec, ...data,
+    'run', '-d', ...LEAST_PRIVILEGE_ARGS, ...hostUserArgs(), ...gateway,
+    '-p', portSpec, '-v', volumeSpec, ...data,
     '-e', 'PORTAL_ENABLED=true', '-e', 'PORTAL_HOST=0.0.0.0',
     '-e', `PORTAL_CONFIG_PATH=${CONTAINER_CONFIG_PATH}`,
     '-e', `CONFIG_PATH=${CONTAINER_CONFIG_PATH}`,

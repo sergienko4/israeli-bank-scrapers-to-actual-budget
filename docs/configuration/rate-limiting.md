@@ -24,4 +24,4 @@ Rate limiting only delays between banks. For per-bank scraper tuning (timeout, r
 
 ## Concurrency
 
-Banks always run **sequentially** — never in parallel. This is by design: the Camoufox browser is single-instance, and parallel scrapes would share session state. `delayBetweenBanks` adds an explicit pause on top of the natural sequential ordering.
+Banks always run **sequentially** — never in parallel. `delayBetweenBanks` adds an explicit pause on top of the natural sequential ordering.

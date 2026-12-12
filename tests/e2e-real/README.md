@@ -23,10 +23,8 @@ would have caught both before merge.
 
 ## Setup
 
-1. **Install Camoufox locally.** PayBox + Pepper require `requiresBrowserTls`
-   (Firefox TLS profile) — run the upstream install command once.
-2. **Populate `.env.e2e`** (preferred) or `.env` (fallback, supported for
-   developer convenience). Both files are gitignored.
+Populate `.env.e2e` (preferred) or `.env` (fallback, supported for
+developer convenience). Both files are gitignored.
 
 ```bash
 # Gate (skip-by-default if absent)
@@ -57,7 +55,6 @@ ONEZERO_OTP_LONG_TERM=
 ## Run
 
 ```bash
-# Native (REQUIRED — Docker Desktop on Windows hangs Camoufox; see CLAUDE.md)
 npm run test:e2e:real
 ```
 
@@ -90,7 +87,6 @@ This suite is **never** executed by GitHub Actions. Why:
 - Bank credentials cannot be safely stored in GitHub Secrets without
   high audit overhead.
 - OTP flows require a human in the loop.
-- Camoufox + Docker Desktop on Windows is unreliable (CLAUDE.md note).
 
 The suite gates on `RUN_REAL_BANK_TESTS=true`. CI never sets it.
 
@@ -113,12 +109,6 @@ The suite gates on `RUN_REAL_BANK_TESTS=true`. CI never sets it.
 2. Confirm the Pepper account has SMS 2FA enabled (vs email or push only).
 3. If 1-2 are correct, capture the upstream response body for
    `ASSERT_PWD_STEP`; the schema may have changed.
-
-### Camoufox hangs / fails to launch
-
-1. Verify Camoufox is installed: re-run the upstream install command.
-2. On Windows, do NOT run via Docker Desktop — use native vitest.
-3. Check for zombie Firefox processes: `Get-Process firefox` in PowerShell.
 
 ### Test skips with "skip-no-creds"
 

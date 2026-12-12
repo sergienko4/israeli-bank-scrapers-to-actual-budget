@@ -36,8 +36,6 @@ spec:
                 capabilities:
                   drop:
                     - ALL
-                  add:
-                    - SYS_ADMIN
                 readOnlyRootFilesystem: false
               resources:
                 requests:
@@ -124,7 +122,6 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               drop: [ALL]
-              add: [SYS_ADMIN]
           resources:
             requests: { memory: 512Mi, cpu: 250m }
             limits:   { memory: 2Gi,   cpu: "1.5" }

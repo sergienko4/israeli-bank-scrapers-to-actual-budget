@@ -61,7 +61,7 @@ export const PROXY_SECTION: IManifestSection = {
   fields: [
     {
       key: 'server', label: 'Proxy server', kind: 'string',
-      help: 'socks5://host:port or http://host:port (not used with Camoufox yet).',
+      help: 'socks5://host:port or http://host:port (accepted but not used yet).',
     },
   ],
 };

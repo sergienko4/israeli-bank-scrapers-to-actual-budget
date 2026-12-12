@@ -101,6 +101,10 @@ services:
   #   image: sergienko4/israeli-bank-importer:latest
   #   container_name: israeli-bank-portal
   #   restart: unless-stopped
+  #   cap_drop:
+  #     - ALL                # Drop all Linux capabilities
+  #   security_opt:
+  #     - no-new-privileges:true
   #   command: ["node", "dist/Portal.js"]
   #   healthcheck:
   #     # Override the image default (it probes dist/Scheduler.js); the portal runs Portal.js.
@@ -134,4 +138,3 @@ volumes:
   actual-data:
   importer-data:
   importer-cache:
-  # importer-chrome:  # Legacy (unused with Camoufox v7.9.0+)

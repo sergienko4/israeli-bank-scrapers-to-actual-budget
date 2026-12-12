@@ -323,7 +323,7 @@ jobs:
         if: steps.smoke_mode.outputs.mode == 'legacy'
         run: |
           echo "::warning::This tag predates the image contents E2E; only the scraper API is checked."
-          docker run --rm --cap-add SYS_ADMIN israeli-bank-importer:e2e \
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges:true israeli-bank-importer:e2e \
             node --input-type=module -e "
               import { createScraper } from '@sergienko4/israeli-bank-scrapers';
               const s = createScraper({ companyId: 'hapoalim', startDate: new Date() });
@@ -585,7 +585,8 @@ jobs:
             echo '```bash'
             echo "docker run -d \\"
             echo "  --name israeli-bank-importer \\"
-            echo "  --cap-add=SYS_ADMIN \\"
+            echo "  --cap-drop ALL \\"
+            echo "  --security-opt no-new-privileges:true \\"
             echo "  -v /path/to/config.json:/app/config.json:ro \\"
             echo "  -e SCHEDULE=\"0 9 * * *\" \\"
             echo "  -e TZ=Asia/Jerusalem \\"
@@ -600,13 +601,14 @@ jobs:
             echo "  israeli-bank-importer:"
             echo "    image: ghcr.io/sergienko4/israeli-bank-importer:${VERSION}"
             echo "    restart: always"
-            echo "    cap_add:"
-            echo "      - SYS_ADMIN"
+            echo "    cap_drop:"
+            echo "      - ALL"
+            echo "    security_opt:"
+            echo "      - no-new-privileges:true"
             echo "    volumes:"
             echo "      - ./config.json:/app/config.json:ro"
             echo "      - ./data:/app/data"
             echo "      - ./cache:/app/cache"
-            echo "      - ./chrome-data:/app/chrome-data"
             echo "    environment:"
             echo "      - TZ=Asia/Jerusalem"
             echo "      - SCHEDULE=0 */8 * * *"

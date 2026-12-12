@@ -1,13 +1,15 @@
 /**
  * Guards that the optional portal in the shipped compose file shares the
- * importer's data volume.
+ * importer's data volume and runs as least-privileged as the importer.
  *
  * <p>The importer and the portal coordinate through files under `/app/data`:
  * OTP requests and answers, the OTP channel, push device tokens, app tokens and
  * the import history. A portal that mounts only `./config` sees none of them,
  * so a code typed in the app never reaches the importer and every one of those
- * features fails silently. The portal block ships commented out, so nothing
- * else would notice it drifting.
+ * features fails silently. A portal that keeps Docker's default capabilities
+ * gives a compromise of its web server more power than the image ever needs.
+ * The portal block ships commented out, so nothing else would notice it
+ * drifting.
  */
 
 import { readFileSync } from 'node:fs';
@@ -19,6 +21,8 @@ import { parse } from 'yaml';
 /** The parts of a compose service this suite reads. */
 interface IComposeService {
   readonly volumes?: readonly string[];
+  readonly cap_drop?: readonly string[];
+  readonly security_opt?: readonly string[];
 }
 
 /** The parts of a compose file this suite reads. */
@@ -77,5 +81,11 @@ describe('docker-compose.yml portal', () => {
     expect(dataMount(importer)).toBe('importer-data:/app/data');
     expect(dataMount(portal)).toBe(dataMount(importer));
     expect(portal.volumes?.find((entry) => entry.includes(DATA_TARGET))).not.toMatch(/:ro$/);
+  });
+
+  it('drops every capability and blocks privilege escalation', () => {
+    const portal = uncommentedPortal(composeText());
+    expect(portal.cap_drop).toEqual(['ALL']);
+    expect(portal.security_opt).toEqual(['no-new-privileges:true']);
   });
 });

@@ -14,7 +14,7 @@ import { execFileSync } from 'child_process';
 
 import { describe, it, expect } from 'vitest';
 
-import { hasDockerImage } from './helpers/dockerRunner.js';
+import { hasDockerImage, LEAST_PRIVILEGE_ARGS } from './helpers/dockerRunner.js';
 
 /** Image built by the E2E setup step. */
 const DOCKER_IMAGE = 'israeli-bank-importer:e2e';
@@ -25,7 +25,7 @@ const DOCKER_IMAGE = 'israeli-bank-importer:e2e';
  * @returns Trimmed stdout produced by the snippet.
  */
 function evalInImage(snippet: string): string {
-  const args = ['run', '--rm', '--entrypoint', 'node', DOCKER_IMAGE, '-e', snippet];
+  const args = ['run', '--rm', ...LEAST_PRIVILEGE_ARGS, '--entrypoint', 'node', DOCKER_IMAGE, '-e', snippet];
   return execFileSync('docker', args, { encoding: 'utf8', timeout: 60_000, stdio: 'pipe' }).trim();
 }
 

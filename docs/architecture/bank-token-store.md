@@ -556,6 +556,6 @@ upstream's published login fields and warm-login rules
 `tests/scraper/ApiDirectBankContract.test.ts`). Pepper's device login is tested
 end to end through the shipped import assembly against a fake Pepper that
 follows upstream's persistent-auth flow
-(`tests/e2e/PepperDeviceState.e2e.test.ts`). The real transport is not:
-Pepper and PayBox call the bank from inside a Camoufox page, and OneZero uses
-mutual TLS, so no test can stub their requests.
+(`tests/e2e/PepperDeviceState.e2e.test.ts`). The real transport is not: only
+the opt-in real-bank suite (`tests/e2e-real/`) reaches the live Pepper, PayBox
+and OneZero APIs.

@@ -2,7 +2,7 @@
 
 The importer is a small Node.js (ES2022) process that orchestrates three external systems:
 
-1. The **bank** — accessed through the [`@sergienko4/israeli-bank-scrapers`](https://github.com/sergienko4/israeli-bank-scrapers) Camoufox-powered scraper library.
+1. The **bank** — accessed through the [`@sergienko4/israeli-bank-scrapers`](https://github.com/sergienko4/israeli-bank-scrapers) scraper library, which calls the bank over HTTPS.
 2. **Actual Budget** — accessed through the official [`@actual-app/api`](https://www.npmjs.com/package/@actual-app/api) client.
 3. **Notifications** — Telegram bot (long-polling) and HTTP webhooks (Slack / Discord / plain JSON).
 
@@ -10,7 +10,7 @@ The importer is a small Node.js (ES2022) process that orchestrates three externa
 
 ```mermaid
 flowchart LR
-    A[Bank website] -- credentials --> B[israeli-bank-scrapers<br/>Camoufox]
+    A[Bank website] -- credentials --> B[israeli-bank-scrapers]
     B -- transactions --> C[Importer]
     C -- normalize + categorize --> D[@actual-app/api]
     D -- sync --> E[Actual Budget server]
@@ -37,7 +37,7 @@ sequenceDiagram
     Bot->>Router: handle("/scan", chatId)
     Router->>Runner: requestScan({all: true})
     Runner->>Banks: for each configured bank
-    Banks->>Banks: scrape via Camoufox
+    Banks->>Banks: scrape over HTTPS
     Banks->>Actual: import + reconcile
     Banks-->>Runner: per-bank summary
     Runner-->>Router: aggregate report

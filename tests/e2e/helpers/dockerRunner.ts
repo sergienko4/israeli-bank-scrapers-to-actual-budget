@@ -10,6 +10,15 @@ import { join } from 'path';
 const FIXTURES_DIR = join(import.meta.dirname, '..', 'fixtures');
 const DOCKER_IMAGE = 'israeli-bank-importer:e2e';
 
+/**
+ * The hardening the shipped compose files apply: no Linux capabilities and no
+ * setuid escalation. Importer and portal E2E containers run with it, so the
+ * documented least-privilege deployment stays proven.
+ */
+export const LEAST_PRIVILEGE_ARGS: readonly string[] = [
+  '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true',
+];
+
 export interface DockerRunResult {
   exitCode: number;
   /** Everything the container printed: its stdout, then its stderr. Docker's log keeps both. */
@@ -30,14 +39,14 @@ export interface DockerRunOptions {
 
 export function runImporterDocker(options: DockerRunOptions): DockerRunResult {
   const nodeArgs = options.nodeArgs ?? [];
-  const args = ['run', '--rm', ...buildArgs(options), DOCKER_IMAGE, 'node', 'dist/Index.js', ...nodeArgs];
+  const args = ['run', '--rm', ...LEAST_PRIVILEGE_ARGS, ...buildArgs(options), DOCKER_IMAGE, 'node', 'dist/Index.js', ...nodeArgs];
   const run = spawnSync('docker', args, { encoding: 'utf8', timeout: 60_000 });
   return { exitCode: run.status ?? 1, output: (run.stdout ?? '') + (run.stderr ?? '') };
 }
 
 /** Async version — doesn't block event loop (needed for webhook tests). */
 export function runImporterDockerAsync(options: DockerRunOptions): Promise<DockerRunResult> {
-  const args = ['run', '--rm', ...buildArgs(options), DOCKER_IMAGE, 'node', 'dist/Index.js'];
+  const args = ['run', '--rm', ...LEAST_PRIVILEGE_ARGS, ...buildArgs(options), DOCKER_IMAGE, 'node', 'dist/Index.js'];
   return new Promise((resolve) => {
     execFile('docker', args, { encoding: 'utf8', timeout: 60_000 }, (error, stdout, stderr) => {
       if (error) {
@@ -89,7 +98,10 @@ export function hasDockerImage(): boolean {
  */
 export function readDataFileAsImageUser(name: string): string {
   const dataDir = join(FIXTURES_DIR, 'e2e-data');
-  const args = ['run', '--rm', '-v', `${dataDir}:/app/data:ro`, DOCKER_IMAGE, 'cat', `/app/data/${name}`];
+  const args = [
+    'run', '--rm', ...LEAST_PRIVILEGE_ARGS, '-v', `${dataDir}:/app/data:ro`,
+    DOCKER_IMAGE, 'cat', `/app/data/${name}`,
+  ];
   return execFileSync('docker', args, { encoding: 'utf8', stdio: 'pipe' });
 }
 

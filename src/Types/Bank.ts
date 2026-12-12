@@ -44,7 +44,7 @@ export interface IBankConfig {
   twoFactorTimeout?: number;        // Seconds to wait for OTP reply. Default: 300
 
   // Session management
-  clearSession?: boolean;  // Default: false. Set true to clear chrome-data before scraping
+  clearSession?: boolean;  // No effect; kept so existing configs still load
 
   // Scraper tuning (per bank)
   timeout?: number;                  // Navigation timeout in ms. Default: 30000

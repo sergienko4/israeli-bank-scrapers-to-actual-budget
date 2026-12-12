@@ -76,12 +76,11 @@ The bundled `docker-compose.yml` starts **both** Actual Budget and the importer.
 === "Linux / macOS"
 
     ```bash
-    docker run --rm --cap-add SYS_ADMIN \
+    docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
       -v $(pwd)/config:/app/config:ro \
       -e CONFIG_PATH=/app/config/config.json \
       -v $(pwd)/data:/app/data \
       -v $(pwd)/cache:/app/cache \
-      -v $(pwd)/chrome-data:/app/chrome-data \
       -v $(pwd)/logs:/app/logs \
       -e TZ=Asia/Jerusalem \
       -e SCHEDULE="0 */8 * * *" \
@@ -91,12 +90,11 @@ The bundled `docker-compose.yml` starts **both** Actual Budget and the importer.
 === "Windows (PowerShell)"
 
     ```powershell
-    docker run --rm --cap-add SYS_ADMIN `
+    docker run --rm --cap-drop ALL --security-opt no-new-privileges:true `
       -v "${PWD}\config:/app/config:ro" `
       -e CONFIG_PATH=/app/config/config.json `
       -v "${PWD}\data:/app/data" `
       -v "${PWD}\cache:/app/cache" `
-      -v "${PWD}\chrome-data:/app/chrome-data" `
       -v "${PWD}\logs:/app/logs" `
       -e TZ=Asia/Jerusalem `
       -e SCHEDULE="0 */8 * * *" `

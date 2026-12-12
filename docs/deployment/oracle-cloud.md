@@ -61,7 +61,7 @@ Increase the inter-bank delay to give the IP some quiet time between scrapes —
 
 ## Resources
 
-ARM Ampere has plenty of RAM but limited single-thread performance. Camoufox is happy on Ampere; expect each bank to take 20–40 % longer than on x86. Allow that in your `SCHEDULE` cadence — every 8 hours is comfortable; every 2 hours back-to-back is risky.
+The image is multi-arch, so it runs natively on ARM Ampere, and the importer needs no browser. Every 8 hours is a comfortable `SCHEDULE` cadence.
 
 ## See also
 

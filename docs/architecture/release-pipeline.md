@@ -119,10 +119,10 @@ test, so a broken image never reaches a user.
 3. **`smoke`**, one leg per architecture on the same runners, with a token
    that can only read. Each leg pulls its exact candidate by digest and runs
    the image contents E2E (`tests/e2e/image-contents.e2e.test.ts`) against
-   it. Among other things, that test launches Camoufox and checks the
-   scraper API, the font set and the Camoufox layer. Tags built before that
-   test existed (up to v1.43.8) get the older `createScraper().scrape` check
-   instead.
+   it. Among other things, that test checks that the image ships no browser,
+   exposes the scraper API and loads the native SQLite module. Tags built
+   before that test existed (up to v1.43.8) get the older
+   `createScraper().scrape` check instead.
 4. **`publish`** runs only when both smoke legs passed. It checks that
    `build` handed on two distinct digests and joins them into one
    multi-arch index with `docker buildx imagetools create`, which writes the
@@ -176,15 +176,6 @@ would race for that tag.
 - **No layer cache.** Exporting the GHA layer cache cost about 170 s per
   release build, more than the layers it saved, so no release build reads or
   writes one.
-- **A reproducible Camoufox layer.** The Dockerfile installs Camoufox into a
-  staging root with fixed owners, modes and timestamps, so a release that
-  keeps the same Camoufox pin and base image produces the same layer digest.
-  GHCR and Docker Hub then skip that layer on push, and users skip it on
-  pull: it is about 600 MB of the roughly 830 MB compressed image per
-  architecture.
-- **Only the Windows font groups.** The image ships only the font groups
-  that the default Windows fingerprint reads; see
-  [`CAMOUFOX_OS`](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/deployment/docker-run.md#browser-fingerprint-os-camoufox_os).
 
 ---
 
@@ -236,8 +227,8 @@ flowchart LR
 `_e2e-suite.yml` is the only **reusable workflow** (called by `pr.yml` and
 `e2e-schedule.yml`); it builds the `:e2e` image, seeds a budget, runs the
 scraper smoke + import runs, then the full E2E suite. `count-tests` needs
-`docker/camoufox-cache` because `portal-ui.e2e.test.ts` launches the product's
-Camoufox browser and never skips.
+`docker/camoufox-cache` because `portal-ui.e2e.test.ts` drives the portal in
+Camoufox and never skips.
 
 ---
 
