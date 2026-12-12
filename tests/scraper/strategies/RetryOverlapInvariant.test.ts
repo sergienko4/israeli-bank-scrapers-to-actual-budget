@@ -11,8 +11,8 @@
  *
  * <p>The ledger is the oracle, not the policy the strategy picked: the cases
  * pass only if no minted token can land after a newer one, whatever the
- * retry decision is built on. Browser banks mint nothing, so their retries
- * must survive unchanged.
+ * retry decision is built on. Banks that are not API-direct mint nothing, so
+ * their retries must survive unchanged.
  */
 
 import type { ScraperOptions } from '@sergienko4/israeli-bank-scrapers';
@@ -229,7 +229,7 @@ describe('retry overlap invariant', () => {
   );
 
   it.each(rowsFor('discount'))(
-    'a browser bank keeps its retry after a timeout unless 2FA is on (2FA $twoFactorAuth, prompter $hasPrompter, retriever $hasInjectedRetriever)',
+    'a bank that is not API-direct keeps its retry after a timeout unless 2FA is on (2FA $twoFactorAuth, prompter $hasPrompter, retriever $hasInjectedRetriever)',
     async (row: IOverlapRow) => {
       const subject = makeStore();
       const bank = await scrapeThenLetStalledLoginFinish(row, subject);

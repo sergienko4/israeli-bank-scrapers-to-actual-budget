@@ -256,7 +256,7 @@ store per import process and hands it to the live strategy, together with the
 `openBankTokenStore` in `src/Importer/BankTokenStoreWiring.ts` reads the
 config password once and gives the store a sealing cipher, or the plain-text
 one when no password is set. Building either touches no file and derives no
-key, so a run that scrapes only browser banks never opens the token file; a
+key, so a run that scrapes no API-direct bank never opens the token file; a
 malformed `BANK_TOKENS_PATH` still fails the run at startup.
 Mock runs (`E2E_MOCK_SCRAPER_DIR` or `E2E_MOCK_SCRAPER_FILE`) build no store.
 
@@ -284,7 +284,7 @@ For each API-direct scrape, `src/Scraper/Tokens/AuthFlowCapture.ts`:
 
 `buildTokenCaptureParams` in `src/Scraper/Strategies/Live/ScraperSetup.ts`
 builds what all three steps share, so the callback and the backstop use the
-same key and login, and all three skip browser banks.
+same key and login, and all three skip banks that are not API-direct.
 
 An attempt that captures a token runs a single try. The timeout abandons a
 scrape rather than cancelling it, so a retry would log in beside the try it
@@ -309,7 +309,7 @@ Before each attempt of an API-direct scrape, `resolveWarmToken` in
 `src/Scraper/Tokens/WarmTokenResolver.ts` chooses the token the login sends,
 and `warmLogin` in `AttemptLogin.ts` hands `buildCredentials` a copy of
 the entry that carries only that token. The store is read on every attempt;
-browser banks never read it. The order is:
+banks that are not API-direct never read it. The order is:
 
 1. the entry's stored token, when it is bound to this attempt's login (INFO
    `Using the stored long-term token for <key>`). When it is bound to another

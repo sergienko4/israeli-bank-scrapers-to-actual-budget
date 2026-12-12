@@ -67,8 +67,8 @@ function startScrape(deps: ILiveScrapeDependencies, scrapeOpts: IResolvedLiveOpt
 /**
  * Runs the first attempt and handles a rejected OTP code.
  *
- * A browser bank gets one more attempt with a new code; an API-direct bank
- * does not.
+ * A bank that is not API-direct gets one more attempt with a new code; an
+ * API-direct bank does not.
  * @param deps - Strategy dependencies captured by the public facade.
  * @param scrapeOpts - Resolved scrape options for the current bank.
  * @returns Procedure success with one-attempt or retried scrape data.

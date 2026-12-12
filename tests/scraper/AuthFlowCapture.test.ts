@@ -175,7 +175,7 @@ describe('attachAuthFlowCapture', () => {
     expect(fileSystem.hasEntry(STORE_PATH)).toBe(false);
   });
 
-  it('leaves browser banks without a callback', () => {
+  it('leaves a bank that is not API-direct without a callback', () => {
     const { store } = makeStore();
     const target: IAuthFlowHookTarget = {};
     const isAttached = attachAuthFlowCapture(target, captureFor(store, CompanyTypes.Discount));
@@ -239,7 +239,7 @@ describe('captureResultToken', () => {
     expect(fileSystem.calls).not.toContain('createExclusive');
   });
 
-  it('ignores a token on a browser bank result', () => {
+  it('ignores a token on the result of a bank that is not API-direct', () => {
     const { store, fileSystem } = makeStore();
     const params = captureFor(store, CompanyTypes.Discount);
     expect(captureResultToken(resultWith(fakeToken()), params)).toBe(false);
@@ -315,7 +315,7 @@ describe('sweepTokenLeftovers', () => {
     expect(fileSystem.hasEntry(abandoned)).toBe(false);
   });
 
-  it('does not touch the store for a browser bank', () => {
+  it('does not touch the store for a bank that is not API-direct', () => {
     const { store, fileSystem } = makeStore();
     expect(sweepTokenLeftovers(captureFor(store, CompanyTypes.Discount))).toBe(false);
     expect(fileSystem.calls).toHaveLength(0);

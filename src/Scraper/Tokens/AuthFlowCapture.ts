@@ -165,7 +165,8 @@ function buildCaptureHook(params: IAuthFlowCaptureParams): AuthFlowHook {
  * Registers the token capture on the provider options of an API-direct bank.
  * @param target - Provider options that receive the callback.
  * @param params - Account key, store and logger for this capture.
- * @returns True when the callback was attached; browser banks never mint one.
+ * @returns True when the callback was attached; false for a bank that is not
+ *   API-direct, since it mints no token.
  */
 export function attachAuthFlowCapture(
   target: IAuthFlowHookTarget, params: IAuthFlowCaptureParams,

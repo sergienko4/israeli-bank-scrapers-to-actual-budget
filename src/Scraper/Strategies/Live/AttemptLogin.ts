@@ -58,9 +58,9 @@ type LoginBuilder = (
 ) => AttemptLogin;
 
 /**
- * Builds a browser bank's credentials from its entry as configured.
+ * Builds credentials from the entry as configured, for a bank that is not API-direct.
  *
- * Browser banks never read the store, so they send no token.
+ * Such banks never read the store, so they send no token.
  * @param context - Account key and logger for this attempt.
  * @param bankConfig - The entry as configured.
  * @param retriever - The attempt's OTP retriever, when it can ask for an SMS code.
@@ -94,7 +94,7 @@ function deviceLogin(
  * Picks how a bank's attempt logs in.
  * @param companyType - Provider company id of the bank being scraped.
  * @returns `deviceLogin` for Pepper, `warmLogin` for the other API-direct
- *   banks, and `plainLogin` for browser banks.
+ *   banks, and `plainLogin` for banks that are not API-direct.
  */
 function loginBuilderFor(companyType: string): LoginBuilder {
   if (isDeviceAuthBank(companyType)) return deviceLogin;
