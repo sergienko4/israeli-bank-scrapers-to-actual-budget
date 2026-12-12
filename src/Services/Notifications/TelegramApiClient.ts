@@ -10,7 +10,9 @@
  * Every method either resolves with the parsed result OR throws
  * {@link NetworkError}. No business logic, no formatting, no truncation.
  * Message text is sent as valid UTF-8, and a message whose HTML Telegram
- * cannot parse is re-sent once as plain text.
+ * cannot parse is re-sent once as plain text. A POST whose connection to
+ * Telegram cannot be opened is sent again (see TelegramConnectRetry); if it
+ * still cannot connect, the method rejects with fetch's own error.
  */
 
 import { NetworkError } from '../../Errors/ErrorTypes.js';
@@ -18,6 +20,7 @@ import { getLogger } from '../../Logger/Index.js';
 import {
   fail, type ITelegramApiResponse, type ITelegramConfig, type Procedure, succeed,
 } from '../../Types/Index.js';
+import fetchRetryingConnectFailures from './TelegramConnectRetry.js';
 import telegramHtmlToText from './TelegramHtmlToText.js';
 
 const TELEGRAM_API = 'https://api.telegram.org';
@@ -239,14 +242,15 @@ export default class TelegramApiClient {
   }
 
   /**
-   * Posts a JSON body to a Telegram endpoint.
+   * Posts a JSON body to a Telegram endpoint, sending it again when the
+   * connection cannot be opened.
    *
    * @param endpoint - Endpoint name (e.g., `sendMessage`).
    * @param body - JSON-serializable request body.
    * @returns The HTTP response, whatever its status.
    */
   private async post(endpoint: string, body: unknown): Promise<Response> {
-    return await fetch(`${this.baseUrl()}/${endpoint}`, {
+    return await fetchRetryingConnectFailures(`${this.baseUrl()}/${endpoint}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
