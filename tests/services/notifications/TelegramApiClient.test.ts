@@ -202,9 +202,11 @@ const OTHER_FAILURES: [string, unknown][] = [
   ['a fetch failure without a cause', new TypeError('fetch failed')],
   ['an aborted request', new DOMException('This operation was aborted', 'AbortError')],
   ['an empty AggregateError', fetchFailed(new AggregateError([]))],
-  ['a reset on one of several addresses', fetchFailed(new AggregateError([
-    codedError('ECONNREFUSED', 'connect'), codedError('ECONNRESET', 'read'),
-  ]))],
+  // Node copies the first error's code onto the AggregateError.
+  ['a reset on one of several addresses', fetchFailed(Object.assign(
+    new AggregateError([codedError('UND_ERR_CONNECT_TIMEOUT'), codedError('ECONNRESET', 'read')]),
+    { code: 'UND_ERR_CONNECT_TIMEOUT' },
+  ))],
   ['a cause chain that loops', loopingCause()],
   ['a non-Error rejection', 'offline'],
 ];
@@ -285,9 +287,9 @@ describe('TelegramApiClient connect retries', () => {
     await vi.runAllTimersAsync();
     await sending;
 
-    expect(mockLogger.warn.mock.calls.map(([, context]) => context)).toEqual([
-      { event: 'telegram-connect-retry', retryInMs: 1000 },
-      { event: 'telegram-connect-retry', retryInMs: 2000 },
+    expect(mockLogger.warn.mock.calls).toEqual([
+      ['Could not connect to Telegram; trying again', { event: 'telegram-connect-retry', retryInMs: 1000 }],
+      ['Could not connect to Telegram; trying again', { event: 'telegram-connect-retry', retryInMs: 2000 }],
     ]);
     expect(JSON.stringify(mockLogger.warn.mock.calls)).not.toContain('secret-token');
   });
