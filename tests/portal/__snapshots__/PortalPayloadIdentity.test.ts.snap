@@ -309,13 +309,6 @@ exports[`portal payload identity > serves the manifest unchanged, to full nestin
           "label": "2FA timeout (s)",
           "min": 1,
         },
-        {
-          "help": "Navigation timeout in ms. Default 30000.",
-          "key": "timeout",
-          "kind": "number",
-          "label": "Navigation timeout (ms)",
-          "min": 0,
-        },
       ],
       "doc": "configuration/banks.md",
       "icon": "🏦",

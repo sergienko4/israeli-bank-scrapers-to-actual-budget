@@ -650,6 +650,7 @@ describe('ConfigLoader', () => {
             clearSession: true,
             navigationRetryCount: 3,
             failureScreenshotPath: '/app/data/screenshots',
+            timeout: 60000,
           },
         },
       });

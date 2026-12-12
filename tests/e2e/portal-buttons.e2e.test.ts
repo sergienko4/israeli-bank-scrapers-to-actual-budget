@@ -50,7 +50,7 @@ import {
 import type { IImporterConfig } from '../../src/Types/Index.js';
 import { addBank, gotoBanks, selectBank } from './helpers/banksPom.js';
 import {
-  type IPortalServer, launchPortalBrowser, PORTAL_PASSWORD, startSeededPortal,
+  type IPortalServer, launchPortalBrowser, PORTAL_PASSWORD, setValue, startSeededPortal,
 } from './helpers/portalHarness.js';
 
 /** Base GitHub docs URL the portal builds every section doc link from. */
@@ -360,15 +360,15 @@ describe('Portal buttons E2E', () => {
       context = opened.context;
       const { page } = opened;
       await gotoBanks(page);
-      const field = byPath(page, 'banks.discount.timeout');
+      const field = byPath(page, 'banks.discount.twoFactorTimeout');
       expect(await field.count()).toBe(0);
 
-      await page.selectOption('select[data-add-field="discount"]', 'timeout');
+      await page.selectOption('select[data-add-field="discount"]', 'twoFactorTimeout');
       await field.waitFor({ state: 'visible' });
-      await field.fill('45000');
+      await setValue(field, '120');
 
       await save(page);
-      expect(readSplit(server.configPath).banks?.discount?.timeout).toBe(45000);
+      expect(readSplit(server.configPath).banks?.discount?.twoFactorTimeout).toBe(120);
     } finally {
       await teardown(server, context);
     }
