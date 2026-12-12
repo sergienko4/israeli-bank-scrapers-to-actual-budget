@@ -169,7 +169,7 @@ describe.runIf(HAS_TELEGRAM)('Telegram Commands E2E', () => {
   });
 
   it('delivers /logs response to real Telegram', async () => {
-    createLogger({ format: 'words', maxBufferSize: 50 });
+    createLogger({ format: 'words' });
     collector.startCapturing();
     const notifier = new TelegramNotifier(config);
     handler = new TelegramCommandHandler({ mediator: createE2eMediator(), notifier });

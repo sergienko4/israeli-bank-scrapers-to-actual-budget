@@ -20,6 +20,5 @@ export type LogLevelSetting = typeof LOG_LEVELS[number];
 export interface ILogConfig {
   format?: LogFormat;          // Default: 'words'
   level?: LogLevelSetting;     // Default: 'info'. 'debug'/'trace' also enable scraper diagnostics
-  maxBufferSize?: number;      // Deprecated: kept for backward compat, no longer functional
   logDir?: string;             // Log file directory. Default: './logs'
 }
