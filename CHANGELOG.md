@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.46.1](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/compare/v1.46.0...v1.46.1) (2026-12-12)
+
+
+### Fixed
+
+* **ci:** hash-check the docs Python deps ([#1024](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1024)) ([6018328](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/6018328127836e91cc8b9abdac5215c490e30bc6))
+* **ci:** keep the Pages and OIDC scopes away from docs package code ([#1021](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1021)) ([0e4e0d0](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/0e4e0d09134f61bd0fe7e0d6c0853dba5993ac09))
+* **ci:** tighten the job token in PR jobs ([#1022](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1022)) ([3870e13](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/3870e1373d1673501ebaa6d1678c0b211ea69d98))
+* **deps:** bump fastify from 5.12.8 to 5.12.9 ([#1025](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1025)) ([ec65d6d](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/ec65d6d264a6d2398a36e36ed52562e5d7d13a49))
+* **deps:** refresh 7 runtime and 12 dev lockfile pins ([#1018](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1018)) ([9a1db31](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/9a1db31ff5c382a733f0d37f904f3f9465b4820b))
+* **logging:** default to the documented info level; set logConfig.level to debug to keep the earlier debug lines ([e797a85](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/e797a8541d2a800e321480ba80028e8d9d6bb5fc))
+* **ocr:** create the Tesseract cache directory ([#1029](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1029)) ([8411b35](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/8411b35edcc56cd6eab22e04ab722d4367e71c40))
+* retry Telegram sends that fail to connect ([#1033](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1033)) ([56807a7](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/56807a726efaa5f10b69b2d17837cd7671749c1d))
+* **security:** log which receipt fields were found, not their date, amount or merchant ([e797a85](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/e797a8541d2a800e321480ba80028e8d9d6bb5fc))
+* **security:** stop printing imported transactions to container logs; logs written by earlier versions list each imported transaction, so delete any copies you keep ([e797a85](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/e797a8541d2a800e321480ba80028e8d9d6bb5fc))
+* stop requiring SYS_ADMIN in deployments ([#1032](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1032)) ([b4e25d7](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/b4e25d7cd6e978cfb00953859becebbea16807d6))
+
+
+### Refactored
+
+* remove settings that never had an effect ([#1034](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1034)) ([0709271](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/0709271841c38d65742187988245b0417a6c4e6d))
+* remove the bank timeout setting, which has no effect ([#1035](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1035)) ([6859207](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/6859207833f0f557a52ad7042fcd2b30985f079b))
+* remove the unused log buffer ([#1036](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1036)) ([6624965](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/66249657864928481c74cc9404bd8621b82be8a2))
+
+
+### Testing
+
+* **security:** check every receipt value in every log entry ([#1020](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1020)) ([c58bc36](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/c58bc360b25367a2f838cdd9e4b1ada4831601a0))
+
 ## [1.46.0](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/compare/v1.45.8...v1.46.0) (2026-12-10)
 
 
