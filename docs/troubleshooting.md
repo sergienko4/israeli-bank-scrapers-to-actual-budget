@@ -316,6 +316,12 @@ See [Oracle Cloud deployment guide](https://github.com/sergienko4/israeli-bank-s
 
 **Fix:** nothing was lost. Telegram rejected the message's HTML, so the bot re-sent the same text as plain text. If it keeps happening, open an issue with that log line so the text that broke the HTML can be escaped. See [Message formats](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/notifications/message-formats.md).
 
+## A Telegram message or reply is missing
+
+**Symptom:** a notification or a command reply never arrives, and the log has a warning or an error about the failed send. When the connection could not be opened, `Could not connect to Telegram; trying again` comes before it.
+
+**Fix:** when the importer cannot open a connection to `api.telegram.org`, it tries again after 1 s and then 2 s. When all three tries fail, or the connection breaks after the message was sent (Telegram may already have it), the message is not sent again. Check that the host's DNS works and that it can reach `api.telegram.org` on port 443.
+
 ## Receipt OCR returns wrong amount
 
 **Symptom:** `/import_receipt` extracts the wrong total.

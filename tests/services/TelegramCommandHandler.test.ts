@@ -753,6 +753,23 @@ describe('TelegramCommandHandler', () => {
     await expect(handler.handle('/help')).resolves.not.toThrow();
   });
 
+  it.each([
+    ['a query reply', '/help'],
+    ['an import reply', '/scan'],
+  ])('warns with the reason when %s cannot be sent', async (_label, command) => {
+    const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const loggedHandler = new TelegramCommandHandler({
+      mediator: mockMediator as unknown as ImportMediator,
+      notifier: mockNotifier,
+      logger,
+    });
+    mockNotifier.sendMessage.mockRejectedValue(new Error('Network'));
+
+    await loggedHandler.handle(command);
+
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('Network'));
+  });
+
   // ─── /retry command ───
 
   it('/retry with failed banks triggers import for those banks only', async () => {

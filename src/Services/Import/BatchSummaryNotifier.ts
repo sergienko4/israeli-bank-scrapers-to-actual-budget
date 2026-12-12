@@ -49,7 +49,7 @@ export default class BatchSummaryNotifier {
    * @returns Procedure with status `notifier-threw`.
    */
   private static onSendError(err: unknown): Procedure<{ status: string }> {
-    getLogger().debug(`Failed to send batch summary: ${errorMessage(err)}`);
+    getLogger().warn(`Failed to send batch summary: ${errorMessage(err)}`);
     return succeed({ status: 'notifier-threw' });
   }
 

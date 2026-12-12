@@ -11,8 +11,12 @@ import type { INotifier } from '../../../src/Services/Notifications/INotifier.js
 import type { IBatchResult, IImportJobResult } from '../../../src/Types/Index.js';
 import { fakeBatchResult } from '../../helpers/factories.js';
 
+const { mockLogger } = vi.hoisted(() => ({
+  mockLogger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
+
 vi.mock('../../../src/Logger/Index.js', () => ({
-  getLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }),
+  getLogger: () => mockLogger,
 }));
 
 const sampleJob: IImportJobResult = {
@@ -58,6 +62,7 @@ describe('BatchSummaryNotifier.send', () => {
     const result = await sut.send(baseBatch);
     expect(result.success).toBe(true);
     if (result.success) expect(result.data.status).toBe('notifier-threw');
+    expect(mockLogger.warn).toHaveBeenCalledWith(expect.stringContaining('boom'));
   });
 
   it('uses the warning icon when failureCount > 0', async () => {

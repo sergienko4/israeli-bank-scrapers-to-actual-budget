@@ -78,6 +78,30 @@ describe.runIf(HAS_TELEGRAM)('Telegram Notifications E2E', () => {
     expect(collector.messageIds).toHaveLength(1);
   });
 
+  it('delivers a message after the first connection attempt times out', async () => {
+    collector.startCapturing();
+    const capturingFetch = globalThis.fetch;
+    const connectTimeout = new TypeError('fetch failed', {
+      cause: Object.assign(new Error('Connect Timeout Error'), { code: 'UND_ERR_CONNECT_TIMEOUT' }),
+    });
+    let sendAttempts = 0;
+    globalThis.fetch = async (input, init) => {
+      const isSend = String(input).includes('/sendMessage');
+      if (isSend) sendAttempts += 1;
+      if (isSend && sendAttempts === 1) throw connectTimeout;
+      return await capturingFetch(input, init);
+    };
+    const text = 'E2E connect retry';
+
+    await new TelegramNotifier(config).sendMessage(text);
+
+    // The real network may also fail to connect, which takes the third try.
+    expect(sendAttempts).toBeGreaterThanOrEqual(2);
+    expect(sendAttempts).toBeLessThanOrEqual(3);
+    expect(collector.sentTexts).toEqual([text]);
+    expect(collector.messageIds).toHaveLength(1);
+  });
+
   it('registers and verifies bot commands', async () => {
     const notifier = new TelegramNotifier(config);
     await notifier.registerCommands();
