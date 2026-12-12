@@ -71,7 +71,6 @@ docker run -d \
   --restart unless-stopped \
   --cap-drop ALL \
   --security-opt no-new-privileges:true \
-  --tmpfs /dev/shm:size=256m \
   --memory 2g \
   --memory-swap 2g \
   -v $(pwd)/config.json:/app/config.json:ro \
@@ -87,7 +86,6 @@ docker run -d \
 |------|-----|
 | `--cap-drop ALL` | Drop every Linux capability; the importer needs none |
 | `--security-opt no-new-privileges:true` | Block setuid escalation |
-| `--tmpfs /dev/shm:size=256m` | Firefox-family browsers stream to `/dev/shm`; allocate it explicitly |
 | `--memory 2g` + `--memory-swap 2g` | Cap the container so a memory leak can never exhaust host RAM. Sized before 1.45.0 from measurements: ~200 MB Node + ~1 GB worst-case bank browser (not started since 1.45.0) + ~300 MB OCR + headroom. `--max-old-space-size` is not a substitute — it caps only the JS heap, not native memory such as receipt OCR's |
 
 ## Memory sizing

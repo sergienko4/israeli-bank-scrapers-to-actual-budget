@@ -69,8 +69,6 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    tmpfs:
-      - /dev/shm:size=256m
     environment:
       - TZ=Asia/Jerusalem
       - SCHEDULE=0 */8 * * *

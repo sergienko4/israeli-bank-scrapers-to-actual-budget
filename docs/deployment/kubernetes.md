@@ -63,8 +63,6 @@ spec:
                   mountPath: /app/cache
                 - name: logs
                   mountPath: /app/logs
-                - name: shm
-                  mountPath: /dev/shm
           volumes:
             - name: config
               secret:
@@ -76,10 +74,6 @@ spec:
               emptyDir: {}
             - name: logs
               emptyDir: {}
-            - name: shm
-              emptyDir:
-                medium: Memory
-                sizeLimit: 256Mi
 ```
 
 ## Pattern 2 — `Deployment` (long-running)
@@ -130,7 +124,6 @@ spec:
             - { name: data,   mountPath: /app/data }
             - { name: cache,  mountPath: /app/cache }
             - { name: logs,   mountPath: /app/logs }
-            - { name: shm,    mountPath: /dev/shm }
       volumes:
         - name: config
           secret: { secretName: importer-config }
@@ -140,8 +133,6 @@ spec:
           emptyDir: {}
         - name: logs
           emptyDir: {}
-        - name: shm
-          emptyDir: { medium: Memory, sizeLimit: 256Mi }
 ```
 
 ## Resource limits
