@@ -275,7 +275,7 @@ Run with `DRY_RUN=true` first to preview what would be imported.
 
 **Symptom:** bank requests must leave through a VPN or proxy, but the importer has no proxy setting.
 
-**Fix:** route the whole container through a network-level proxy or VPN instead — for example, a [gluetun](https://github.com/qdm12/gluetun) sidecar whose network namespace the importer shares. The old `proxy` block and `PROXY_SERVER` have had no effect since 1.45.0 and have been removed; a config that still contains them loads unchanged (see [Upgrading](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/UPGRADING.md)).
+**Fix:** route the whole container through a network-level proxy or VPN instead — for example, a [gluetun](https://github.com/qdm12/gluetun) sidecar whose network namespace the importer shares. The old `proxy` block and `PROXY_SERVER` have had no effect since 1.33.0 and have been removed; a config that still contains them loads unchanged (see [Upgrading](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/UPGRADING.md)).
 
 ## Portal rate limit locks everyone out
 

@@ -14,7 +14,7 @@ the new image.
 **Affects:** configs that set `proxy` or the `PROXY_SERVER` environment
 variable. Nothing else needs a change.
 
-The importer has not applied a proxy since 1.45.0: bank traffic goes out
+The importer has not applied a proxy since 1.33.0: bank traffic goes out
 directly, as 1.46.0 warned at startup. 1.46.1 removes the setting and that
 warning, so a leftover `proxy` block or `PROXY_SERVER` is now ignored silently.
 
