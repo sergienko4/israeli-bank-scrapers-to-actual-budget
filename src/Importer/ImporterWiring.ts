@@ -38,7 +38,6 @@ export interface IImporterWiring {
   readonly pipelineContext: IPipelineContext;
   readonly notificationService: NotificationService;
   readonly isDryRun: boolean;
-  readonly hasProxy: boolean;
 }
 
 /**
@@ -190,6 +189,5 @@ export function buildImporter(
     pipelineContext,
     notificationService: services.notificationService,
     isDryRun: services.isDryRun,
-    hasProxy: Boolean(config.proxy?.server),
   };
 }

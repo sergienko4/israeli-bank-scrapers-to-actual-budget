@@ -12,7 +12,7 @@ import {
 } from './Manifest/AlertManifest.js';
 import { BANKS_SECTION } from './Manifest/BankManifest.js';
 import {
-  ACTUAL_SECTION, GENERAL_SECTION, LOG_SECTION, PROXY_SECTION,
+  ACTUAL_SECTION, GENERAL_SECTION, LOG_SECTION,
 } from './Manifest/CoreManifest.js';
 import type { IManifestField, IManifestSection } from './Manifest/ManifestTypes.js';
 import PORTAL_SECTION from './Manifest/PortalManifest.js';
@@ -23,7 +23,7 @@ export type { FieldKind, IManifestField, IManifestSection } from './Manifest/Man
 /** Every config section, in portal nav order. */
 export const CONFIG_MANIFEST: readonly IManifestSection[] = [
   GENERAL_SECTION, ACTUAL_SECTION, BANKS_SECTION, NOTIFICATIONS_SECTION,
-  SPENDING_WATCH_SECTION, CATEGORIZATION_SECTION, LOG_SECTION, PROXY_SECTION, PORTAL_SECTION,
+  SPENDING_WATCH_SECTION, CATEGORIZATION_SECTION, LOG_SECTION, PORTAL_SECTION,
 ];
 
 /**

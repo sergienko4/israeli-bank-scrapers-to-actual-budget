@@ -1,6 +1,6 @@
 /**
- * Root importer configuration (the full `config.json` shape), proxy
- * settings, and scraping resilience policy.
+ * Root importer configuration (the full `config.json` shape) and scraping
+ * resilience policy.
  */
 
 import type { IActualConfig } from './Actual.js';
@@ -9,11 +9,6 @@ import type { ICategorizationConfig } from './Categorization.js';
 import type { ILogConfig } from './Logging.js';
 import type { INotificationConfig, ISpendingWatchRule } from './Notifications.js';
 import type { IPortalConfig } from './Portal.js';
-
-/** Optional SOCKS5/HTTP proxy; validated but not yet passed to the scraper. */
-export interface IProxyConfig {
-  server: string;  // socks5://host:port or http://host:port
-}
 
 /** Root configuration object — represents the full contents of `config.json`. */
 export interface IImporterConfig {
@@ -24,7 +19,6 @@ export interface IImporterConfig {
   categorization?: ICategorizationConfig;
   spendingWatch?: ISpendingWatchRule[];  // Spending watch rules (empty/missing = disabled)
   delayBetweenBanks?: number;  // Milliseconds to wait between bank imports (default: 0)
-  proxy?: IProxyConfig;   // Optional proxy (socks5/http); not used yet
   portal?: IPortalConfig; // Optional config web portal (disabled by default)
 }
 

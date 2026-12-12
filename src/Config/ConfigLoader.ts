@@ -43,7 +43,7 @@ export class ConfigLoader implements IConfigLoader {
    * @returns Procedure containing the validated IImporterConfig or a failure message.
    */
   public load(): Procedure<IImporterConfig> {
-    const merged = this.mergeWithEnvOverrides();
+    const merged = this.mergeFileOrEnv();
     if (isFail(merged)) return merged;
     const validated = ConfigLoader.validate(merged.data);
     if (isFail(validated)) return validated;
@@ -51,11 +51,14 @@ export class ConfigLoader implements IConfigLoader {
   }
 
   /**
-   * Loads and merges config without running validation — used by --validate mode.
+   * Loads and merges config.json + credentials.json (or, with no config.json,
+   * the environment config) without validation. Used by --validate mode and
+   * by the portal store, which writes what it loads back to disk, so no
+   * runtime-only value may be folded in here.
    * @returns Procedure containing the merged IImporterConfig or a failure message.
    */
   public loadRaw(): Procedure<IImporterConfig> {
-    return this.mergeWithEnvOverrides();
+    return this.mergeFileOrEnv();
   }
 
   /**
@@ -65,34 +68,9 @@ export class ConfigLoader implements IConfigLoader {
    * @returns Procedure with the config, or a failure message.
    */
   public loadRawWithContainedDataDir(): Procedure<IImporterConfig> {
-    const merged = this.mergeWithEnvOverrides();
-    if (isFail(merged)) return merged;
-    return applyContainedDataDir(merged.data);
-  }
-
-  /**
-   * Loads and merges the on-disk config (config.json + credentials.json) WITHOUT
-   * applying runtime environment overrides, so an ephemeral variable such as
-   * `PROXY_SERVER` is never folded in and then baked into the file. The portal
-   * store — which edits this config and writes it back — uses this so a runtime
-   * override can never be silently persisted over the operator's real config.
-   * @returns Procedure containing the file-merged IImporterConfig or a failure.
-   */
-  public loadWithoutEnvOverrides(): Procedure<IImporterConfig> {
-    return this.mergeFileOrEnv();
-  }
-
-  /**
-   * Merges the on-disk (or env-only) config and folds in runtime environment
-   * overrides, so {@link load} and {@link loadRaw} share one override path and
-   * cannot drift. A file/config failure is returned unchanged.
-   * @returns Procedure with the env-overridden config, or a merge failure.
-   */
-  private mergeWithEnvOverrides(): Procedure<IImporterConfig> {
     const merged = this.mergeFileOrEnv();
     if (isFail(merged)) return merged;
-    ConfigLoader.applyEnvOverrides(merged.data);
-    return merged;
+    return applyContainedDataDir(merged.data);
   }
 
   /**
@@ -118,14 +96,6 @@ export class ConfigLoader implements IConfigLoader {
     if (!isFail(fileResult)) return fileResult;
     const envConfig = loadFromEnvironment();
     return succeed(envConfig);
-  }
-
-  /**
-   * Applies environment-variable overrides onto an already-loaded config.
-   * @param config - The config object to mutate with env-var values.
-   */
-  private static applyEnvOverrides(config: IImporterConfig): void {
-    if (process.env.PROXY_SERVER) config.proxy = { server: process.env.PROXY_SERVER };
   }
 
   /**
@@ -240,7 +210,7 @@ export class ConfigLoader implements IConfigLoader {
   }
 
   /**
-   * Validates optional config sections (notifications, spending watch, proxy).
+   * Validates optional config sections (notifications, spending watch).
    *
    * Iterates {@link OPTIONAL_SECTION_VALIDATORS} instead of an if-chain so
    * adding a new optional section does not modify this dispatcher.

@@ -574,21 +574,6 @@ exports[`portal payload identity > serves the manifest unchanged, to full nestin
       "label": "Logging",
     },
     {
-      "doc": "configuration/proxy.md",
-      "fields": [
-        {
-          "help": "socks5://host:port or http://host:port (accepted but not used yet).",
-          "key": "server",
-          "kind": "string",
-          "label": "Proxy server",
-        },
-      ],
-      "icon": "🌐",
-      "key": "proxy",
-      "kind": "object",
-      "label": "Proxy",
-    },
-    {
       "doc": "configuration/portal.md",
       "fields": [
         {

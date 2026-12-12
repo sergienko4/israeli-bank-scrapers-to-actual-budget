@@ -20,10 +20,6 @@
 
   "delayBetweenBanks": 5000,
 
-  "proxy": {
-    "server": "socks5://localhost:1080"
-  },
-
   "banks": {
 
     "discount": {
@@ -148,7 +144,6 @@
     "_split_config": "Optional: split into config.json (settings) + credentials.json (secrets). See credentials.json.example",
     "CREDENTIALS_ENCRYPTION_PASSWORD": "Env var to decrypt encrypted files. Supports old name CONFIG_PASSWORD too",
     "delayBetweenBanks": "Milliseconds between bank imports. Default: 0 (no delay). Prevents API throttling",
-    "proxy.server": "Accepted but not used yet. Kept for future use. Format: socks5://host:port",
     "daysBack": "1-30. Import last N days. Cannot use with startDate",
     "startDate": "YYYY-MM-DD. Fixed date, max 1 year back. Cannot use with daysBack",
     "id (Max)": "Optional. Israeli ID (ת.ז.) for Max second-login verification (Flow B). Omit if not prompted",

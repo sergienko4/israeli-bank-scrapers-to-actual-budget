@@ -104,7 +104,7 @@ export default class PortalConfigStore {
    * @throws Error when the existing config cannot be loaded/parsed.
    */
   constructor(configPath = '/app/config.json') {
-    const loaded = new ConfigLoader(configPath).loadWithoutEnvOverrides();
+    const loaded = new ConfigLoader(configPath).loadRaw();
     if (isFail(loaded)) {
       const reason = `Portal refused to start; config did not load cleanly: ${loaded.message}`;
       throw new ConfigurationError(reason);

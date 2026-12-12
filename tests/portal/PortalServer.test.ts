@@ -219,18 +219,6 @@ describe('PortalServer routes (password mode)', () => {
     expect(put.json().error).toBeTruthy();
   });
 
-  it('returns 400 when the proxy section is invalid (write-gate parity)', async () => {
-    const cookie = await loginCookie();
-    const masked = await app.inject({ method: 'GET', url: '/api/config', cookies: { portal_session: cookie } });
-    const bad = masked.json();
-    bad.proxy = { server: '10.0.0.1:1080' };
-    const put = await app.inject({
-      method: 'PUT', url: '/api/config', cookies: { portal_session: cookie }, payload: bad,
-    });
-    expect(put.statusCode).toBe(400);
-    expect(put.json().error).toBeTruthy();
-  });
-
   it('returns 400 when a spendingWatch rule is incomplete (write-gate parity)', async () => {
     const cookie = await loginCookie();
     const masked = await app.inject({ method: 'GET', url: '/api/config', cookies: { portal_session: cookie } });

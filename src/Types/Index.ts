@@ -71,8 +71,8 @@ export type {
 } from './Categorization.js';
 export { CATEGORIZATION_MODES } from './Categorization.js';
 
-// Root importer config + proxy + resilience (see ./Importer.ts)
-export type { IImporterConfig, IProxyConfig, IResilienceConfig } from './Importer.js';
+// Root importer config + resilience (see ./Importer.ts)
+export type { IImporterConfig, IResilienceConfig } from './Importer.js';
 export { DEFAULT_RESILIENCE_CONFIG } from './Importer.js';
 
 // Config web-portal settings (see ./Portal.ts)

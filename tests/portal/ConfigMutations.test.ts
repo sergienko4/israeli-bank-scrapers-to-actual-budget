@@ -283,16 +283,6 @@ describe('ConfigMutations', () => {
   });
 
   describe('pruneEmptyOptionalSections', () => {
-    it('drops an empty proxy block the UI materialized on navigation', () => {
-      const withEmpty = { ...fakeImporterConfig(), proxy: {} } as unknown as IImporterConfig;
-      expect('proxy' in pruneEmptyOptionalSections(withEmpty)).toBe(false);
-    });
-
-    it('keeps a proxy block that has a server', () => {
-      const withProxy = { ...fakeImporterConfig(), proxy: { server: 'http://p:8080' } } as unknown as IImporterConfig;
-      expect(pruneEmptyOptionalSections(withProxy).proxy).toEqual({ server: 'http://p:8080' });
-    });
-
     it('drops empty notifications and spendingWatch but keeps required banks', () => {
       const base = fakeImporterConfig();
       const withEmpties = { ...base, notifications: {}, spendingWatch: [] } as unknown as IImporterConfig;

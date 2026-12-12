@@ -36,7 +36,7 @@ export interface IImporterBootHandle {
 }
 
 /**
- * Prints the startup banner (dry-run + proxy notes when applicable).
+ * Prints the startup banner (dry-run note when applicable).
  *
  * @param wiring - The completed importer wiring handle.
  * @returns Procedure indicating banner emission.
@@ -47,7 +47,6 @@ function emitStartupBanner(wiring: IImporterWiring): IProcedureSuccess<{ status:
   if (wiring.isDryRun) {
     logger.info('🔍 DRY RUN MODE — no changes will be made to Actual Budget\n');
   }
-  if (wiring.hasProxy) logger.warn('🌐 Proxy configured but not applied by this build');
   return succeed({ status: 'banner-emitted' });
 }
 

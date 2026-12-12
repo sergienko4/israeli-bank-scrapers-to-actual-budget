@@ -125,12 +125,12 @@ describe('each place a config enters the process', () => {
     expect(redactSecrets(echoed(value))).not.toContain(value);
   });
 
-  it('loadWithoutEnvOverrides registers the values in credentials.json', () => {
+  it('loadRaw registers the values in credentials.json', () => {
     const value = 'Cred-Ec9-value';
     writeConfigWith('Plain-Ec0-value');
     const secrets = { banks: { discount: { userCode: value } } };
     writeFileSync(join(dir, 'credentials.json'), JSON.stringify(secrets));
-    new ConfigLoader(configPath).loadWithoutEnvOverrides();
+    new ConfigLoader(configPath).loadRaw();
     expect(redactSecrets(echoed(value))).not.toContain(value);
   });
 
