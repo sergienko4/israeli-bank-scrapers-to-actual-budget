@@ -226,9 +226,9 @@ jobs:
       #
       # The manifest section is the wrong signal for "does this reach users",
       # too. `npm prune --omit=dev` keeps whatever the production graph reaches,
-      # so `playwright-core` and `@hieutran094/camoufox-js` ship despite being
-      # devDependencies — the scraper pulls them in. The resolver answers from
-      # the lockfile instead, and does it before anything is installed.
+      # so a devDependency that a runtime dependency also pulls in still ships.
+      # The resolver answers from the lockfile instead, and does it before
+      # anything is installed.
       - name: Require a release-triggering type for a shipped dependency
         env:
           SHIPPED: ${{ steps.target.outputs.shipped }}

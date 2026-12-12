@@ -30,7 +30,7 @@ describe('redactSecrets', () => {
     ['the minted id token', `idToken=${TEST_CREDENTIAL}`],
     ['the PayBox body key', `access_token=${TEST_CREDENTIAL}`],
     ['a snake-case id token', `id_token: ${TEST_CREDENTIAL}`],
-    ['a browser-bank session token', `calConnectToken=${TEST_CREDENTIAL}`],
+    ['the VisaCal session token', `calConnectToken=${TEST_CREDENTIAL}`],
     ['a hyphenated header', `x-auth-token: ${TEST_CREDENTIAL}`],
     ['a bare JWT key', `jwt=${TEST_CREDENTIAL}`],
     ['a password', `password=${TEST_CREDENTIAL}`],

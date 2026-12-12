@@ -66,7 +66,7 @@ export const LOG_SECTION: IManifestSection = {
     {
       key: 'level', label: 'Log level', kind: 'select', options: LOG_LEVELS,
       help: 'Verbosity. Default: info. debug/trace also capture scraper login '
-        + 'diagnostics (step-by-step provider logs plus a screenshot on failure).',
+        + 'diagnostics (step-by-step provider logs).',
     },
     {
       key: 'logDir', label: 'Log directory', kind: 'string',

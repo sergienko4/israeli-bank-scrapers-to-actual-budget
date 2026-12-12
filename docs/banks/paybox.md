@@ -7,9 +7,8 @@
 | 2FA / OTP | **required** |
 
 PayBox is an API-direct bank: the importer talks to the bank's mobile-app
-API instead of driving a browser. Every login requires an SMS OTP, but the
-bank issues a long-term token after the first successful run that lets
-you skip OTP on subsequent runs.
+API. Every login requires an SMS OTP, but the bank issues a long-term token
+after the first successful run that lets you skip OTP on subsequent runs.
 
 ## Login fields
 

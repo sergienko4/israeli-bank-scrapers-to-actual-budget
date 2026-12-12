@@ -353,7 +353,7 @@ describe('ScraperSetup', () => {
       expect(tokenWatch.decision).toEqual({ source: 'none' });
     });
 
-    it('never reads the token store for a browser bank', () => {
+    it('never reads the token store for a bank that uses neither a long-term token nor device auth', () => {
       const { store, read } = readCountingStore();
       const bankConfig = fakeValidBankConfigFor('discount');
 
@@ -362,7 +362,7 @@ describe('ScraperSetup', () => {
       expect(read).not.toHaveBeenCalled();
     });
 
-    it('builds a browser bank\'s credentials from its entry as configured, whatever the store holds', () => {
+    it('builds credentials from the entry as configured, whatever the store holds, for a bank that uses neither a long-term token nor device auth', () => {
       const seed = fakeToken();
       const bankConfig = fakeValidBankConfigFor('discount', { otpLongTermToken: seed });
       const opts = liveOpts({ bankId: 'discount', companyType: CompanyTypes.Discount, bankConfig });

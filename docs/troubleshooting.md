@@ -237,9 +237,9 @@ Run with `DRY_RUN=true` first to preview what would be imported.
 3. Set `restart: unless-stopped` so the container survives reboots.
 4. Tail `docker compose logs -f` — the scheduler logs the next-run time on startup.
 
-## Camoufox download fails (CI / pre-commit)
+## Camoufox download fails (portal E2E)
 
-**Symptom:** first-time build downloads stall or 403, or the install stops with `digest mismatch`.
+**Symptom:** the first Camoufox download stalls or returns 403, or the install stops with `digest mismatch`.
 
 **Fix:** every install site runs `scripts/camoufox-fetch.mjs`, which downloads the build pinned in `config/camoufox-pin.json` straight from its release asset URL (no GitHub API call, so no API rate limit) and retries a failed download. In CI the `docker/camoufox-cache` composite action caches the result per pin, installer version and runner architecture. Locally, run `npm run camoufox:install` once, and again whenever `config/camoufox-pin.json` changes; it skips the download when the pinned build is already installed. A `digest mismatch` means the downloaded archive is not the one the pin names — retry, and if it persists, check the pin's SHA-256 against the release asset (see [Bumping the Camoufox browser](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/CONTRIBUTING.md#bumping-the-camoufox-browser)).
 

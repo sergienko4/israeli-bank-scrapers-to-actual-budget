@@ -4,7 +4,7 @@
  * <p>An API-direct bank sends one SMS code per run. When the bank rejects the
  * code (`INVALID_OTP`), a retry would be a new login and a second SMS, so the
  * importer reports the rejection and leaves the new code to the next run. A
- * browser bank keeps its one retry with a new code.
+ * bank that is not API-direct keeps its one retry with a new code.
  *
  * <p>Each case drives the shipped composition through {@link runImport}. The
  * API-direct cases run against the fake bank of {@link openApiDirectBank},
@@ -112,7 +112,7 @@ describe.each(API_DIRECT_BANKS)('E2E: a rejected SMS code, $name', (row: IApiDir
   });
 });
 
-describe('E2E: a rejected SMS code, browser bank', () => {
+describe('E2E: a rejected SMS code, a bank that is not API-direct', () => {
   it('asks once more for a new code and imports with it', async () => {
     provider.createScraper
       .mockImplementationOnce(() => ({ scrape: () => Promise.resolve({ success: false, errorType: 'INVALID_OTP' }) }))

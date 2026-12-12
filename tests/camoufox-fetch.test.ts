@@ -1,7 +1,7 @@
 /**
- * Drives scripts/camoufox-fetch.mjs as CI, the Dockerfile and
- * `npm run camoufox:install` do: a child process pointed at an install
- * directory through CAMOUFOX_INSTALL_DIR. Each child runs with fetch stubbed
+ * Drives scripts/camoufox-fetch.mjs as CI and `npm run camoufox:install` do:
+ * a child process pointed at an install directory through
+ * CAMOUFOX_INSTALL_DIR. Each child runs with fetch stubbed
  * out and a time limit, so a regression that starts a real download fails
  * fast instead of pulling the browser from GitHub. One stub answers the
  * pinned URL with bytes that fail the digest check, which proves the CLI

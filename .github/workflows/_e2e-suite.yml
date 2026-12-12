@@ -1,7 +1,7 @@
 name: E2E Suite (reusable)
 
 # Reusable E2E pipeline shared by pr.yml (per-PR) and e2e-schedule.yml
-# (weekly). Centralises the Docker build + browser-smoke + import-runs +
+# (weekly). Centralises the Docker build + scraper-API smoke + import-runs +
 # pipeline-verify sequence so a fix lands in one place across both
 # callers. Caller passes a timeout and standard E2E secrets.
 
@@ -133,8 +133,9 @@ jobs:
         # host: portal-ui.e2e.test.ts (in-process server) and
         # portal-docker.e2e.test.ts (server inside the israeli-bank-importer:e2e
         # container, exercising the read-only/read-write config-directory mounts).
-        # build-image already installs the pinned build into ~/.cache/camoufox;
-        # this keeps the dependency explicit and is a no-op when it is there.
+        # The image ships no browser, so this installs the pinned build into
+        # ~/.cache/camoufox on the runner, from the actions cache when one
+        # matches the pin and the installer.
         uses: ./.github/actions/docker/camoufox-cache
 
       - name: Verify pipeline results

@@ -58,13 +58,16 @@ type LoginBuilder = (
 ) => AttemptLogin;
 
 /**
- * Builds a browser bank's credentials from its entry as configured.
+ * Builds credentials from the entry as given, adding no stored token.
  *
- * Browser banks never read the store, so they send no token.
+ * A bank that uses neither a long-term token nor device auth logs in this
+ * way, and so does a device-auth bank once `deviceLogin` has dropped the
+ * entry's long-term token. A long-term token the entry configures itself is
+ * still sent.
  * @param context - Account key and logger for this attempt.
- * @param bankConfig - The entry as configured.
+ * @param bankConfig - The entry as given: as configured, or without its long-term token.
  * @param retriever - The attempt's OTP retriever, when it can ask for an SMS code.
- * @returns Provider credentials for this attempt, which carry no token.
+ * @returns Provider credentials for this attempt, which carry no stored token.
  */
 function plainLogin(
   context: ILoginContext, bankConfig: IBankConfig, retriever: OtpRetriever,
@@ -74,7 +77,7 @@ function plainLogin(
 }
 
 /**
- * Builds a Pepper attempt's credentials, which never carry a long-term token.
+ * Builds a device-auth bank's credentials, which never carry a long-term token.
  *
  * Pepper logs in with the device state attached to the provider options, or
  * enrolls with an SMS code, and refuses a long-term token next to either.
@@ -93,8 +96,9 @@ function deviceLogin(
 /**
  * Picks how a bank's attempt logs in.
  * @param companyType - Provider company id of the bank being scraped.
- * @returns `deviceLogin` for Pepper, `warmLogin` for the other API-direct
- *   banks, and `plainLogin` for browser banks.
+ * @returns `deviceLogin` for device-auth banks (Pepper and the FIBI banks:
+ *   Beinleumi, Massad, Otsar Hahayal, Pagi), `warmLogin` for the other
+ *   API-direct banks, and `plainLogin` for every other bank.
  */
 function loginBuilderFor(companyType: string): LoginBuilder {
   if (isDeviceAuthBank(companyType)) return deviceLogin;

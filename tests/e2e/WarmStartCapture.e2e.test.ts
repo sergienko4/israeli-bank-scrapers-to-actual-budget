@@ -227,7 +227,7 @@ describe('E2E: long-term token capture', () => {
     expect(everythingLogged(logger)).toContain('abandoned staged files beside the refused-token store');
   });
 
-  it('leaves the token store alone for a browser bank', async () => {
+  it('leaves the token store alone for a bank that uses neither a long-term token nor device auth', async () => {
     providerWill(provider.createScraper, { result: scrapedAccount() });
 
     await runImport({ entry: 'discount' });

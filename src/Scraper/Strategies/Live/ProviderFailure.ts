@@ -10,7 +10,7 @@
  * This module converts a transient provider failure into a throw so the retry
  * strategy can do its job, while letting permanent failures (a wrong password,
  * a blocked account, a landing page that no longer exists) fail fast: retrying
- * those wastes minutes of browser time and can lock the customer out.
+ * those repeats a login that cannot succeed and can lock the customer out.
  * @internal
  */
 
@@ -44,8 +44,8 @@ const PERMANENT_ERROR_TYPES: ReadonlySet<ScraperErrorTypes> = new Set<ScraperErr
  * The provider treats HTTP 404 and 410 on the landing navigation as terminal
  * — its own wording is "no later phase can recover from it" — but still
  * surfaces them under the catch-all GENERIC type, which this gate otherwise
- * treats as transient. Each pointless retry costs a full browser launch and
- * navigation for an outcome that cannot change.
+ * treats as transient. Each pointless retry waits out a backoff and requests
+ * the landing page again for an outcome that cannot change.
  *
  * Matching the message rather than the type is deliberate: it keeps genuinely
  * transient GENERIC failures (timeouts, network blips) retryable. Should the

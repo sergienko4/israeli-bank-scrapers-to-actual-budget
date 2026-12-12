@@ -42,8 +42,8 @@ reviews:
         - APT_CACHE_BUST must match between pr.yml and release.yml Docker builds
     - path: "Dockerfile"
       instructions: |
-        - Camoufox binary fetched as root must be moved to /home/node/.cache/ for runtime user
-        - Scraper API smoke test must pass in CI (createScraper().scrape exists; scraper 8.3.0+ manages browser lifecycle inside .scrape())
+        - The production image ships no browser: never install Camoufox or Playwright (tests/deployment/CamoufoxPin.test.ts)
+        - Scraper API smoke test must pass in CI (createScraper().scrape exists)
         - Base image digest should be pinned for reproducibility
     - path: "docs/**/*.md"
       instructions: |

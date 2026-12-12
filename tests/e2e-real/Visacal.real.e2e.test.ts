@@ -5,7 +5,7 @@
  *
  * Login reaches the accounts call and the bank then returns no cards, so the
  * failure is a rejected session rather than bad credentials. The provider can
- * say why (login trace plus a screenshot at the point of failure) but only
+ * say why (a step-by-step login trace) but only
  * when asked, so run this with LOG_LEVEL=debug to capture that evidence.
  *
  * SKIP-BY-DEFAULT. Requires RUN_REAL_BANK_TESTS=true plus VISACAL_USERNAME

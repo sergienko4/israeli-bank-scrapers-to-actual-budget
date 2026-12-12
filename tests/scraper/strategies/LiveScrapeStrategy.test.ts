@@ -204,7 +204,7 @@ describe('LiveScrapeStrategy', () => {
     if (result.success) expect(result.data.attemptCount).toBe(2);
   });
 
-  it('tells a browser bank\'s user that a new code is on its way after INVALID_OTP', async () => {
+  it('tells the user a new code is on its way after INVALID_OTP, for a bank that is not API-direct', async () => {
     mockScraper.scrape
       .mockResolvedValueOnce({ success: false, errorType: 'INVALID_OTP', accounts: [] })
       .mockResolvedValueOnce({ success: true, accounts: [] });

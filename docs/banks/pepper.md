@@ -7,9 +7,9 @@
 | 2FA / OTP | **required** |
 
 Pepper is an API-direct bank (Bank Leumi's mobile-first bank): the importer
-talks to the bank's mobile-app API instead of driving a browser. The first
-run asks for one SMS code and enrolls the importer as a device on your Pepper
-account. Later runs log in as that device, with no code.
+talks to the bank's mobile-app API. The first run asks for one SMS code and
+enrolls the importer as a device on your Pepper account. Later runs log in as
+that device, with no code.
 
 ## Login fields
 

@@ -7,7 +7,7 @@
  * size, so the harness pins a 390×844 inner layout inside a larger outer
  * window (not a Playwright emulated viewport, which Camoufox ignores for media
  * queries). Always runs —
- * never skipped; the browser is the product's own Camoufox build.
+ * never skipped; the browser is the pinned Camoufox build.
  */
 
 import { readFileSync, rmSync } from 'node:fs';

@@ -4,7 +4,7 @@
 # On networks that only allow a corporate package mirror that host is
 # unreachable, so a from-source build cannot run locally at all. This overlay
 # sidesteps the registry entirely: it starts from the published image for the
-# version under test (same node_modules, same Camoufox) and swaps in the dist/
+# version under test (same node_modules) and swaps in the dist/
 # compiled from the working tree.
 #
 # It exists to validate LOCAL CHANGES ONLY. CI still builds the real Dockerfile

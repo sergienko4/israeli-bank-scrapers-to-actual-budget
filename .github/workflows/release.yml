@@ -436,7 +436,7 @@ jobs:
       #
       # regctl uses a plain, sequential per-blob PUT/PATCH protocol — the
       # request shape registries have always expected — and reuses the bytes
-      # already on GHCR (no rebuild, no Camoufox download).
+      # already on GHCR (no rebuild).
       # Both Docker logins above wrote credentials to ~/.docker/config.json,
       # which regctl reads natively, so no extra secret plumbing is needed.
       #
