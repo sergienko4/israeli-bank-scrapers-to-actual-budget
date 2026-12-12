@@ -30,8 +30,9 @@ them loads unchanged, so deleting them is optional: the per-bank
 container an extra Linux capability, because the importer no longer runs a
 browser; you can remove the one your own compose file or run command adds.
 
-**Rollback:** an earlier release loads the same config; 1.46.0 also warns
-again about a `proxy` block.
+**Rollback:** an earlier release loads the same config but checks `proxy` and
+`PROXY_SERVER` again, so keep them valid or delete them; 1.46.0 also warns
+about them again.
 
 ---
 

@@ -81,7 +81,7 @@ Pass through to the scraper library for banks that timeout on slow connections:
 |--------|---------|-------------|
 | `timeout` | `30000` | Navigation timeout in ms — increase to `60000` for slow networks (Oracle Cloud) |
 
-Scrape retries are not a bank setting: the importer retries a failed scrape up to 3 times. A bank with `twoFactorAuth`, and OneZero, Pepper and PayBox always, get a single try.
+Scrape retries are not a bank setting; [Error / retry state machine](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/architecture.md#error--retry-state-machine) explains when the importer retries a failed scrape.
 
 ## 2FA / OTP
 
