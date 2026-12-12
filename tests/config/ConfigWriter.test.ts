@@ -148,7 +148,7 @@ describe('ConfigWriter.write', () => {
   it('loads back what it saved, without the save id', () => {
     const config = fakeImporterConfig({ banks: { discount: fakeBankConfig({ password: 'round-trip-pw' }) } });
     openConfigWriter(configPath).write(config);
-    const loaded = new ConfigLoader(configPath).loadWithoutEnvOverrides();
+    const loaded = new ConfigLoader(configPath).loadRaw();
     expect(isSuccess(loaded)).toBe(true);
     if (!isSuccess(loaded)) return;
     expect(loaded.data).not.toHaveProperty('saveId');

@@ -635,57 +635,33 @@ describe('ConfigLoader', () => {
     });
   });
 
-  describe('proxy validation', () => {
-    it.each([
-      ['socks5://localhost:1080'],
-      ['http://proxy.example.com:8080'],
-    ])('accepts valid proxy: %s', (server) => {
+  describe('settings that were removed', () => {
+    afterEach(() => { vi.unstubAllEnvs(); });
+
+    it('still loads a config that keeps every removed setting', () => {
       const config = makeValidConfig();
-      config.proxy = { server };
-      mockFileConfig(config);
+      mockFileConfig({
+        ...config,
+        proxy: { server: 'invalid://never-applied' },
+        logConfig: { maxBufferSize: 150 },
+        banks: {
+          discount: {
+            ...config.banks.discount,
+            clearSession: true,
+            navigationRetryCount: 3,
+            failureScreenshotPath: '/app/data/screenshots',
+          },
+        },
+      });
       const result = new ConfigLoader('/test/config.json').load();
-      expect(result.success).toBe(true);
+      expect(isSuccess(result)).toBe(true);
     });
 
-    it.each([
-      [{ server: 'invalid://bad' }, 'Invalid proxy.server format'],
-      [{ server: '' }, 'proxy.server is required'],
-    ])('fails on invalid proxy config: %s', (proxy, message) => {
-      const config = makeValidConfig();
-      config.proxy = proxy;
-      mockFileConfig(config);
+    it('still loads when PROXY_SERVER holds a value the old check rejected', () => {
+      mockFileConfig(makeValidConfig());
+      vi.stubEnv('PROXY_SERVER', 'invalid://never-applied');
       const result = new ConfigLoader('/test/config.json').load();
-      expect(result.success).toBe(false);
-      if (!isFail(result)) return;
-      expect(result.message).toContain(message);
-    });
-
-    it('applies PROXY_SERVER env var override', () => {
-      const config = makeValidConfig();
-      mockFileConfig(config);
-      process.env.PROXY_SERVER = 'socks5://env-proxy:1080';
-      try {
-        const result = new ConfigLoader('/test/config.json').load();
-        expect(result.success).toBe(true);
-        if (!isSuccess(result)) return;
-        expect(result.data.proxy?.server).toBe('socks5://env-proxy:1080');
-      } finally {
-        delete process.env.PROXY_SERVER;
-      }
-    });
-
-    it('loadWithoutEnvOverrides ignores PROXY_SERVER so a runtime env var is never persisted', () => {
-      const config = makeValidConfig();
-      mockFileConfig(config);
-      process.env.PROXY_SERVER = 'socks5://env-proxy:1080';
-      try {
-        const result = new ConfigLoader('/test/config.json').loadWithoutEnvOverrides();
-        expect(result.success).toBe(true);
-        if (!isSuccess(result)) return;
-        expect(result.data.proxy?.server).not.toBe('socks5://env-proxy:1080');
-      } finally {
-        delete process.env.PROXY_SERVER;
-      }
+      expect(isSuccess(result)).toBe(true);
     });
   });
 
@@ -803,7 +779,6 @@ describe('ConfigLoader', () => {
     it.each([
       ['load', (loader: ConfigLoader) => loader.load()],
       ['loadRaw', (loader: ConfigLoader) => loader.loadRaw()],
-      ['loadWithoutEnvOverrides', (loader: ConfigLoader) => loader.loadWithoutEnvOverrides()],
     ])('refuses a mixed pair through %s too', (_label, loadWith) => {
       mockPair([SAVE_A], [SAVE_B]);
       const result = loadWith(new ConfigLoader('/test/config.json'));

@@ -110,7 +110,6 @@ describe('ImporterWiring', () => {
       expect(wiring).toHaveProperty('pipelineContext');
       expect(wiring).toHaveProperty('notificationService');
       expect(wiring).toHaveProperty('isDryRun');
-      expect(wiring).toHaveProperty('hasProxy');
     });
 
     it('propagates services.isDryRun to wiring.isDryRun', () => {
@@ -119,26 +118,6 @@ describe('ImporterWiring', () => {
       const wiring = buildImporter({} as IImporterConfig, makeResilience() as never, makeLogger() as never);
 
       expect(wiring.isDryRun).toBe(true);
-    });
-
-    it('reports hasProxy=true when config.proxy.server is set', () => {
-      mockBuildCoreServices.mockReturnValue(makeServices() as never);
-
-      const wiring = buildImporter(
-        { proxy: { server: 'http://corp.proxy:8080' } } as IImporterConfig,
-        makeResilience() as never,
-        makeLogger() as never
-      );
-
-      expect(wiring.hasProxy).toBe(true);
-    });
-
-    it('reports hasProxy=false when config.proxy is undefined', () => {
-      mockBuildCoreServices.mockReturnValue(makeServices() as never);
-
-      const wiring = buildImporter({} as IImporterConfig, makeResilience() as never, makeLogger() as never);
-
-      expect(wiring.hasProxy).toBe(false);
     });
 
     it('forwards notificationService from services to wiring', () => {

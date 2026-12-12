@@ -65,7 +65,6 @@ interface IFakeWiring {
   pipeline: unknown;
   pipelineContext: unknown;
   isDryRun: boolean;
-  hasProxy: boolean;
 }
 
 interface IFakeResilience {
@@ -86,7 +85,6 @@ function makeWiring(overrides: Partial<IFakeWiring> = {}): IFakeWiring {
     pipeline: { kind: 'fake-pipeline' },
     pipelineContext: { kind: 'fake-context' },
     isDryRun: false,
-    hasProxy: false,
     ...overrides,
   };
 }
@@ -223,15 +221,12 @@ describe('ImporterBootstrap', () => {
 
     it('emits the dry-run banner when wiring reports isDryRun=true', async () => {
       mockExecute.mockResolvedValue(succeed({ state: {} }));
-      mockBuildImporter.mockReturnValue(makeWiring({ isDryRun: true, hasProxy: true }));
+      mockBuildImporter.mockReturnValue(makeWiring({ isDryRun: true }));
 
       await expect(bootImporter()).rejects.toThrow('__exit:0');
 
       const banners = mockLogger.info.mock.calls.map((c) => c[0] as string);
-      const warnings = mockLogger.warn.mock.calls.map((c) => c[0] as string);
       expect(banners.some((b) => b.includes('DRY RUN'))).toBe(true);
-      expect(warnings.some((b) => b.includes('not applied'))).toBe(true);
-      expect(banners.some((b) => b.includes('Using configured proxy'))).toBe(false);
     });
   });
 });

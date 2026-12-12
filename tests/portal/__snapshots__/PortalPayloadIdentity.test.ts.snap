@@ -310,12 +310,6 @@ exports[`portal payload identity > serves the manifest unchanged, to full nestin
           "min": 1,
         },
         {
-          "help": "No effect; kept for backward compatibility.",
-          "key": "clearSession",
-          "kind": "boolean",
-          "label": "Clear session",
-        },
-        {
           "help": "Navigation timeout in ms. Default 30000.",
           "key": "timeout",
           "kind": "number",
@@ -572,21 +566,6 @@ exports[`portal payload identity > serves the manifest unchanged, to full nestin
       "key": "logConfig",
       "kind": "object",
       "label": "Logging",
-    },
-    {
-      "doc": "configuration/proxy.md",
-      "fields": [
-        {
-          "help": "socks5://host:port or http://host:port (accepted but not used yet).",
-          "key": "server",
-          "kind": "string",
-          "label": "Proxy server",
-        },
-      ],
-      "icon": "🌐",
-      "key": "proxy",
-      "kind": "object",
-      "label": "Proxy",
     },
     {
       "doc": "configuration/portal.md",

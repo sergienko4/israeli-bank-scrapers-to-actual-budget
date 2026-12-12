@@ -1,6 +1,6 @@
 /**
  * Manifest entries for the core importer sections: Actual Budget connection,
- * general root settings (delayBetweenBanks), proxy, and logging.
+ * general root settings (delayBetweenBanks), and logging.
  */
 
 import { LOG_FORMATS, LOG_LEVELS } from '../../Types/Index.js';
@@ -50,18 +50,6 @@ export const GENERAL_SECTION: IManifestSection = {
     {
       key: 'delayBetweenBanks', label: 'Delay between banks (ms)', kind: 'number', min: 0,
       help: 'Milliseconds to wait between bank imports. Default 0 (no delay).',
-    },
-  ],
-};
-
-/** Optional SOCKS5/HTTP proxy section. */
-export const PROXY_SECTION: IManifestSection = {
-  key: 'proxy', label: 'Proxy', icon: '🌐', kind: 'object',
-  doc: 'configuration/proxy.md',
-  fields: [
-    {
-      key: 'server', label: 'Proxy server', kind: 'string',
-      help: 'socks5://host:port or http://host:port (accepted but not used yet).',
     },
   ],
 };

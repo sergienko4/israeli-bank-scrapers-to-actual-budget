@@ -9,6 +9,33 @@ the new image.
 
 ---
 
+## 1.46.1 — Settings that never took effect are removed
+
+**Affects:** configs that set `proxy` or the `PROXY_SERVER` environment
+variable. Nothing else needs a change.
+
+The importer never applied a proxy: bank traffic always went out directly, as
+1.46.0 warned at startup. 1.46.1 removes the setting and that warning, so a
+leftover `proxy` block or `PROXY_SERVER` is now ignored silently.
+
+**What to do:** if bank traffic must leave through a proxy or VPN, route the
+whole container instead, as
+[Troubleshooting](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/troubleshooting.md#routing-bank-traffic-through-a-vpn)
+describes. Then delete `proxy` and `PROXY_SERVER`.
+
+These settings had no effect either and are removed. A config that still sets
+them loads unchanged, so deleting them is optional: the per-bank
+`clearSession`, `navigationRetryCount` and `failureScreenshotPath`, and
+`logConfig.maxBufferSize`. The deployment examples also stopped granting the
+container an extra Linux capability, because the importer no longer runs a
+browser; you can remove the one your own compose file or run command adds.
+
+**Rollback:** an earlier release loads the same config but checks `proxy` and
+`PROXY_SERVER` again, so keep them valid or delete them; 1.46.0 also warns
+about them again.
+
+---
+
 ## 1.46.0 — Portal sign-ins, push devices, data paths and Telegram groups
 
 **Affects:** deployments that run the config portal, send push notifications

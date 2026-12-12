@@ -26,13 +26,6 @@ verbosity and re-run without editing files over SSH. It falls back to the
     `trace` is noisy. Return `level` to `info` once you have diagnosed the
     problem.
 
-!!! info "Failure screenshots were removed in scrapers 8.7.0"
-    Earlier releases asked the scraper to photograph a failed login by setting
-    `storeFailureScreenShotPath`. Scrapers 8.7.0 deprecated that option: only
-    its legacy non-Pipeline banks ever honoured it, so for most banks no
-    screenshot was ever taken. The importer no longer sends it, and the
-    per-bank `failureScreenshotPath` setting is now accepted but ignored.
-
 ## Getting the scraper's own log output
 
 `level` controls the **importer's** logger. The scraper library keeps a
@@ -271,7 +264,3 @@ again each time the history is read, and is saved masked the next time an
 import is recorded. In the same way, `/logs` masks each message again as it
 reads it, so a log file written by an older release shows no more than a new
 one would.
-
-## Deprecated: `maxBufferSize`
-
-`maxBufferSize` is ignored. The `/logs` command now reads from log files (no in-memory buffer).

@@ -40,7 +40,7 @@ No manual CSV downloads. Everything automated.
 
     ---
 
-    Schedule, encryption, categorization, spending watch, proxy, logging.
+    Schedule, encryption, categorization, spending watch, logging.
 
     [:octicons-arrow-right-24: Configuration](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/getting-started/configuration.md)
 

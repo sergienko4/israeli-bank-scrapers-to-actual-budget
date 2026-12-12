@@ -286,11 +286,11 @@ See [Oracle Cloud deployment guide](https://github.com/sergienko4/israeli-bank-s
 
 `NODE_OPTIONS=--max-old-space-size` does **not** solve this: it caps only the JS heap, and most of the importer's memory is native browser allocation outside the heap. See [Docker Compose → Memory limits](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/deployment/docker-compose.md).
 
-## Proxy is set but ignored
+## Routing bank traffic through a VPN
 
-**Symptom:** `PROXY_SERVER` or `proxy.server` has no effect.
+**Symptom:** bank requests must leave through a VPN or proxy, but the importer has no proxy setting.
 
-**Fix:** proxy support is **not yet wired**: the importer validates the setting but does not pass it to the scraper. The config is preserved for future use. See [Proxy docs](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/configuration/proxy.md).
+**Fix:** route the whole container through a network-level proxy or VPN instead — for example, a [gluetun](https://github.com/qdm12/gluetun) sidecar whose network namespace the importer shares. The old `proxy` block and `PROXY_SERVER` were validated but never applied, and have been removed; a config that still contains them loads unchanged (see [Upgrading](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/UPGRADING.md)).
 
 ## Portal rate limit locks everyone out
 

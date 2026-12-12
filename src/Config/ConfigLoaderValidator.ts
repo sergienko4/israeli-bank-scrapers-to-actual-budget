@@ -1,6 +1,6 @@
 /**
  * Top-level config-section validators: Actual Budget, server URL, notifications,
- * spending-watch, and proxy blocks.
+ * and spending-watch blocks.
  *
  * Bank-specific validation lives in {@link ./BankConfigValidators.js}; both modules
  * are re-exported here so existing importers of `ConfigLoaderValidator.js` keep their
@@ -8,7 +8,7 @@
  * OK, fail with an error message.
  */
 import type {
-IImporterConfig, INotificationConfig, IProxyConfig,
+IImporterConfig, INotificationConfig,
 ISpendingWatchRule, Procedure} from '../Types/Index.js';
 import { fail, isFail, succeed } from '../Types/Index.js';
 import { hasNotificationChannel, NO_NOTIFICATION_CHANNEL_MESSAGE } from './Validators/NotificationChannel.js';
@@ -125,24 +125,6 @@ function validateWatchRule(rule: ISpendingWatchRule, idx: number): Procedure<{ v
   if (rule.watchPayees !== undefined && !Array.isArray(rule.watchPayees)) {
     return fail(
       `spendingWatch[${String(idx)}]: watchPayees must be an array of strings`
-    );
-  }
-  return succeed({ valid: true as const });
-}
-
-/**
- * Validates the proxy configuration server URL format.
- * @param proxy - The IProxyConfig to validate.
- * @returns Procedure with valid: true on success, or failure message.
- */
-export function validateProxy(proxy: IProxyConfig): Procedure<{ valid: true }> {
-  if (!proxy.server) {
-    return fail('proxy.server is required when proxy is configured');
-  }
-  const validPrefixes = ['socks5://', 'socks4://', 'http://', 'https://'];
-  if (!validPrefixes.some(prefix => proxy.server.startsWith(prefix))) {
-    return fail(
-      'Invalid proxy.server format. Must start with socks5://, socks4://, http://, or https://'
     );
   }
   return succeed({ valid: true as const });

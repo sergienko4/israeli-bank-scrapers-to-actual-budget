@@ -55,12 +55,12 @@ describe('PortalConfigStore', () => {
     expect(store.raw().banks.discount.password).not.toBe('********');
   });
 
-  it('saves when an untouched empty proxy block is present (UI navigation artifact)', async () => {
+  it('saves when an untouched empty categorization block is present (UI navigation artifact)', async () => {
     const { store } = makeStore();
-    const next = { ...store.masked(), proxy: {} } as unknown as IImporterConfig;
+    const next = { ...store.masked(), categorization: {} } as unknown as IImporterConfig;
     const result = await save(store, next);
     expect(isSuccess(result)).toBe(true);
-    expect('proxy' in store.raw()).toBe(false);
+    expect('categorization' in store.raw()).toBe(false);
   });
 
   it('saves a single configured channel when the empty sibling channel is a nav artifact', async () => {

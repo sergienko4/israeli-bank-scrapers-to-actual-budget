@@ -55,5 +55,5 @@ export function loadLogConfig(): Procedure<ILogConfig> {
   const hasBot = tg?.listenForCommands === true;
   const format = config.logConfig?.format ?? deriveLogFormat(tg?.messageFormat, hasBot);
   const logDir = config.logConfig?.logDir ?? DEFAULT_LOG_DIR;
-  return succeed({ ...config.logConfig, format, maxBufferSize: 0, logDir });
+  return succeed({ ...config.logConfig, format, logDir });
 }

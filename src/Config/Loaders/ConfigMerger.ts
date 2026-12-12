@@ -2,8 +2,8 @@
  * Deep-merge helpers for IImporterConfig objects.
  *
  * Used by ConfigLoader to merge an optional credentials.json onto the main
- * config.json (or to merge env overrides onto a parsed config). The merge
- * is recursive for plain objects and "source wins" for primitives and arrays.
+ * config.json. The merge is recursive for plain objects and "source wins"
+ * for primitives and arrays.
  * A `__proto__` key is never merged: `JSON.parse` keeps it as an ordinary
  * key, and assigning it would set the merged object's prototype, giving a
  * bank values it only inherits, which the secret masker never sees.

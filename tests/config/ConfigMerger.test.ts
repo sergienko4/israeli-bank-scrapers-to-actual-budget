@@ -53,8 +53,8 @@ describe('ConfigMerger deepMerge', () => {
 
   it('adds new top-level keys from source not present in target', () => {
     const target = baseConfig();
-    const merged = deepMerge(target, { proxy: { server: 'socks5://1.2.3.4:1080' } });
-    expect(merged.proxy?.server).toBe('socks5://1.2.3.4:1080');
+    const merged = deepMerge(target, { logConfig: { format: 'json' } });
+    expect(merged.logConfig?.format).toBe('json');
   });
 
   it('adds new nested keys (banks.discount) from source', () => {
@@ -86,10 +86,10 @@ describe('ConfigMerger deepMerge', () => {
       delayBetweenBanks: 1000,
     };
     const merged = deepMerge(target, {
-      proxy: { server: 'http://proxy:8080' },
+      logConfig: { format: 'json' },
     });
     expect(merged.delayBetweenBanks).toBe(1000);
-    expect(merged.proxy?.server).toBe('http://proxy:8080');
+    expect(merged.logConfig?.format).toBe('json');
   });
 
   it('replaces a nested object in target with a primitive from source', () => {
