@@ -254,16 +254,16 @@ Run with `DRY_RUN=true` first to preview what would be imported.
 1. Upgrade to v1.45.0 or later.
 2. Always run with a memory limit — this is the guard that keeps a runaway container from taking the host with it:
 
-   ```bash
-   docker run --memory 2g --memory-swap 2g ...        # docker run
-   ```
+    ```bash
+    docker run --memory 2g --memory-swap 2g ...        # docker run
+    ```
 
-   ```yaml
-   mem_limit: 2g                                       # docker compose
-   memswap_limit: 2g
-   ```
+    ```yaml
+    mem_limit: 2g                                       # docker compose
+    memswap_limit: 2g
+    ```
 
-   Kubernetes users set `resources.limits.memory: 2Gi`.
+    Kubernetes users set `resources.limits.memory: 2Gi`.
 
 If v1.45.0 or later is still OOM-killed, find out which memory ran out before you raise anything. `OOMKilled` can be `true` both when the container reaches its own limit and when the whole host runs out of memory, so read the host's kernel log instead:
 

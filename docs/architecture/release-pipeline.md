@@ -111,11 +111,11 @@ test, so a broken image never reaches a user.
    (`ubuntu-24.04` for amd64, `ubuntu-24.04-arm` for arm64). A failed leg
    cancels the other (`fail-fast`). It can write packages, so it runs no
    package code. Each leg:
-   - builds via `docker/build-image` and pushes the image to GHCR
-     **untagged**, by digest;
-   - logs the candidate's compressed layer sizes and the runner's free disk;
-   - hands the candidate digest on as a job output (`digest_amd64`,
-     `digest_arm64`).
+    - builds via `docker/build-image` and pushes the image to GHCR
+      **untagged**, by digest;
+    - logs the candidate's compressed layer sizes and the runner's free disk;
+    - hands the candidate digest on as a job output (`digest_amd64`,
+      `digest_arm64`).
 3. **`smoke`**, one leg per architecture on the same runners, with a token
    that can only read. Each leg pulls its exact candidate by digest and runs
    the image contents E2E (`tests/e2e/image-contents.e2e.test.ts`) against
@@ -127,12 +127,12 @@ test, so a broken image never reaches a user.
    `build` handed on two distinct digests and joins them into one
    multi-arch index with `docker buildx imagetools create`, which writes the
    GHCR tags. **This is the required publish target.** Then:
-   - **promote GHCR → Docker Hub** with `regctl image copy` (best-effort).
-     regctl is used instead of a buildx push because Docker Hub's edge proxy
-     rejects BuildKit's concurrent multi-arch uploads;
-   - **SBOM** (anchore, scanned from the GHCR image) → **enriched release
-     notes** → **attach SBOM + notes to the GitHub Release** → **update
-     Docker Hub description** (best-effort).
+    - **promote GHCR → Docker Hub** with `regctl image copy` (best-effort).
+      regctl is used instead of a buildx push because Docker Hub's edge proxy
+      rejects BuildKit's concurrent multi-arch uploads;
+    - **SBOM** (anchore, scanned from the GHCR image) → **enriched release
+      notes** → **attach SBOM + notes to the GitHub Release** → **update
+      Docker Hub description** (best-effort).
 
 > **GHCR is primary and required; Docker Hub is a best-effort mirror.** If
 > Docker Hub auth or push fails, the release still succeeds and the notes

@@ -24,8 +24,8 @@ When the channel is `app` and Telegram is also configured, a timed-out app OTP a
 
 - Choose the channel from the mobile app (OTP delivery → App). It is stored server-side, outside the config manifest, so the web portal never shows it.
 - The importer and portal coordinate through files on the data volume both mount at `/app/data` (`importer-data` in the shipped `docker-compose.yml`). Defaults are shown; if you override one, set the same path on both services:
-  - `OTP_REQUESTS_PATH` — where OTP requests are kept (default `/app/data/otp-requests.json`). Each request is its own file beside this path, `otp-requests.<id>.json`, and its answer is `otp-requests.<id>.answer.json`.
-  - `OTP_SETTINGS_PATH` — the selected channel (default `/app/data/otp-settings.json`)
+    - `OTP_REQUESTS_PATH` — where OTP requests are kept (default `/app/data/otp-requests.json`). Each request is its own file beside this path, `otp-requests.<id>.json`, and its answer is `otp-requests.<id>.answer.json`.
+    - `OTP_SETTINGS_PATH` — the selected channel (default `/app/data/otp-settings.json`)
 - Every file is owner-only (`0600`) and appears whole or not at all. A request's answer is written once, by whichever comes first: the portal with your code, or the importer marking the request expired. The OTP files need a data volume with hard links. Local disks and Docker volumes have them; an SMB/CIFS share such as Azure Files does not. There a bank login that asks for an app code fails with the storage error (it does not fall back to Telegram), and the portal answers a submitted code with 500.
 - Run the same release on the importer and the portal, and do not roll back: an earlier release does not see this release's requests. See [Upgrade both services together](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/configuration/portal.md#upgrade-both-services-together).
 
@@ -182,8 +182,8 @@ This is the key action — it replies to the Telegram notification as YOU (the u
 1. Tap **Actions** → **+**
 2. Select **Notification Reply**
 3. Configure:
-   - **Application**: **Telegram**
-   - **Reply text**: `{lv=numbers}`
+    - **Application**: **Telegram**
+    - **Reply text**: `{lv=numbers}`
 4. Tap **OK**
 
 > **Note:** Telegram must appear in the app list. If it doesn't, make sure you have an active Telegram notification in your notification bar, then try again.
@@ -325,8 +325,8 @@ No jailbreak or third-party apps needed. Uses the built-in Shortcuts app.
 
 1. **Sender**: leave empty (catches SMS from any sender)
 2. **Message Contains**: tap and enter `קוד`
-   - This filters for Hebrew OTP messages containing "code"
-   - Alternatively, leave a blank space to forward ALL SMS
+    - This filters for Hebrew OTP messages containing "code"
+    - Alternatively, leave a blank space to forward ALL SMS
 3. Tap **Next**
 
 ### Step 4: Set to Run Immediately
@@ -350,24 +350,24 @@ This step lets the Shortcut run without a tap. It does not make the OTP automati
 
 1. Tap the **URL** field and enter:
 
-   ```text
-   https://api.telegram.org/bot<BOT_TOKEN>/sendMessage
-   ```
+    ```text
+    https://api.telegram.org/bot<BOT_TOKEN>/sendMessage
+    ```
 
 2. Tap **"Show More"** to expand options
 
 3. Set **Method**: `POST`
 
 4. Set **Headers**:
-   - Tap **"Add New Header"**
-   - Key: `Content-Type`
-   - Value: `application/x-www-form-urlencoded`
+    - Tap **"Add New Header"**
+    - Key: `Content-Type`
+    - Value: `application/x-www-form-urlencoded`
 
 5. Set **Request Body**: select **"Form"**
 
 6. Add form fields:
-   - Tap **"Add New Field"** → Key: `chat_id` → Value: `<CHAT_ID>`
-   - Tap **"Add New Field"** → Key: `text` → tap here, then tap **"Shortcut Input"** from the variable suggestions above the keyboard (this inserts the SMS message body)
+    - Tap **"Add New Field"** → Key: `chat_id` → Value: `<CHAT_ID>`
+    - Tap **"Add New Field"** → Key: `text` → tap here, then tap **"Shortcut Input"** from the variable suggestions above the keyboard (this inserts the SMS message body)
 
 > Replace `<BOT_TOKEN>` and `<CHAT_ID>` with your actual values.
 
@@ -383,9 +383,9 @@ This step lets the Shortcut run without a tap. It does not make the OTP automati
 
 1. Send yourself an SMS from another phone containing the word `קוד` and a number:
 
-   ```text
-   קוד האימות שלך: 123456
-   ```
+    ```text
+    קוד האימות שלך: 123456
+    ```
 
 2. Check your Telegram — the full SMS text should appear in your chat
 
@@ -394,10 +394,10 @@ This step lets the Shortcut run without a tap. It does not make the OTP automati
 If you want to send only the 6-digit code instead of the full SMS:
 
 1. Before the HTTP request, add action: **"Match Text"**
-   - Input: **Shortcut Input**
-   - Pattern: `\d{5,6}`
+    - Input: **Shortcut Input**
+    - Pattern: `\d{5,6}`
 2. In the HTTP request, for the `text` field value:
-   - Use **"Matches"** (output from Match Text) instead of **"Shortcut Input"**
+    - Use **"Matches"** (output from Match Text) instead of **"Shortcut Input"**
 
 ### iPhone Action Flow
 

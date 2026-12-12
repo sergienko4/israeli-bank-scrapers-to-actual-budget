@@ -646,40 +646,40 @@ opens a PR when anything moved:
   transitive package exactly, neither command above can move it.
   `scripts/plan-override-floors.mjs --apply` plans one floor per such
   package under rules R1–R7 (`scripts/override-floor-logic.mjs`):
-  - transitive packages only, whose copies an advisory reaches share one
-    locked caret line, and every other copy satisfies the floor: it sits on
-    the floor's caret line under `^`, or not below the floor under `>=`;
-  - advisory ranges it can parse;
-  - the lowest published version that clears every advisory, preferring the
-    same line and releases at least three days old;
-  - an existing override keeps its operator and is only raised;
-  - every dependent's declared range admits the copy it resolves in the
-    lockfile `npm update` actually produced; a new or unreadable conflict is
-    `dependent-excludes-floor` with a detail naming the dependent (ADR-0005).
+    - transitive packages only, whose copies an advisory reaches share one
+      locked caret line, and every other copy satisfies the floor: it sits on
+      the floor's caret line under `^`, or not below the floor under `>=`;
+    - advisory ranges it can parse;
+    - the lowest published version that clears every advisory, preferring the
+      same line and releases at least three days old;
+    - an existing override keeps its operator and is only raised;
+    - every dependent's declared range admits the copy it resolves in the
+      lockfile `npm update` actually produced; a new or unreadable conflict is
+      `dependent-excludes-floor` with a detail naming the dependent (ADR-0005).
 
-  It regenerates only the floored packages with `npm update` under the same
-  three-day release-age rule as Dependabot, re-audits, and drops every floor
-  that failed the pass, retrying the rest until a pass has no failure: a floor
-  whose package still has an advisory, accepted or not, or one that broke a
-  dependent's declared range. It rechecks every originally planned package on
-  each retry, regardless of why it was rejected, and rolls back a survivor
-  that recreates a dependent conflict. Only active floors treat unreadable
-  ranges as always conflicting; a pre-existing unreadable conflict on a
-  rejected package is diffed against the base. It drops every floor in a pass
-  that left a blocking advisory on
-  another package the tree did not have before, and drops any rejection whose
-  package no longer blocks in the floored tree. Every npm call
-  passes an allow-list, so no install, `ci`, `exec` or `npx` runs. A failure
-  restores both files and the refresh carries no floor. The next step fails
-  the job if `package.json` differs anywhere outside the override keys the
-  floor and prune steps reported, apart from removed orphan pins (below). A
-  refresh that changes `overrides` is titled
-  `fix(deps): raise override floors for <GHSAs>`, so it releases. It arms
-  only when every floor is an aged same-line release that does not keep a
-  `>=` override, no advisory is left without one and no held pin moved
-  back. Any other result is
-  labelled `needs-manual-review`. An advisory still unfixed after this step
-  fails the PR's own `npm run audit` gate.
+    It regenerates only the floored packages with `npm update` under the same
+    three-day release-age rule as Dependabot, re-audits, and drops every floor
+    that failed the pass, retrying the rest until a pass has no failure: a floor
+    whose package still has an advisory, accepted or not, or one that broke a
+    dependent's declared range. It rechecks every originally planned package on
+    each retry, regardless of why it was rejected, and rolls back a survivor
+    that recreates a dependent conflict. Only active floors treat unreadable
+    ranges as always conflicting; a pre-existing unreadable conflict on a
+    rejected package is diffed against the base. It drops every floor in a pass
+    that left a blocking advisory on
+    another package the tree did not have before, and drops any rejection whose
+    package no longer blocks in the floored tree. Every npm call
+    passes an allow-list, so no install, `ci`, `exec` or `npx` runs. A failure
+    restores both files and the refresh carries no floor. The next step fails
+    the job if `package.json` differs anywhere outside the override keys the
+    floor and prune steps reported, apart from removed orphan pins (below). A
+    refresh that changes `overrides` is titled
+    `fix(deps): raise override floors for <GHSAs>`, so it releases. It arms
+    only when every floor is an aged same-line release that does not keep a
+    `>=` override, no advisory is left without one and no held pin moved
+    back. Any other result is
+    labelled `needs-manual-review`. An advisory still unfixed after this step
+    fails the PR's own `npm run audit` gate.
 - **An orphaned `allowScripts` pin is dropped, never rotated.** When
   `npm update` moves a package to a release without an install script, its
   pin no longer matches anything and `npm run lint:allow-scripts` fails the

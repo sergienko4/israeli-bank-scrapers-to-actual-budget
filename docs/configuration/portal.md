@@ -437,8 +437,8 @@ client once in Google Cloud, then point the portal at it.
 4. Choose **Web application**.
 5. Under **Authorized redirect URIs**, add the portal callback URL exactly as
    users will reach it:
-   - Local: `http://localhost:8080/auth/google/callback`
-   - Behind HTTPS: `https://portal.example.com/auth/google/callback`
+    - Local: `http://localhost:8080/auth/google/callback`
+    - Behind HTTPS: `https://portal.example.com/auth/google/callback`
 6. Click **Create** and copy the **Client ID** and **Client secret**.
 
 #### 2. Configure the portal

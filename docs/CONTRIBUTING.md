@@ -481,12 +481,12 @@ instead would restore the unpinned download.
 
 1. Use a **conventional commit** title (e.g., `feat: Add health check endpoint`)
 2. PRs must pass all CI checks:
-   - Build (TypeScript strict mode)
-   - Tests (80%+ line coverage, 70%+ branch coverage)
-   - `npm run audit` (no unaddressed advisories at MODERATE+)
-   - CodeQL security scan
-   - Trivy container image scan (CRITICAL + HIGH)
-   - Markdown lint + link check
+    - Build (TypeScript strict mode)
+    - Tests (80%+ line coverage, 70%+ branch coverage)
+    - `npm run audit` (no unaddressed advisories at MODERATE+)
+    - CodeQL security scan
+    - Trivy container image scan (CRITICAL + HIGH)
+    - Markdown lint + link check
 3. Squash merge only
 
 ---
