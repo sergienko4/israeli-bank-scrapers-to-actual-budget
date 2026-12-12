@@ -9,7 +9,7 @@ the new image.
 
 ---
 
-## 1.46.1 — Settings that never took effect are removed
+## 1.46.1 — Settings that have no effect are removed
 
 **Affects:** configs that set `proxy` or the `PROXY_SERVER` environment
 variable. Nothing else needs a change.
@@ -25,8 +25,9 @@ describes. Then delete `proxy` and `PROXY_SERVER`.
 
 These settings had no effect either and are removed. A config that still sets
 them loads unchanged, so deleting them is optional: the per-bank
-`clearSession`, `navigationRetryCount` and `failureScreenshotPath`, and
-`logConfig.maxBufferSize`. The deployment examples also stopped granting the
+`clearSession`, `navigationRetryCount`, `failureScreenshotPath` and `timeout`,
+and `logConfig.maxBufferSize`. The per-bank `timeout` has had no effect since
+1.45.0. The deployment examples also stopped granting the
 container an extra Linux capability, because the importer no longer runs a
 browser; you can remove the one your own compose file or run command adds.
 
