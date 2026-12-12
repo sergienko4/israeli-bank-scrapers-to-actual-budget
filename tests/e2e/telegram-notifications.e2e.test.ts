@@ -95,7 +95,9 @@ describe.runIf(HAS_TELEGRAM)('Telegram Notifications E2E', () => {
 
     await new TelegramNotifier(config).sendMessage(text);
 
-    expect(sendAttempts).toBe(2);
+    // The real network may also fail to connect, which takes the third try.
+    expect(sendAttempts).toBeGreaterThanOrEqual(2);
+    expect(sendAttempts).toBeLessThanOrEqual(3);
     expect(collector.sentTexts).toEqual([text]);
     expect(collector.messageIds).toHaveLength(1);
   });
