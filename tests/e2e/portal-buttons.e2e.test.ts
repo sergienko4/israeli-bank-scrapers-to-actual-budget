@@ -69,7 +69,7 @@ const WEBHOOK_URL = 'https://example.com/importer-webhook';
 interface ISplitFile {
   banks?: Record<string, {
     targets?: unknown[];
-    timeout?: number;
+    twoFactorTimeout?: number;
     username?: string;
     password?: string;
   }>;
