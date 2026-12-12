@@ -133,12 +133,12 @@ sends `otpLongTermToken`. See
   PayBox token logs in by itself, so sending it for another login would
   import another account. A token is never sent for a
   login other than its own:
-  - after you change an entry's email or phone number, the next run logs in
-    with one SMS and saves a token for the new login;
-  - an `otpLongTermToken` that the file saved for another login is not sent;
-  - an `otpLongTermToken` that any entry retired is not sent, while
-    `bank-tokens.refused.json` holds it. Retiring a saved token removes its
-    record, so that list is what still stops another entry from sending it.
+    - after you change an entry's email or phone number, the next run logs in
+      with one SMS and saves a token for the new login;
+    - an `otpLongTermToken` that the file saved for another login is not sent;
+    - an `otpLongTermToken` that any entry retired is not sent, while
+      `bank-tokens.refused.json` holds it. Retiring a saved token removes its
+      record, so that list is what still stops another entry from sending it.
 - **Renaming a `banks` entry** also costs one SMS. Tokens are saved per entry,
   under `<bank id>:<entry name>`, such as `onezero:oneZero`.
 - **Keep `twoFactorAuth: true` for SMS-OTP banks.** For OneZero and PayBox
@@ -174,14 +174,14 @@ sends `otpLongTermToken`. See
   that was still valid can be retired too, which may cost one SMS login. See
   [Troubleshooting](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/troubleshooting.md#the-scraper-hid-the-real-reason-behind-its-one-sms-login-limit)
   and [PayBox `getKey missing key material`](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/troubleshooting.md#paybox-fails-with-getkey-missing-key-material).
-  - The record is `bank-tokens.refused.json`, beside the token file. It holds
-    a one-way digest of each retired token, never the token, and keeps the
-    last 8 per entry.
-  - Deleting it lets retired tokens be sent again, by any entry. A run that
-    cannot read it in full warns, and does not send an `otpLongTermToken`
-    that `bank-tokens.json` has not saved for the entry's login; a saved token
-    may still be sent again. Back it up and restore it together with
-    `bank-tokens.json`.
+    - The record is `bank-tokens.refused.json`, beside the token file. It holds
+      a one-way digest of each retired token, never the token, and keeps the
+      last 8 per entry.
+    - Deleting it lets retired tokens be sent again, by any entry. A run that
+      cannot read it in full warns, and does not send an `otpLongTermToken`
+      that `bank-tokens.json` has not saved for the entry's login; a saved token
+      may still be sent again. Back it up and restore it together with
+      `bank-tokens.json`.
 - **With a config password** (`CREDENTIALS_ENCRYPTION_PASSWORD`, or the
   legacy `CONFIG_PASSWORD`), each token the importer saves is sealed under it,
   so a copy of the file gives no token away. Turning the password on or off,

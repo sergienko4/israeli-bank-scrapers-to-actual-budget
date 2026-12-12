@@ -53,22 +53,22 @@ tools that kept producing image alerts.
    Dependabot writes into every commit message and returns one of three
    decisions:
 
-   | Decision | When | Effect |
-   |---|---|---|
-   | `merge` | Every entry is safe for its ecosystem: npm patch or minor, GitHub Actions patch or minor, Docker patch or digest refresh | Approve the head commit, arm squash auto-merge |
-   | `label` | Every entry is classified, and at least one is a major or a type the ecosystem is held back from (a Docker minor) | Add `needs-manual-review`, disable auto-merge |
-   | `skip` | Anything the policy cannot classify — unknown ecosystem, missing or malformed metadata, an unclassifiable entry (even beside a major), rotated install-script pins | Disable auto-merge, leave for a human |
+    | Decision | When | Effect |
+    |---|---|---|
+    | `merge` | Every entry is safe for its ecosystem: npm patch or minor, GitHub Actions patch or minor, Docker patch or digest refresh | Approve the head commit, arm squash auto-merge |
+    | `label` | Every entry is classified, and at least one is a major or a type the ecosystem is held back from (a Docker minor) | Add `needs-manual-review`, disable auto-merge |
+    | `skip` | Anything the policy cannot classify — unknown ecosystem, missing or malformed metadata, an unclassifiable entry (even beside a major), rotated install-script pins | Disable auto-merge, leave for a human |
 
-   The checks run in that reverse order: `skip` wins over `label`, and
-   `label` wins over `merge`. An entry the policy cannot classify means the
-   metadata was only partly understood, so the pull request is skipped even
-   when another entry is a major.
+    The checks run in that reverse order: `skip` wins over `label`, and
+    `label` wins over `merge`. An entry the policy cannot classify means the
+    metadata was only partly understood, so the pull request is skipped even
+    when another entry is a major.
 
-   The workflow runs on `workflow_run` after PR Pipeline completes, so it
-   decides only once CI has finished. It acts only on pull requests opened by
-   `dependabot[bot]`. It approves with `RELEASE_TOKEN`, pinned to the head
-   commit it decided on, and arms with
-   `gh pr merge --auto --squash --match-head-commit`.
+    The workflow runs on `workflow_run` after PR Pipeline completes, so it
+    decides only once CI has finished. It acts only on pull requests opened by
+    `dependabot[bot]`. It approves with `RELEASE_TOKEN`, pinned to the head
+    commit it decided on, and arms with
+    `gh pr merge --auto --squash --match-head-commit`.
 
 2. **A rebase nudger in the same workflow.** Auto-merge never updates a
    branch on its own, and Dependabot rebases by itself only on conflicts. The
@@ -79,14 +79,14 @@ tools that kept producing image alerts.
    It runs after every successful PR Pipeline, on every push to `main`, on
    manual dispatch and every six hours as a safety net.
 
-   > **Amended 2026-10-29.** [ADR-0003](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0003-automated-override-floors.md)
-   > adds pull requests an advisory blocked. When a Dependabot pull request
-   > fails its `Audit dependencies` step and its merge base fails the same
-   > audit, the auto-merge job labels it `blocked-by-advisory`. Each run of
-   > `rebase-behind` audits `main`. While that audit is clean, labelled pull
-   > requests join the armed ones in the queue, under the same wait, cap and
-   > one nudge per run. Every later verdict clears the label first.
-   > `RELEASE_TOKEN` moved from the job's environment to the nudge step.
+    > **Amended 2026-10-29.** [ADR-0003](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0003-automated-override-floors.md)
+    > adds pull requests an advisory blocked. When a Dependabot pull request
+    > fails its `Audit dependencies` step and its merge base fails the same
+    > audit, the auto-merge job labels it `blocked-by-advisory`. Each run of
+    > `rebase-behind` audits `main`. While that audit is clean, labelled pull
+    > requests join the armed ones in the queue, under the same wait, cap and
+    > one nudge per run. Every later verdict clears the label first.
+    > `RELEASE_TOKEN` moved from the job's environment to the nudge step.
 
 3. **`.github/workflows/lockfile-sync.yml`.** When a same-repository pull
    request edits `package.json`, a runner regenerates the lockfile with
@@ -108,45 +108,45 @@ tools that kept producing image alerts.
    stay fully automatic.
 
 4. **`.github/workflows/lockfile-refresh.yml`** gains three behaviours:
-   - It closes older open refresh pull requests (with their branches), so
-     the newest refresh always wins. The close runs last and only once a
-     replacement is open or the run proved `main` already carries every
-     pin, so a failed run never leaves the week without a refresh.
-   - It runs `npm audit fix --package-lock-only --ignore-scripts` after the
-     transitive refresh. The step is non-fatal, never uses `--force`, and
-     discards every change if the fix tries to edit `package.json`.
-   - It arms squash auto-merge on the exact commit it pushed. A refresh
-     that moved any pin across a major is labelled `needs-manual-review`
-     instead, matching the Dependabot policy. A missing or non-numeric
-     majors count stops the run before anything is pushed, as does a
-     summary without a title, a body or a `majorBumps` list. Arming pins
-     only the commit it saw. A later push to the branch is blocked by a
-     "Restrict updates" ruleset on `chore/lockfile-refresh-*`, a manual
-     repository setting described in
-     [Lockfile refresh guard](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/architecture/ci-pipeline.md#lockfile-refresh-guard).
-     The run arms only after the API shows that ruleset active with no
-     bypass actor; otherwise a refresh that would arm is labelled
-     `needs-manual-review` and the run fails red, so a missing setting is
-     visible instead of silently trusted.
-     As best-effort defence in depth, `lockfile-refresh-guard.yml` withdraws
-     auto-merge and applies the same label after any push that gets
-     through. It reacts after the push, so a merge can win the race.
+    - It closes older open refresh pull requests (with their branches), so
+      the newest refresh always wins. The close runs last and only once a
+      replacement is open or the run proved `main` already carries every
+      pin, so a failed run never leaves the week without a refresh.
+    - It runs `npm audit fix --package-lock-only --ignore-scripts` after the
+      transitive refresh. The step is non-fatal, never uses `--force`, and
+      discards every change if the fix tries to edit `package.json`.
+    - It arms squash auto-merge on the exact commit it pushed. A refresh
+      that moved any pin across a major is labelled `needs-manual-review`
+      instead, matching the Dependabot policy. A missing or non-numeric
+      majors count stops the run before anything is pushed, as does a
+      summary without a title, a body or a `majorBumps` list. Arming pins
+      only the commit it saw. A later push to the branch is blocked by a
+      "Restrict updates" ruleset on `chore/lockfile-refresh-*`, a manual
+      repository setting described in
+      [Lockfile refresh guard](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/architecture/ci-pipeline.md#lockfile-refresh-guard).
+      The run arms only after the API shows that ruleset active with no
+      bypass actor; otherwise a refresh that would arm is labelled
+      `needs-manual-review` and the run fails red, so a missing setting is
+      visible instead of silently trusted.
+      As best-effort defence in depth, `lockfile-refresh-guard.yml` withdraws
+      auto-merge and applies the same label after any push that gets
+      through. It reacts after the push, so a merge can win the race.
 
-   > **Amended 2026-10-24.** Because the branch is push-locked and the
-   > ruleset requires it to be up to date with `main`, any push to `main`
-   > strands an open refresh: it cannot merge, and only the next weekly run
-   > replaced it. The workflow now also runs on push to `main` and
-   > regenerates when an open same-repository refresh is behind `main`; the
-   > new pull request supersedes the stale one as above. A push that leaves
-   > no refresh behind ends after a read-only check, so a refresh's own
-   > merge does not start another.
-   >
-   > **Amended 2026-10-29.** Per [ADR-0003](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0003-automated-override-floors.md),
-   > the refresh also raises and prunes `overrides` floors, and it runs every
-   > four hours while `main`'s audit is red. A refresh that changes
-   > `overrides` is titled `fix(deps)`. It arms only when its floors are
-   > same-line releases at least three days old. Any other floor, and any
-   > advisory it cannot floor, labels it `needs-manual-review` instead.
+    > **Amended 2026-10-24.** Because the branch is push-locked and the
+    > ruleset requires it to be up to date with `main`, any push to `main`
+    > strands an open refresh: it cannot merge, and only the next weekly run
+    > replaced it. The workflow now also runs on push to `main` and
+    > regenerates when an open same-repository refresh is behind `main`; the
+    > new pull request supersedes the stale one as above. A push that leaves
+    > no refresh behind ends after a read-only check, so a refresh's own
+    > merge does not start another.
+    >
+    > **Amended 2026-10-29.** Per [ADR-0003](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0003-automated-override-floors.md),
+    > the refresh also raises and prunes `overrides` floors, and it runs every
+    > four hours while `main`'s audit is red. A refresh that changes
+    > `overrides` is titled `fix(deps)`. It arms only when its floors are
+    > same-line releases at least three days old. Any other floor, and any
+    > advisory it cannot floor, labels it `needs-manual-review` instead.
 
 5. **`.github/dependabot.yml`** splits majors out of every group. The
    development-dependency group, the pino group and each GitHub Actions group
@@ -236,11 +236,12 @@ tools that kept producing image alerts.
   declares a range that excludes the patched release, add a floor to
   `overrides`. The next lockfile regeneration applies it.
 
-  > **Amended 2026-10-29.** The lockfile refresh now writes that floor itself
-  > when the rules in [ADR-0003](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0003-automated-override-floors.md)
-  > allow it. A hand-written floor remains the runbook for an advisory the
-  > planner rejects, which the "Unresolved dependency advisories" issue
-  > lists.
+    > **Amended 2026-10-29.** The lockfile refresh now writes that floor itself
+    > when the rules in [ADR-0003](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0003-automated-override-floors.md)
+    > allow it. A hand-written floor remains the runbook for an advisory the
+    > planner rejects, which the "Unresolved dependency advisories" issue
+    > lists.
+
 - **`dependency-bump.yml` stays the human fallback.** Pull requests opened by
   the manual bump workflow are never auto-merged.
 - **Security updates stay individual.** Dependabot groups apply to version
@@ -301,9 +302,9 @@ tools that kept producing image alerts.
   `overrides` floor, and that pull request needs one extra commit: the
   lockfile the runner regenerates.
 
-  > **Amended 2026-10-29.** Only when ADR-0003's planner rejects it. Otherwise
-  > the lockfile refresh raises the floor and regenerates the lockfile in one
-  > pull request.
+    > **Amended 2026-10-29.** Only when ADR-0003's planner rejects it. Otherwise
+    > the lockfile refresh raises the floor and regenerates the lockfile in one
+    > pull request.
 
 **Neutral**
 

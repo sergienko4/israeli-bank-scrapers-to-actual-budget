@@ -161,10 +161,10 @@ Instead, use **GitHub Security Advisories**:
 1. Go to the [Security tab](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/security/advisories) on the repository
 2. Click **"Report a vulnerability"**
 3. Include:
-   - Description of the vulnerability
-   - Steps to reproduce
-   - Potential impact
-   - Suggested fix (if any)
+    - Description of the vulnerability
+    - Steps to reproduce
+    - Potential impact
+    - Suggested fix (if any)
 
 We will respond within 48 hours and work on a fix.
 
@@ -194,54 +194,54 @@ If a security vulnerability is discovered in a released version:
 
 1. **Keep Docker Image Updated**
 
-   ```bash
-   docker pull sergienko4/israeli-bank-importer:latest
-   ```
+    ```bash
+    docker pull sergienko4/israeli-bank-importer:latest
+    ```
 
 2. **Use Strong Passwords**
-   - Use unique passwords for Actual Budget server
-   - Enable 2FA on bank accounts where available
+    - Use unique passwords for Actual Budget server
+    - Enable 2FA on bank accounts where available
 
 3. **Monitor Logs**
 
-   ```bash
-   docker-compose logs -f israeli_bank_importer
-   ```
+    ```bash
+    docker-compose logs -f israeli_bank_importer
+    ```
 
-   - Check for failed login attempts
-   - Check for unusual activity
+    - Check for failed login attempts
+    - Check for unusual activity
 
 4. **Limit Network Access**
-   - Run on private network if possible
-   - Use firewall rules to restrict outbound connections
-   - Only allow connections to: banks, Actual server
+    - Run on private network if possible
+    - Use firewall rules to restrict outbound connections
+    - Only allow connections to: banks, Actual server
 
 5. **Regular Security Audits**
-   - Review `config.json` periodically
-   - Remove unused bank configurations
-   - Check file permissions
+    - Review `config.json` periodically
+    - Remove unused bank configurations
+    - Check file permissions
 
 ### For Developers
 
 1. **Dependency Scanning**
 
-   ```bash
-   npm run audit
-   docker scan israeli-bank-importer:latest
-   ```
+    ```bash
+    npm run audit
+    docker scan israeli-bank-importer:latest
+    ```
 
 2. **Code Review**
-   - All PRs require review
-   - Security-sensitive changes require maintainer approval
+    - All PRs require review
+    - Security-sensitive changes require maintainer approval
 
 3. **No Hardcoded Secrets**
-   - Never commit credentials
-   - Use environment variables or volume mounts
+    - Never commit credentials
+    - Use environment variables or volume mounts
 
 4. **Principle of Least Privilege**
-   - Request minimum Docker capabilities
-   - Run as non-root user
-   - Use minimal base image
+    - Request minimum Docker capabilities
+    - Run as non-root user
+    - Use minimal base image
 
 ---
 

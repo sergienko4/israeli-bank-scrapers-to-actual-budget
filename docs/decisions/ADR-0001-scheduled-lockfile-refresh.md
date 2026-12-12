@@ -158,13 +158,13 @@ declared range remains Dependabot's job. This is not a Dependabot replacement.
 - **`RELEASE_TOKEN`, not `GITHUB_TOKEN`.** GitHub does not raise events for
   work pushed with the workflow token:
 
-  > if a workflow run pushes code using the repository's `GITHUB_TOKEN`, a new
-  > workflow will not run
-  > — <https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow>
+    > if a workflow run pushes code using the repository's `GITHUB_TOKEN`, a new
+    > workflow will not run
+    > — <https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow>
 
-  Every gate in `pr.yml` would be skipped, and the refresh would look green
-  without having been tested at all. The token is confined to the single step
-  that pushes and opens the pull request.
+    Every gate in `pr.yml` would be skipped, and the refresh would look green
+    without having been tested at all. The token is confined to the single step
+    that pushes and opens the pull request.
 
 - **One open refresh at a time.** Without the duplicate check the workflow
   stacks a near-identical pull request weekly, and the oldest — the one whose
