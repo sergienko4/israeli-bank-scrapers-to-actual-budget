@@ -103,7 +103,6 @@ For automated SMS forwarding, see [OTP auto-forward](https://github.com/sergienk
 ## Known gotchas
 
 - `twoFactorAuth: true` is **always required** to enroll.
-- Pepper uses the API-direct path — there is no browser session, so `clearSession` has no effect.
 - The `phoneNumber` must be the one registered with Pepper; the bank rejects unknown numbers with an authentication error.
 - Pepper skips products its transaction resolver cannot serve, principally unsupported non-ILS products. Other supported products continue importing instead of failing the entire scrape.
 - Production crash signature `envelope selector miss: smsAssertionId at /data/control_flow/0/methods/*channels/?type=sms/assertion_id` indicates the auth response did **not** include the SMS channel. Two likely causes: (a) the `phoneNumber` was sent in an unsupported form (now fixed by normalisation at the credential boundary), or (b) the `password` is wrong — Pepper omits SMS from the available factors when uid/password is malformed.

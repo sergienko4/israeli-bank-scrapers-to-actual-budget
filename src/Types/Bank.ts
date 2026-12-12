@@ -43,9 +43,6 @@ export interface IBankConfig {
   twoFactorAuth?: boolean;          // Default: false. Set true for banks requiring OTP
   twoFactorTimeout?: number;        // Seconds to wait for OTP reply. Default: 300
 
-  // Session management
-  clearSession?: boolean;  // No effect; kept so existing configs still load
-
   // Scraper tuning (per bank)
   timeout?: number;                  // Navigation timeout in ms. Default: 30000
   // Ignored since scrapers 8.7.0 — kept so existing configs keep loading.

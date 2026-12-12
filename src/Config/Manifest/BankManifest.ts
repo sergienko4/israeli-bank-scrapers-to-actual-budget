@@ -51,10 +51,6 @@ const BANK_FIELDS: readonly IManifestField[] = [
     help: 'Seconds to wait for OTP reply. Default 300.',
   },
   {
-    key: 'clearSession', label: 'Clear session', kind: 'boolean',
-    help: 'No effect; kept for backward compatibility.',
-  },
-  {
     key: 'timeout', label: 'Navigation timeout (ms)', kind: 'number', min: 0,
     help: 'Navigation timeout in ms. Default 30000.',
   },
