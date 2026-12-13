@@ -33,7 +33,7 @@ updates:
     # cron expression is the only interval that covers all seven days, and it
     # nominally bounds the wait to the next scheduled scan, under 24h (queueing
     # or a failed run can still exceed that); the `cooldown` block below removes
-    # the separate three-day eligibility delay, and both are required before a
+    # the scraper's three-day eligibility delay, and both are required before a
     # release is proposed promptly. The dev-dependencies group below keeps the
     # weekend scans from becoming PR noise: dev churn still lands as a single
     # PR. Docker and Actions stay weekly — neither is time-critical.
@@ -59,12 +59,11 @@ updates:
       cronjob: "0 6 * * *"
       timezone: Asia/Jerusalem
     # The schedule above only controls how often Dependabot LOOKS. A second,
-    # independent barrier controls what it is allowed to PROPOSE: Dependabot
-    # applies a default cooldown of three days, so a release is invisible to a
-    # version update until it is 72h old, no matter how often we scan. That
-    # barrier is not theoretical — it is visible in this repository's own
-    # history, where every recent bot PR was opened just past the three-day
-    # mark and none before it:
+    # independent barrier controls what it is allowed to PROPOSE: the
+    # cooldown, under which a release is invisible to a version update until
+    # it is 72h old, no matter how often we scan. GitHub applies three days by
+    # default, and before this block existed that showed in this repository's
+    # own history: each bot PR below was opened just past the three-day mark:
     #
     #   @actual-app/api 26.8.0  published 2026-08-02 20:40Z  ->  #584  +3d01h
     #   cron-parser     5.7.0   published 2026-08-01 18:09Z  ->  #580  +3d09h
@@ -83,10 +82,27 @@ updates:
     # site and logins are already failing, so the cooldown holds back the fix
     # for the exact three days the importer is broken. Excluding it restores
     # the intended behaviour for every future release, not just the current
-    # one. `default-days` is deliberately not set: leaving it unspecified keeps
-    # whatever default GitHub applies for other packages, so this block can
-    # only ever remove a delay, never introduce one.
+    # one.
+    #
+    # `default-days: 3` must stay explicit. GitHub documents an unset
+    # `default-days` as three days, but a block holding only `exclude`
+    # reaches the update job as `"default-days":0` (the Dependabot Updates
+    # run log prints the job definition), which removed the window
+    # altogether. A run 29 minutes after it landed (2026-08-09 15:01Z)
+    # proposed releases younger than 72h, and scheduled updates kept
+    # arriving within a day of a release:
+    #
+    #   @actual-app/api 26.8.1  published 2026-08-07 20:46Z  ->  #608  +1d18h
+    #   fastify         5.11.3  published 2026-08-08 07:00Z  ->  #609  +1d08h
+    #   cron-parser     5.10.7  published 2026-11-25 14:28Z  ->  #930  +0d13h
+    #   sharp           0.35.6  published 2026-11-28 19:02Z  ->  #938  +0d09h
+    #
+    # The explicit window also matches the three-day release age, scraper
+    # exempt, that lockfile-refresh.yml applies. Security updates ignore the
+    # cooldown.
+    # https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#cooldown
     cooldown:
+      default-days: 3
       exclude:
         - "@sergienko4/israeli-bank-scrapers"
     open-pull-requests-limit: 10

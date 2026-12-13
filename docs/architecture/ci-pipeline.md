@@ -550,7 +550,12 @@ Asia/Jerusalem), bounded by each ecosystem’s `open-pull-requests-limit`:
   `pino-major` (that pair's majors). All other production dependencies stay
   individually reviewable, one PR per package. Dependabot owns ALL npm deps,
   including the critical `@actual-app/api` and
-  `@sergienko4/israeli-bank-scrapers` packages.
+  `@sergienko4/israeli-bank-scrapers` packages. A version update waits until
+  a release is three days old (`cooldown: default-days: 3`). The value is
+  explicit because a block holding only `exclude` reaches Dependabot's update
+  job as `default-days: 0`, not the documented three days. The scraper is
+  excluded, so a scraper fix is proposed at the next daily run. Security
+  updates ignore the cooldown.
 - **docker** — weekly on Monday, base image bumps only, no groups. The
   Dockerfile has one base image, so each PR already holds one update.
 - **github-actions** — weekly on Monday. Four minor/patch groups
