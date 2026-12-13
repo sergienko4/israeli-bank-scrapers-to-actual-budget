@@ -65,7 +65,7 @@ export type ILiveProviderScraper = ReturnType<typeof createScraper>;
 export interface IInitializedLiveScrape {
   readonly scraper: ILiveProviderScraper;
   readonly credentials: ScraperCredentials;
-  /** True when the login callback stores the durable token each login mints. */
+  /** True when the login callback stores any durable token the login mints. */
   readonly hasTokenCapture: boolean;
   /** Whether the credentials carry a long-term token, so a refusal can warn. */
   readonly tokenWatch: IWarmTokenWatch;

@@ -33,10 +33,11 @@ type ProviderScraper = ILiveProviderScraper;
  * Builds the provider scraper and credentials for one live attempt.
  *
  * Lifecycle callbacks are attached here: the token capture for the API-direct
- * banks, whose logins mint a durable token, and the device login of Pepper
- * and the FIBI banks, which keeps the device state the bank hands back. The
- * retriever is attached for exactly the banks the token capture skips, since
- * the API-direct ones read it from the credentials.
+ * banks, which stores the durable token their logins mint (Pepper's mints
+ * none; it keeps the capture for the single-try policy), and the device login
+ * of Pepper and the FIBI banks, which keeps the device state the bank hands
+ * back. The retriever is attached for exactly the banks the token capture
+ * skips, since the API-direct ones read it from the credentials.
  * The capture and the token resolver share one parameter bundle, so the
  * token an attempt sends is read under the key and login it is stored under;
  * the resolver also reads the tokens that were not accepted before.
