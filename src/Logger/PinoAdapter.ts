@@ -51,9 +51,9 @@ export default class PinoAdapter implements ILogger {
    * @param message - The message text.
    * @param context - Optional structured key-value context.
    */
-  public debug(message: string, context?: LogContext): void {
+  public debug(message: string, context: LogContext = EMPTY): void {
     const prepared = this.prepare(message, 'debug');
-    this._pinoInstance.debug(context ?? EMPTY, prepared);
+    this._pinoInstance.debug(context, prepared);
   }
 
   /**
@@ -61,9 +61,9 @@ export default class PinoAdapter implements ILogger {
    * @param message - The message text.
    * @param context - Optional structured key-value context.
    */
-  public info(message: string, context?: LogContext): void {
+  public info(message: string, context: LogContext = EMPTY): void {
     const prepared = this.prepare(message, 'info');
-    this._pinoInstance.info(context ?? EMPTY, prepared);
+    this._pinoInstance.info(context, prepared);
   }
 
   /**
@@ -71,9 +71,9 @@ export default class PinoAdapter implements ILogger {
    * @param message - The message text.
    * @param context - Optional structured key-value context.
    */
-  public warn(message: string, context?: LogContext): void {
+  public warn(message: string, context: LogContext = EMPTY): void {
     const prepared = this.prepare(message, 'warn');
-    this._pinoInstance.warn(context ?? EMPTY, prepared);
+    this._pinoInstance.warn(context, prepared);
   }
 
   /**
@@ -81,9 +81,9 @@ export default class PinoAdapter implements ILogger {
    * @param message - The message text.
    * @param context - Optional structured key-value context.
    */
-  public error(message: string, context?: LogContext): void {
+  public error(message: string, context: LogContext = EMPTY): void {
     const prepared = this.prepare(message, 'error');
-    this._pinoInstance.error(context ?? EMPTY, prepared);
+    this._pinoInstance.error(context, prepared);
   }
 
   /**

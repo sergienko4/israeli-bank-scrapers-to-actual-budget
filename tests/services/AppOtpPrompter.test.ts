@@ -81,6 +81,12 @@ describe('AppOtpPrompter', () => {
     expect(store.submit(push.pushed[0].requestId, '123456')).toBe(false);
   });
 
+  it('waits for the configured default timeout when the bank sets none', async () => {
+    const prompter = new AppOtpPrompter(store, recordingPush(), { defaultTimeoutSeconds: 0.02, pollIntervalMs: 5 });
+
+    await expect(prompter.createOtpRetriever('leumi')()).rejects.toThrow('App OTP wait timed out after 0.02s');
+  });
+
   it('re-polls the store once per interval until the code arrives', async () => {
     vi.useFakeTimers();
     try {

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import TelegramNotifier from '../../../src/Services/Notifications/TelegramNotifier.js';
+import TELEGRAM_NOTIFIER_FACTORY from '../../../src/Services/Notifications/TelegramNotifierFactory.js';
 import type { ITelegramConfig } from '../../../src/Types/Index.js';
 import type { IImportSummary } from '../../../src/Services/MetricsService.js';
 import {
@@ -267,6 +268,36 @@ describe('TelegramNotifier', () => {
       const text = getText(fetchMock);
       expect(text).toContain('Txn 5');
       expect(text).not.toContain('Txn 6');
+    });
+
+    it('treats a null maxTransactions in config as unset', async () => {
+      const telegram: ITelegramConfig = {
+        botToken: '123:ABC', chatId: '-100', allowedUserIds: [MEMBER.id], messageFormat: 'compact',
+      };
+      const notifier = TELEGRAM_NOTIFIER_FACTORY.create({ enabled: true, telegram, maxTransactions: null });
+      const txns = Array.from({ length: 10 }, (_, i) => ({
+        date: '2026-02-14', description: `Txn ${i + 1}`, amount: -(i + 1) * 100
+      }));
+      const summary = withAccountOverrides({ newTransactions: txns, existingTransactions: [] });
+      await notifier.sendSummary(summary);
+      const text = getText(fetchMock);
+      expect(text).toContain('Txn 5');
+      expect(text).not.toContain('Txn 6');
+    });
+
+    it('applies a maxTransactions set in config', async () => {
+      const telegram: ITelegramConfig = {
+        botToken: '123:ABC', chatId: '-100', allowedUserIds: [MEMBER.id], messageFormat: 'compact',
+      };
+      const notifier = TELEGRAM_NOTIFIER_FACTORY.create({ enabled: true, telegram, maxTransactions: 3 });
+      const txns = Array.from({ length: 10 }, (_, i) => ({
+        date: '2026-02-14', description: `Txn ${i + 1}`, amount: -(i + 1) * 100
+      }));
+      const summary = withAccountOverrides({ newTransactions: txns, existingTransactions: [] });
+      await notifier.sendSummary(summary);
+      const text = getText(fetchMock);
+      expect(text).toContain('Txn 3');
+      expect(text).not.toContain('Txn 4');
     });
 
     it('respects custom maxTransactions value', async () => {

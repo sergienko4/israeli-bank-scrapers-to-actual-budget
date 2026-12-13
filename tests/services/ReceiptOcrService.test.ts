@@ -54,6 +54,12 @@ describe('ReceiptOcrService', () => {
       if (result.success) expect(result.data.text).toBe('Mock OCR text');
     });
 
+    it('reads receipts in Hebrew and English by default', async () => {
+      const { createWorker } = await import('tesseract.js');
+      assertProcedureSuccess(await new ReceiptOcrService().recognize(Buffer.from('fake-image')));
+      expect(vi.mocked(createWorker).mock.calls.map(([languages]) => languages)).toEqual(['heb+eng']);
+    });
+
     it('returns failure when OCR produces empty text', async () => {
       const { createWorker } = await import('tesseract.js');
       (createWorker as ReturnType<typeof vi.fn>).mockResolvedValueOnce({

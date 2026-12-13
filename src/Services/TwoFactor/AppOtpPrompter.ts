@@ -66,8 +66,11 @@ export default class AppOtpPrompter implements ITwoFactorPrompter {
    * @param timeoutSeconds - Optional per-bank timeout override in seconds.
    * @returns Async function that blocks until an OTP is received.
    */
-  public createOtpRetriever(bankName: string, timeoutSeconds?: number): () => Promise<string> {
-    const ttlMs = (timeoutSeconds ?? this._defaultTimeoutSeconds) * 1000;
+  public createOtpRetriever(
+    bankName: string,
+    timeoutSeconds: number = this._defaultTimeoutSeconds,
+  ): () => Promise<string> {
+    const ttlMs = timeoutSeconds * 1000;
     return async () => {
       const request = this.store.create(bankName, ttlMs);
       getLogger().info(`  🔐 Waiting for app OTP for ${bankName}...`);

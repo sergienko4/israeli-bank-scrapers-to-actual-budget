@@ -33,7 +33,7 @@ const TELEGRAM_NOTIFIER_FACTORY: INotifierFactory = {
   create(config: INotificationConfig): INotifier {
     const telegram = config.telegram;
     if (!telegram) throw new TypeError('TelegramNotifierFactory.create called without telegram block');
-    return new TelegramNotifier(telegram, config.maxTransactions);
+    return new TelegramNotifier(telegram, config.maxTransactions ?? undefined);
   },
   /**
    * Returns the log line printed when this notifier is registered.

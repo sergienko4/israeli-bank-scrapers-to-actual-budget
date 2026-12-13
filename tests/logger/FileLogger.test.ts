@@ -129,6 +129,22 @@ describe('FileLogger', () => {
     expect(entry.count).toBe(5);
   });
 
+  it('adds no context fields to a message logged without context', async () => {
+    process.env.LOG_LEVEL = 'debug';
+    const logger = new FileLogger(testDir);
+    logger.info('empty context', {});
+    logger.debug('no context');
+    logger.info('no context');
+    logger.warn('no context');
+    logger.error('no context');
+    const lines = await waitFor(() => {
+      const complete = readLogContent().split('\n').slice(0, -1);
+      return complete.length === 5 ? complete : undefined;
+    }, 'all five log lines to be written');
+    const [emptyKeys, ...omittedKeys] = lines.map((line) => Object.keys(JSON.parse(line)));
+    expect(omittedKeys).toEqual([emptyKeys, emptyKeys, emptyKeys, emptyKeys]);
+  });
+
   it('redacts sensitive fields', async () => {
     const logger = new FileLogger(testDir);
     logger.info('login', { password: TEST_CREDENTIAL });

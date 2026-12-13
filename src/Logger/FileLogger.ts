@@ -28,8 +28,8 @@ export default class FileLogger implements ILogger {
    * @param message - The message text.
    * @param context - Optional structured key-value context.
    */
-  public debug(message: string, context?: LogContext): void {
-    this._pinoLogger.debug(context ?? EMPTY, message);
+  public debug(message: string, context: LogContext = EMPTY): void {
+    this._pinoLogger.debug(context, message);
   }
 
   /**
@@ -37,8 +37,8 @@ export default class FileLogger implements ILogger {
    * @param message - The message text.
    * @param context - Optional structured key-value context.
    */
-  public info(message: string, context?: LogContext): void {
-    this._pinoLogger.info(context ?? EMPTY, message);
+  public info(message: string, context: LogContext = EMPTY): void {
+    this._pinoLogger.info(context, message);
   }
 
   /**
@@ -46,8 +46,8 @@ export default class FileLogger implements ILogger {
    * @param message - The message text.
    * @param context - Optional structured key-value context.
    */
-  public warn(message: string, context?: LogContext): void {
-    this._pinoLogger.warn(context ?? EMPTY, message);
+  public warn(message: string, context: LogContext = EMPTY): void {
+    this._pinoLogger.warn(context, message);
   }
 
   /**
@@ -55,7 +55,7 @@ export default class FileLogger implements ILogger {
    * @param message - The message text.
    * @param context - Optional structured key-value context.
    */
-  public error(message: string, context?: LogContext): void {
-    this._pinoLogger.error(context ?? EMPTY, message);
+  public error(message: string, context: LogContext = EMPTY): void {
+    this._pinoLogger.error(context, message);
   }
 }
