@@ -55,7 +55,8 @@ export function buildOtpRetriever(params: IOtpRetrieverParams): IOptionalOtpRetr
   const isRetrieverNeeded = needsOtpRetriever(params, hasPrompter);
   if (!params.prompter || !isRetrieverNeeded) return noRetriever;
   params.logger.info(`  🔐 2FA enabled for ${params.bankId} (via Telegram)`);
-  return params.prompter.createOtpRetriever(params.bankId, params.bankConfig.twoFactorTimeout);
+  const timeoutSeconds = params.bankConfig.twoFactorTimeout ?? undefined;
+  return params.prompter.createOtpRetriever(params.bankId, timeoutSeconds);
 }
 
 /**

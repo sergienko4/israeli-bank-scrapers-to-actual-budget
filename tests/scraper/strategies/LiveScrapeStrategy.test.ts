@@ -106,6 +106,23 @@ function shippedStrategy(
 }
 
 /**
+ * Constructs a LiveScrapeStrategy whose 2FA prompter is the given factory.
+ * @param createOtpRetriever - Factory the strategy asks for each OTP retriever.
+ * @returns LiveScrapeStrategy with that prompter configured.
+ */
+function promptingStrategy(
+  createOtpRetriever: ITwoFactorPrompter['createOtpRetriever'],
+): LiveScrapeStrategy {
+  return new LiveScrapeStrategy({
+    config: fakeImporterConfig(),
+    retryStrategy, noRetryStrategy, timeoutWrapper,
+    twoFactorPrompter: { createOtpRetriever },
+    notificationService: notificationService as never,
+    bankTokens: makeStore().store, refusedTokens: makeRefusals(),
+  });
+}
+
+/**
  * Builds a minimal IBankScrapeStrategyOpts for LiveScrapeStrategy tests.
  * @param overrides - Optional bank-config overrides for the scrape.
  * @returns Opts object suitable for strategy.scrape().
@@ -440,18 +457,28 @@ describe('LiveScrapeStrategy', () => {
   it('attaches OTP retriever even when otpLongTermToken is set (cold-fallback)', async () => {
     mockScraper.scrape.mockResolvedValue({ success: true, accounts: [] });
     const createOtpRetriever = vi.fn(() => async () => '123456');
-    const twoFactorPrompter: ITwoFactorPrompter = { createOtpRetriever };
-    const strategy = new LiveScrapeStrategy({
-      config: fakeImporterConfig(),
-      retryStrategy, noRetryStrategy, timeoutWrapper,
-      twoFactorPrompter,
-      notificationService: notificationService as never,
-      bankTokens: makeStore().store, refusedTokens: makeRefusals(),
-    });
-    await strategy.scrape(makeOpts({
+    await promptingStrategy(createOtpRetriever).scrape(makeOpts({
       twoFactorAuth: true, otpLongTermToken: 'placeholder-not-a-jwt',
     }));
     expect(createOtpRetriever).toHaveBeenCalledWith('discount', undefined);
+  });
+
+  it('treats a null twoFactorTimeout in config as unset', async () => {
+    mockScraper.scrape.mockResolvedValue({ success: true, accounts: [] });
+    const createOtpRetriever = vi.fn(() => async () => '123456');
+    await promptingStrategy(createOtpRetriever).scrape(makeOpts({
+      twoFactorAuth: true, twoFactorTimeout: null,
+    }));
+    expect(createOtpRetriever).toHaveBeenCalledWith('discount', undefined);
+  });
+
+  it('passes a configured twoFactorTimeout to the prompter', async () => {
+    mockScraper.scrape.mockResolvedValue({ success: true, accounts: [] });
+    const createOtpRetriever = vi.fn(() => async () => '123456');
+    await promptingStrategy(createOtpRetriever).scrape(makeOpts({
+      twoFactorAuth: true, twoFactorTimeout: 120,
+    }));
+    expect(createOtpRetriever).toHaveBeenCalledWith('discount', 120);
   });
 
   describe('terminal landing failures', () => {
