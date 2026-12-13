@@ -110,9 +110,9 @@ With `twoFactorAuth: false` the run cannot ask for a code and fails with
 
 ## "The scraper hid the real reason behind its one-SMS-login limit"
 
-**Symptom:** a OneZero, PayBox or Hapoalim import fails with `already spent
-its one cold login`, often with no SMS code asked for. The log and Telegram
-add `The login failed, and the scraper hid the real reason behind its
+**Symptom:** a OneZero or PayBox import fails with `already spent its one
+cold login`, often with no SMS code asked for. The log and Telegram add
+`The login failed, and the scraper hid the real reason behind its
 one-SMS-login limit`.
 
 **Cause:** the run sent a long-term token, and the login failed. The bank
@@ -125,13 +125,13 @@ accepted, removes it from `bank-tokens.json` when it was the saved one, and
 warns `The stored long-term token for <key> was not accepted; it is retired,
 so the next run logs in without it` (`configured` for an `otpLongTermToken`).
 The next run skips that token. Unless `otpLongTermToken` holds a different
-usable token, it sends none, so it logs in with SMS (Hapoalim can ask for two
-codes) and saves the new token, or fails with the bank's real error. The
-importer cannot see the first failure, so it may retire a token that was still
-valid; that may cost one SMS login. No other `banks` entry sends a retired
-token either, while the importer keeps its record (the last 8 per entry).
-Deleting `bank-tokens.refused.json` lets a retired token be sent again; a copy
-that cannot be read in full lets only a token saved for the entry's login be
+usable token, it sends none, so it asks for one SMS code and saves the new
+token, or fails with the bank's real error. The importer cannot see the first
+failure, so it may retire a token that was still valid; that may cost one SMS
+login. No other `banks` entry sends a retired token either, while the
+importer keeps its record (the last 8 per entry). Deleting
+`bank-tokens.refused.json` lets a retired token be sent again; a copy that
+cannot be read in full lets only a token saved for the entry's login be
 sent again.
 
 **Fix:** keep `twoFactorAuth: true` and run the import again. With it off,

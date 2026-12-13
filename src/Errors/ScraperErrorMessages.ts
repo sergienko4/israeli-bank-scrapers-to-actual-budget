@@ -188,9 +188,9 @@ export const UPSTREAM_FAILURE_SIGNATURES: readonly IFailureSignature[] = [
       message: 'The login failed, and the scraper hid the real reason behind its '
         + 'one-SMS-login limit',
       action: 'The importer tries to retire any long-term token this run sent, so the '
-        + 'next run logs in without it and either asks for an SMS code (Hapoalim can ask '
-        + 'for two) or shows the real reason. If this repeats, remove otpLongTermToken for '
-        + 'this bank and keep twoFactorAuth on',
+        + 'next run logs in without it and either asks for one SMS code or shows the real '
+        + 'reason. If this repeats, remove otpLongTermToken for this bank and keep '
+        + 'twoFactorAuth on',
     },
   },
   {

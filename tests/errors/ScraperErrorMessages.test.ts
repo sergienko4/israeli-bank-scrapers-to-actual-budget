@@ -164,9 +164,9 @@ describe('ScraperErrorMessages', () => {
   describe('one SMS login per scrape (scraper 8.7.3)', () => {
     const BUDGET_ADVICE = 'The login failed, and the scraper hid the real reason behind '
       + 'its one-SMS-login limit. The importer tries to retire any long-term token this run '
-      + 'sent, so the next run logs in without it and either asks for an SMS code (Hapoalim '
-      + 'can ask for two) or shows the real reason. If this repeats, remove otpLongTermToken '
-      + 'for this bank and keep twoFactorAuth on.';
+      + 'sent, so the next run logs in without it and either asks for one SMS code or shows '
+      + 'the real reason. If this repeats, remove otpLongTermToken for this bank and keep '
+      + 'twoFactorAuth on.';
     const GENERIC_ADVICE = 'Scraping failed unexpectedly. '
       + 'Bank website may have changed — check for scraper updates.';
 
