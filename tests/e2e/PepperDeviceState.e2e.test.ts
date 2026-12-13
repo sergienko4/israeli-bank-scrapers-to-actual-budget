@@ -411,5 +411,8 @@ describe('E2E: Pepper device login', () => {
     expect(runs.map((run) => run.result.success)).toEqual([true, true]);
     expect(sentStates).toEqual([undefined, firstState, undefined]);
     expect(storedUnder('beinleumi-device:beinleumi')).toBe(secondState);
+    expect(warningsOf(runs[1])).toContain(
+      'Removed the beinleumi device state for beinleumi-device:beinleumi; enrolling the device again may ask for an SMS code',
+    );
   });
 });

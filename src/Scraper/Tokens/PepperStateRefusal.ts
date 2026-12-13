@@ -141,14 +141,18 @@ function keepAfterRefusedPassword(params: IAuthFlowCaptureParams): boolean {
 }
 
 /**
- * Describes what the next run will do after a dead device state is removed.
+ * Says how a bank recovers after its dead device state is removed.
+ *
+ * <p>No Pepper attempt follows the removal in the same run, so Pepper's next
+ * run enrolls. A FIBI bank enrolls in its own run's retry after a wrong code,
+ * or in the next run otherwise, so its hint names no run.
  * @param companyType - Provider company id of the bank being scraped.
  * @returns Recovery hint matching the bank's enrollment flow.
  */
-function nextRunHint(companyType: string): string {
+function recoveryHint(companyType: string): string {
   return isPepper(companyType)
     ? 'the next run asks for one SMS code'
-    : 'the next run can enroll the device again and may ask for an SMS code';
+    : 'enrolling the device again may ask for an SMS code';
 }
 
 /**
@@ -166,7 +170,7 @@ function removeDeadState(params: IAuthFlowCaptureParams): boolean {
   const { storeKey, companyType, logger } = params;
   const label = deviceBankLabel(companyType);
   logger.warn(
-    `  ⚠️  Removed the ${label} device state for ${storeKey}; ${nextRunHint(companyType)}`,
+    `  ⚠️  Removed the ${label} device state for ${storeKey}; ${recoveryHint(companyType)}`,
   );
   return true;
 }

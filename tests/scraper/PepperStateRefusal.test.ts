@@ -405,7 +405,7 @@ describe('forgetRefusedState', () => {
       expect(linesLogged(logger)).toEqual([[
         'warn',
         `  ⚠️  Removed the beinleumi device state for ${fibiKey}; `
-        + 'the next run can enroll the device again and may ask for an SMS code',
+        + 'enrolling the device again may ask for an SMS code',
       ]]);
     });
 
