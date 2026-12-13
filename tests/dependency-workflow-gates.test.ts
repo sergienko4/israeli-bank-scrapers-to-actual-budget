@@ -240,6 +240,12 @@ interface IPaged {
   readonly fakePages: readonly unknown[];
 }
 
+/** Fields of a Dependabot `updates` entry this suite reads. */
+interface IDependabotUpdate {
+  readonly 'package-ecosystem': string;
+  readonly cooldown?: Readonly<Record<string, unknown>>;
+}
+
 let bin = '';
 let work = '';
 
@@ -544,6 +550,15 @@ function dependabotCommit(sha: string, message: string): Record<string, unknown>
       verification: { verified: true, reason: 'valid' },
     },
   };
+}
+
+/**
+ * Reads the update entries of the Dependabot config.
+ * @returns Each entry under `updates` in `.github/dependabot.yml`.
+ */
+function dependabotUpdates(): readonly IDependabotUpdate[] {
+  const config = readFileSync(join(ROOT, '.github/dependabot.yml'), 'utf8');
+  return (parse(config) as { updates: IDependabotUpdate[] }).updates;
 }
 
 describe.skipIf(!CAN_RUN)('lockfile refresh summary', () => {
@@ -1219,14 +1234,21 @@ describe.skipIf(!CAN_RUN)('lockfile refresh release-age window', () => {
   });
 });
 
-describe('Dependabot npm cooldown', () => {
-  it("holds version updates to the lockfile writers' release-age window and exemption", () => {
-    const config = parse(readFileSync(join(ROOT, '.github/dependabot.yml'), 'utf8')) as {
-      updates: { 'package-ecosystem': string; cooldown?: unknown }[];
-    };
-    const npm = config.updates.find((update) => update['package-ecosystem'] === 'npm');
+describe('Dependabot cooldown', () => {
+  it("holds npm version updates to the lockfile writers' release-age window and exemption", () => {
+    const npm = dependabotUpdates().find((update) => update['package-ecosystem'] === 'npm');
 
     expect(npm?.cooldown).toEqual({ 'default-days': MIN_RELEASE_AGE_DAYS, exclude: [ALWAYS_AGE_EXEMPT] });
+  });
+
+  it('sets a default-days of at least 1 in every cooldown block', () => {
+    // Dependabot's npm job read an exclude-only block as default-days 0, not the documented 3.
+    const withoutWindow = dependabotUpdates().filter(({ cooldown }) => {
+      const days = cooldown?.['default-days'];
+      return cooldown !== undefined && !(typeof days === 'number' && days >= 1);
+    });
+
+    expect(withoutWindow.map((update) => update['package-ecosystem'])).toEqual([]);
   });
 });
 
