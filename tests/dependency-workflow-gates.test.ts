@@ -1219,6 +1219,17 @@ describe.skipIf(!CAN_RUN)('lockfile refresh release-age window', () => {
   });
 });
 
+describe('Dependabot npm cooldown', () => {
+  it("holds version updates to the lockfile writers' release-age window and exemption", () => {
+    const config = parse(readFileSync(join(ROOT, '.github/dependabot.yml'), 'utf8')) as {
+      updates: { 'package-ecosystem': string; cooldown?: unknown }[];
+    };
+    const npm = config.updates.find((update) => update['package-ecosystem'] === 'npm');
+
+    expect(npm?.cooldown).toEqual({ 'default-days': MIN_RELEASE_AGE_DAYS, exclude: [ALWAYS_AGE_EXEMPT] });
+  });
+});
+
 describe.skipIf(!CAN_RUN)('lockfile refresh override floors', () => {
   const step = stepOf(REFRESH, 'refresh', 'floors');
   const floor = { package: 're2js', floor: '^2.8.7', kind: 'in-line', ghsas: ['GHSA-gg6h-894w-4m9c'] };
