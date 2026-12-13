@@ -87,8 +87,7 @@ async function runWithOtpRetry(
 /**
  * Ends an API-direct bank's run on a rejected code, without asking for another.
  *
- * An API-direct bank sends one SMS code per run. A retry would be a new login,
- * and a new login sends a second SMS.
+ * A retry would be a new login, and a new login sends another SMS.
  * @param deps - Strategy dependencies exposing the notifier.
  * @param scrapeOpts - Resolved scrape options for the current bank.
  * @param rejected - The attempt's INVALID_OTP result.

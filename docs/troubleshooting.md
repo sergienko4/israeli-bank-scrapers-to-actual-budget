@@ -68,8 +68,9 @@ Yahav, Visa Cal, Isracard or Amex, the log shows
 says the code was rejected.
 
 **Cause:** the bank refused the code, for example because of a typo or because
-it expired. For these banks the importer asks for at most one code per run, so
-it does not ask again. Other banks still ask for a fresh code in the same run.
+it expired. For these banks the importer does not ask again after a refused
+code, since a retry would be a new login that sends another SMS. Other banks
+still ask for a fresh code in the same run.
 
 **Fix:** run the import again and enter the new code.
 
