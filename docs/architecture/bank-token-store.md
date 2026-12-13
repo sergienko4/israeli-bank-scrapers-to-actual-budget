@@ -68,8 +68,8 @@ The key is `<bankId>:<config entry name>`: the registry's bank id, then the
 name of the `banks` entry the scrape came from. The registry trims entry
 names and matches them case-insensitively, so `oneZero`, `onezero` and
 `oneZero` followed by a space are one bank but three accounts, and get three
-keys. Renaming an entry orphans its token, which costs one SMS. A blank or
-missing entry name falls back to `bankId` alone.
+keys. Renaming an entry orphans its token, which costs one SMS login. A blank
+or missing entry name falls back to `bankId` alone.
 
 Pepper and the FIBI banks keep their device state under
 `<bankId>-device:<config entry name>` instead, such as
@@ -81,7 +81,7 @@ the file, unsent; see
 
 The entry name is used verbatim, and the key is stored verbatim: normalising
 either would put two accounts on one entry, and because each mint revokes the
-previous token, both would then need an SMS on every run.
+previous token, both would then need an SMS login on every run.
 
 `login` is the fingerprint of the login that minted the token
 (`src/Scraper/Tokens/LoginFingerprint.ts`): SHA-256, as 64 lowercase hex
@@ -112,8 +112,9 @@ account:
 ```
 
 - The whole record `{token, capturedAt, login}` is sealed. The login
-  fingerprint is an unsalted hash of a phone number or email, so it would give
-  the login away. The store key stays plain, because it addresses the entry.
+  fingerprint is an unsalted hash of the entry's login, such as its email,
+  phone number or user code, so it would give the login away. The store key
+  stays plain, because it addresses the entry.
 - The cipher is the config file's: AES-256-GCM, with the key from
   PBKDF2-SHA512 at 100,000 iterations (`src/Config/ConfigEncryption.ts`). The
   salt is 32 bytes and the IV and tag 16 each; a record with any other size is
@@ -131,7 +132,7 @@ the records before it checks them, and seals them before a write reaches
 seal that fails refuses the write and leaves the file as it was.
 
 A record that does not open is an unusable entry, like any other damage: that
-account logs in with one SMS, the file is not intact, and the next write
+account logs in with SMS, the file is not intact, and the next write
 quarantines it. That covers a changed password, an edited record and a record
 moved under another key. A record that does not match the password setting
 fails closed in the same way:
@@ -144,8 +145,8 @@ fails closed in the same way:
 | None | Sealed | Unusable |
 | None | Plain text | The record |
 
-So turning the password on, turning it off or changing it costs one SMS per
-account, once. The store rewrites the file only when it saves a token, so a
+So turning the password on, turning it off or changing it costs one SMS login
+per account, once. The store rewrites the file only when it saves a token, so a
 plain-text file stays at `bank-tokens.json` until then, and after that as
 `bank-tokens.json.quarantined-*`, because a quarantine renames the file rather
 than rewriting it. Its tokens are unusable under the password either way, so
@@ -324,9 +325,9 @@ The order is:
 
 1. the entry's stored token, when it is bound to this attempt's login (INFO
    `Using the stored long-term token for <key>`). When it is bound to another
-   login, the entry's email or phone number changed since it was minted: no
-   token is sent, and the configured one is not consulted either, since it is
-   at least as old (INFO). When it was [retired](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/architecture/bank-token-store.md#refused-tokens), a WARN, and
+   login, the entry's login changed since it was minted, such as its email,
+   phone number or user code: no token is sent, and the configured one is not
+   consulted either, since it is at least as old (INFO). When it was [retired](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/architecture/bank-token-store.md#refused-tokens), a WARN, and
    the attempt goes on to step 2 as if the store held none;
 2. when the store holds none for the entry, the configured
    `otpLongTermToken`, only if it is non-blank text, the file is intact,
@@ -473,10 +474,11 @@ Beinleumi,
 Every other failure keeps it silently, including a flow failure of any other
 type, such as `GENERIC`, `TIMEOUT`, `ACCOUNT_BLOCKED` or `CHANGE_PASSWORD`. A
 removal warns
-`Removed the beinleumi device state for <key>; the next run can enroll the device again and may ask for an SMS code`.
+`Removed the beinleumi device state for <key>; enrolling the device again may ask for an SMS code`.
 `tests/scraper/PepperStateRefusal.test.ts` pins these verdicts. A FIBI bank is
 not API-direct, so after `INVALID_OTP` its run retries once with a new code;
-with the state removed, that retry enrolls the device again.
+with the state removed, that retry enrolls the device again, as
+`tests/e2e/PepperDeviceState.e2e.test.ts` pins.
 
 ## Refused tokens
 
@@ -535,8 +537,9 @@ the token's source and digest, never the token. Then:
    its cause first. The scrape's result is returned unchanged.
 
 A token that was still valid, and failed only on a passing error, is retired
-too. That can cost one SMS on the next run, which mints a new token. Pepper
-and the FIBI banks send no long-term token, so nothing is retired for them.
+too. That can cost an SMS login on the next run, which mints a new token.
+Pepper and the FIBI banks send no long-term token, so nothing is retired for
+them.
 
 **Reading.** The resolver reads every entry's refusals once per attempt, and
 checks the stored and the configured token against that one snapshot; see
@@ -558,7 +561,7 @@ A damaged or unreadable registry splits by whose the token is:
   is the one doubt that fails open. For such a token the registry is a
   negative cache, not a check on who may log in: sending a retired one by
   mistake may repeat the original failure. Failing closed would send no
-  token at all, which costs an SMS on every run, or fails the run when
+  token at all, which costs an SMS login on every run, or fails the run when
   `twoFactorAuth` is off;
 - **a configured token `loginOf` binds to no login** is not sent, with a
   WARN (`The configured long-term token for <key> is not saved for this
@@ -574,14 +577,14 @@ again, by any entry.
 
 One writer is assumed. Two importers sharing one file can lose an update: the
 losing account keeps its previous token, the bank rejects it, and the next
-cold login re-mints it for the cost of one SMS. No lock is taken, because a
-lock that could wedge a scheduled scrape would cost more than that.
+cold login re-mints it for the cost of one SMS login. No lock is taken,
+because a lock that could wedge a scheduled scrape would cost more than that.
 
 Keep one config entry per bank login. Entries are scraped one after another
 and each is stored under its own key, so a login abandoned by one entry never
 overwrites another entry's token. Two entries that log in to the same account
 are the exception: each login revokes the token the other stored, with or
-without a timeout, so both need an SMS on every run.
+without a timeout, so both need an SMS login on every run.
 
 Sealing hides the tokens, but it cannot catch every change to the file. GCM
 detects an edited record, not a deleted one, nor an older record of the same

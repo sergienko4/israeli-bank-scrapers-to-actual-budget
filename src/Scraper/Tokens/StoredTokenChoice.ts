@@ -123,9 +123,9 @@ function readView(params: ITokenChoiceParams): Procedure<ITokenView> {
 /**
  * Says at INFO that the stored token is for another login, so none is sent.
  *
- * <p>The entry's email or phone has changed since the token was minted. That
- * token must not be sent for this login, and neither may the configured one,
- * which is at least as old.
+ * <p>The entry's login has changed since the token was minted, such as its
+ * email, phone number or user code. That token must not be sent for this
+ * login, and neither may the configured one, which is at least as old.
  * @param params - Attempt parameters carrying the logger and key.
  * @returns A choice with source `none`.
  */

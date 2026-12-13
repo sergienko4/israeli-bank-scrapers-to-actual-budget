@@ -225,8 +225,8 @@ describe('LiveScrapeStrategy', () => {
   });
 
   /**
-   * An API-direct bank sends one SMS code per run, so a rejected code ends
-   * that bank's run instead of starting a second login for a new code.
+   * For an API-direct bank a retry would be a new login, which sends another
+   * SMS, so a rejected code ends that bank's run without asking for another.
    */
   describe.each(API_DIRECT_BANKS)('INVALID_OTP from $name', (bank: IApiDirectBank) => {
     /**

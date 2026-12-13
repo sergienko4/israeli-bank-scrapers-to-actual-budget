@@ -1,8 +1,8 @@
 /**
  * Seals long-term bank tokens at rest under the config password.
  *
- * <p>Each record is sealed on its own, so one damaged record costs one
- * account an SMS rather than every account. A write seals every record under
+ * <p>Each record is sealed on its own, so one damaged record costs one account
+ * an SMS login rather than every account. A write seals every record under
  * one fresh salt, and a read derives one key, for the salt of the file's first
  * sealed record: a hand-edited file holding many salts still costs a read one
  * derivation (about 75 ms). The store key is authenticated with each record,
