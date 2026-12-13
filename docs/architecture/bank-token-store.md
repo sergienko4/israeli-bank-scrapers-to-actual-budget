@@ -498,7 +498,7 @@ file, with the same owner-only mode, atomic writes, quarantine and size cap.
 
 ```json
 {
-  "onezero:oneZero": ["9c1e…", "04ab…"]
+  "paybox:payBox": ["9c1e…", "04ab…"]
 }
 ```
 
@@ -529,15 +529,25 @@ pattern is shared with the error advice in `ScraperErrorMessages.ts`. The watch
 carries the token's source and digest, never the token. Then:
 
 1. `refuse(storeKey, digest)` records the digest;
-2. for a stored token, [`removeMatching`](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/architecture/bank-token-store.md#removing) removes it, unless the
-   entry now holds a token minted since the attempt read the store;
+2. [`removeMatching`](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/architecture/bank-token-store.md#removing) removes the entry's saved token
+   when its digest is the one sent, whether that token came from the store or
+   from `otpLongTermToken`, so a token minted since the attempt read the store
+   is kept;
 3. a WARN says the token is retired, or, when step 1 failed, that it could not
    be retired and to remove `otpLongTermToken`. Any store failure warns with
    its cause first. The scrape's result is returned unchanged.
 
+`settleToken` then calls `retireCapturedToken` for the token the attempt's
+login published, when the same refusal ended the attempt and that token is
+not the one sent. PayBox re-wraps a warm session into a new envelope on every
+login, so the saved copy has a digest step 2 cannot match, and a token a cold
+login minted is dead too once the bank refuses its session. Steps 1 and 2 run
+for that token's digest; only a failed store step warns.
+
 No other failure retires a token: after a passing error, such as a timeout or
-a rate limit, the next run sends the same token again. Pepper and the FIBI
-banks send no long-term token, so nothing is retired for them.
+a rate limit, the next run sends the same token again. Only PayBox reports
+this refusal, so only a PayBox token is retired; Pepper and the FIBI banks
+send no long-term token at all.
 
 **Reading.** The resolver reads every entry's refusals once per attempt, and
 checks the stored and the configured token against that one snapshot; see
