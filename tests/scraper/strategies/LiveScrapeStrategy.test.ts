@@ -337,30 +337,29 @@ describe('LiveScrapeStrategy', () => {
   });
 
   /**
-   * A stored long-term token that leaves upstream needing a second cold login
-   * fails every run that sends it, so the run that proves it retires it and
-   * the next run logs in with an SMS code.
+   * A stored long-term token whose session the bank revoked fails every run
+   * that sends it at the first data call, so the run that proves it retires
+   * it and the next run logs in with an SMS code.
    */
-  describe('a long-term token upstream cannot log in with', () => {
-    const oneZero = API_DIRECT_BANKS.find((bank) => bank.bankId === 'onezero');
-    const budgetSpent = {
+  describe('a long-term token whose session the bank revoked', () => {
+    const payBox = API_DIRECT_BANKS.find((bank) => bank.bankId === 'paybox');
+    const sessionRefused = {
       success: false, errorType: 'GENERIC',
-      errorMessage: 'this scrape has already spent its one cold login; '
-        + 'the session cannot be re-minted in-run \u2014 start a new scrape',
+      errorMessage: 'getKey missing key material (code=404 keys=[code,message])',
     };
 
     it('is retired, so the next run logs in without it', async () => {
-      if (oneZero === undefined) throw new Error('OneZero is not an API-direct bank');
+      if (payBox === undefined) throw new Error('PayBox is not an API-direct bank');
       const { store, fileSystem } = makeStore();
       const strategy = makeStrategy(store, makeRefusals(fileSystem));
-      const bankConfig = apiDirectEntry(oneZero);
-      const login = loginFingerprint(oneZero.companyType, bankConfig);
+      const bankConfig = apiDirectEntry(payBox);
+      const login = loginFingerprint(payBox.companyType, bankConfig);
       if (!login.success) throw new Error(login.message);
       const token = fakeToken();
-      store.write('onezero:primary', token, login.data);
-      mockScraper.scrape.mockResolvedValueOnce(budgetSpent).mockResolvedValueOnce({ success: true, accounts: [] });
+      store.write('paybox:primary', token, login.data);
+      mockScraper.scrape.mockResolvedValueOnce(sessionRefused).mockResolvedValueOnce({ success: true, accounts: [] });
       const opts = {
-        bankId: 'onezero', companyType: oneZero.companyType as CompanyTypes, accountKey: 'primary',
+        bankId: 'paybox', companyType: payBox.companyType as CompanyTypes, accountKey: 'primary',
         bankConfig, startDate: new Date(), logger, otpRetriever: () => Promise.resolve(faker.string.numeric(6)),
       };
 
@@ -369,7 +368,7 @@ describe('LiveScrapeStrategy', () => {
 
       const sent = vi.mocked(buildCredentials).mock.calls.map(([config]) => config.otpLongTermToken);
       expect(sent).toEqual([token, undefined]);
-      expect(logger.warn).toHaveBeenCalledWith('  ⚠️  The stored long-term token for onezero:primary '
+      expect(logger.warn).toHaveBeenCalledWith('  ⚠️  The stored long-term token for paybox:primary '
         + 'was not accepted; it is retired, so the next run logs in without it');
     });
   });
