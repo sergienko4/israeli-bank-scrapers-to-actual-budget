@@ -9,6 +9,7 @@ import {
   CREDENTIAL_SPECS,
 } from '../../src/Config/ConfigLoaderValidator.js';
 import { isFail } from '../../src/Types/ProcedureHelpers.js';
+import type { IBankConfig } from '../../src/Types/Index.js';
 import {
   fakeUuid,
   fakeImporterConfig,
@@ -271,6 +272,13 @@ describe('validateBank', () => {
     const config = fakeBankConfig({ daysBack: 50, startDate: undefined, twoFactorTimeout: 0 });
     const result = validateBank('discount', config);
     expect(isFail(result) && result.message).toContain('"daysBack" must be an integer between 1 and 30');
+  });
+
+  it('reports a bad twoFactorTimeout before a bad twoFactorAuth', () => {
+    const twoFactorAuth: unknown = 'yes';
+    const config = { ...fakeBankConfig({ twoFactorTimeout: 0 }), twoFactorAuth } as IBankConfig;
+    const result = validateBank('discount', config);
+    expect(isFail(result) && result.message).toContain('"twoFactorTimeout" must be an integer between 1 and 600');
   });
 
   it('throws when no targets are configured', () => {

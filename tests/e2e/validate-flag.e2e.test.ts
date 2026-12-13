@@ -102,6 +102,24 @@ describe.runIf(hasDockerImage())('--validate flag E2E', () => {
     expect(result.exitCode).toBe(1);
   });
 
+  it('exits 1 and reports a twoFactorAuth of 1', () => {
+    const config = makeValidateConfig({
+      discount: {
+        id: '123', password: TEST_CREDENTIAL, num: 'ABC', daysBack: 7, twoFactorAuth: 1,
+        targets: [{ actualAccountId: VALID_UUID, reconcile: false, accounts: 'all' }],
+      },
+    });
+    const configPath = writeTempConfig('validate-bad-2fa-auth', config);
+    temp.track(configPath);
+
+    const result = runImporterDocker({ configPath, nodeArgs: ['--validate'] });
+
+    expect(result.output).toContain(
+      '[FAIL] discount: "twoFactorAuth" must be true or false. Got: number',
+    );
+    expect(result.exitCode).toBe(1);
+  });
+
   it('shows warning when no daysBack/startDate set', () => {
     const config = makeValidateConfig({
       leumi: {

@@ -9,11 +9,11 @@ the new image.
 
 ---
 
-## 1.46.1 — Removed settings and a checked 2FA timeout
+## 1.46.1 — Removed settings and checked 2FA settings
 
 **Affects:** configs that set `proxy` or the `PROXY_SERVER` environment
-variable, and configs that set a bank's `twoFactorTimeout`. Each section below
-names who it affects.
+variable, and configs that set a bank's `twoFactorTimeout` or `twoFactorAuth`.
+Each section below names who it affects.
 
 ### Settings that have no effect are removed
 
@@ -62,6 +62,30 @@ without quotes, or delete the line to wait 300 seconds.
 **Rollback:** 1.46.0 accepts any value. A whole number from 1 to 600 works
 there unchanged, but `null` ends a Telegram 2FA wait at once, so delete the
 line instead.
+
+### `twoFactorAuth` must be `true` or `false`
+
+**Affects:** configs that set a bank's `twoFactorAuth` to anything other than
+`true` or `false`, such as `"false"` in quotes. Leaving it out, or setting it
+to `null`, means off.
+
+Any value used to be accepted, and the importer read it two ways. The 2FA
+prompt and the retry rule treated values such as `"false"`, `"no"` or `1` as
+on, so `"false"` turned 2FA on: the run asked for the bank's code and did not
+retry a failed attempt. The startup warning about a group chat with no
+`allowedUserIds`, where the bot ignores every 2FA reply, treated anything but
+`true` as off, so it could stay silent while the run waited for a reply. Now
+any value other than `true`, `false` or `null` stops the importer from
+starting, fails `--validate`, and cannot be saved in the portal. The message
+names the bank and shows only the type of the value.
+
+**What to do:** write `true` or `false` without quotes, or delete the line to
+turn 2FA off. In the portal, the **Two-factor auth** box writes `true` or
+`false` only when you click it, so click it, set it the way you want, and
+save.
+
+**Rollback:** 1.46.0 accepts any value. `true` and `false` work there
+unchanged.
 
 ---
 
