@@ -84,6 +84,24 @@ describe.runIf(hasDockerImage())('--validate flag E2E', () => {
     expect(result.exitCode).toBe(1);
   });
 
+  it('exits 1 and reports a twoFactorTimeout of 0', () => {
+    const config = makeValidateConfig({
+      discount: {
+        id: '123', password: TEST_CREDENTIAL, num: 'ABC', daysBack: 7, twoFactorTimeout: 0,
+        targets: [{ actualAccountId: VALID_UUID, reconcile: false, accounts: 'all' }],
+      },
+    });
+    const configPath = writeTempConfig('validate-bad-2fa-timeout', config);
+    temp.track(configPath);
+
+    const result = runImporterDocker({ configPath, nodeArgs: ['--validate'] });
+
+    expect(result.output).toContain(
+      '[FAIL] discount: "twoFactorTimeout" must be an integer between 1 and 600. Got: 0',
+    );
+    expect(result.exitCode).toBe(1);
+  });
+
   it('shows warning when no daysBack/startDate set', () => {
     const config = makeValidateConfig({
       leumi: {

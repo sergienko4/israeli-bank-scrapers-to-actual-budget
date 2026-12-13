@@ -94,7 +94,7 @@ Any bank that shows an SMS verification screen supports `twoFactorAuth`. The Tel
 | Option | Default | Description |
 |--------|---------|-------------|
 | `twoFactorAuth` | `false` | Enable 2FA flow for this bank |
-| `twoFactorTimeout` | `300` | Seconds to wait for OTP reply before failing |
+| `twoFactorTimeout` | `300` | Seconds to wait for the OTP reply before failing. Range: `1`–`600` whole seconds, because each scrape attempt stops after 10 minutes |
 | `otpLongTermToken` | — | Optional (OneZero, PayBox, Hapoalim, Yahav, Visa Cal, Isracard and Amex; Pepper, Beinleumi, Massad, Otsar Hahayal and Pagi ignore it and warn). The importer saves and reuses the long-term token by itself; set this only to bring one from another install. See [Long-term token](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/configuration/banks.md#long-term-token) |
 
 For automated handling, see [OTP auto-forward](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/OTP-AUTOFORWARD.md).
