@@ -474,7 +474,9 @@ Every other failure keeps it silently, including a flow failure of any other
 type, such as `GENERIC`, `TIMEOUT`, `ACCOUNT_BLOCKED` or `CHANGE_PASSWORD`. A
 removal warns
 `Removed the beinleumi device state for <key>; the next run can enroll the device again and may ask for an SMS code`.
-`tests/scraper/PepperStateRefusal.test.ts` pins these verdicts.
+`tests/scraper/PepperStateRefusal.test.ts` pins these verdicts. A FIBI bank is
+not API-direct, so after `INVALID_OTP` its run retries once with a new code;
+with the state removed, that retry enrolls the device again.
 
 ## Refused tokens
 

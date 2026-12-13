@@ -29,8 +29,9 @@
  * <p>A FIBI bank's state is removed on the same rejected contents, and on a
  * device-memory flow failure (`persistent auth failed: flow`) whose error type
  * shows the remembered device fell back to OTP: no OTP retriever, or a wrong
- * code. The next run can then enroll again. A refused password keeps the state
- * and warns to check the password; any other error type may pass.
+ * code. After a wrong code the run's own retry enrolls again; after a missing
+ * retriever the next run can. A refused password keeps the state and warns to
+ * check the password; any other error type may pass.
  */
 
 import { type IScraperScrapingResult, ScraperErrorTypes } from '@sergienko4/israeli-bank-scrapers';

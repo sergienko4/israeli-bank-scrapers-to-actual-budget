@@ -45,7 +45,7 @@ type ProviderScraper = ILiveProviderScraper;
  * @param scrapeOpts - Resolved scrape options for the current bank.
  * @returns Configured provider scraper and credentials, the watches on the
  *   token and device state they carry, and whether its login callback stores
- *   a durable token.
+ *   any durable token the login mints.
  */
 export function initScrape(deps: LiveDeps, scrapeOpts: LiveOpts): IInitializedLiveScrape {
   const retriever = resolveOtpRetriever(deps, scrapeOpts);
@@ -120,8 +120,8 @@ function attemptLoginOf(
  * @param options - Provider options that receive the callbacks.
  * @param captureParams - Account key, login, store and logger for this attempt.
  * @param source - The attempt's options and OTP retriever.
- * @returns Whether the login callback stores a durable token, and the watch
- *   on the device state the attempt sent.
+ * @returns Whether the login callback stores any durable token the login
+ *   mints, and the watch on the device state the attempt sent.
  */
 function attachLoginHooks(
   options: ScraperOptions, captureParams: IAuthFlowCaptureParams, source: ILoginHookSource,

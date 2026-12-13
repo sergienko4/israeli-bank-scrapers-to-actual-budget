@@ -21,8 +21,8 @@
  * <p>A fake Beinleumi runs the FIBI banks' device memory through the same
  * composition: the run that enrolls saves the device state and the next run
  * sends it, a run that resumes saves nothing but still sweeps a stale staging
- * file, and a flow failure that proves the state dead removes it, so the next
- * run enrolls again.
+ * file, and a flow failure with no OTP retriever removes the dead state, so the
+ * next run enrolls again.
  */
 
 import { chmodSync, existsSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';

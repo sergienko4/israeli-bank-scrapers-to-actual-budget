@@ -258,7 +258,8 @@ function restoreProviderResult(error: unknown): IScraperScrapingResult {
  * tokens, tokens reach the store in the order they were minted.
  * @param deps - Strategy dependencies exposing retry policies.
  * @param bankConfig - Bank config whose twoFactorAuth flag is inspected.
- * @param hasTokenCapture - Whether the attempt's login callback stores a token.
+ * @param hasTokenCapture - Whether the attempt's login callback stores any
+ *   durable token the login mints.
  * @returns Retry policy used for this live scrape attempt.
  */
 function pickRetryStrategy(
