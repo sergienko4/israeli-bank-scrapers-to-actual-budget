@@ -27,8 +27,8 @@ If the budget on your server was uploaded by a newer Actual Budget client,
 deleting the folder does not help.
 
 Never empty the whole data directory. It also holds the bank tokens
-(`bank-tokens.json`; each lost token costs an SMS), paired phones, app sign-ins
-and the import history.
+(`bank-tokens.json`; each lost token costs an SMS login), paired phones, app
+sign-ins and the import history.
 
 ## 2FA / OTP requested every run
 
@@ -37,9 +37,9 @@ and the import history.
 **Cause:** the importer saves the long-term token after each SMS login, in `bank-tokens.json` on the data volume, and sends it on the next run. An SMS every run means the token is not saved or not sent. The log lines in [Long-term token](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/configuration/banks.md#long-term-token) say which:
 
 - `Could not store the long-term token`: the warning names the cause, most often a data volume that is not writable (`EROFS`, `EACCES`). Mount `/app/data` read/write, or point `BANK_TOKENS_PATH` at a writable file.
-- `belongs to another login`: the entry's email or phone number changed. That costs one SMS, then the new token is used.
+- `belongs to another login`: the entry's login changed, such as its email, phone number or user code. That costs one SMS login, then the new token is used.
 - `was not accepted`: the token was sent and refused, most often because a newer SMS login for the same account replaced it. The run logs in with one SMS and saves the new token. With `twoFactorAuth: false` it cannot, so the run fails and the warning says to turn it on.
-- `The token file is damaged`: the importer sets the file aside when it saves the next token, so this costs at most one SMS per account. If the old file is kept when the config password is turned on, off or changed, it also appears until the importer saves the first new token; each account then needs at most one SMS.
+- `The token file is damaged`: the importer sets the file aside when it saves the next token, so this costs at most one SMS login per account. If the old file is kept when the config password is turned on, off or changed, it also appears until the importer saves the first new token; each account then needs at most one SMS login.
 - `Could not read the long-term token`: the warning names the cause, such as a permission error. Fix it so the importer can read and write the file.
 - Two `banks` entries that log in to the same account: each SMS login makes the bank refuse the other entry's token. Keep one entry per login.
 - Pepper and the FIBI banks log `device state` lines instead, such as `Pepper device state` or `beinleumi device state`; Pepper's are listed in [Pepper](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/banks/pepper.md#2fa--otp). `Could not store` there fails the run, so fix the data volume as above. `Removed the … device state` means the bank refused it: Pepper's next run enrolls with one SMS. A FIBI bank enrolls the device again, and may ask for an SMS code, in the same run after a wrong code or else on its next run.
@@ -110,9 +110,9 @@ With `twoFactorAuth: false` the run cannot ask for a code and fails with
 
 ## "The scraper hid the real reason behind its one-SMS-login limit"
 
-**Symptom:** a OneZero or PayBox import fails with `already spent its one
-cold login`, often with no SMS code asked for. The log and Telegram add
-`The login failed, and the scraper hid the real reason behind its
+**Symptom:** a OneZero, PayBox or Hapoalim import fails with `already spent
+its one cold login`, often with no SMS code asked for. The log and Telegram
+add `The login failed, and the scraper hid the real reason behind its
 one-SMS-login limit`.
 
 **Cause:** the run sent a long-term token, and the login failed. The bank
@@ -125,13 +125,13 @@ accepted, removes it from `bank-tokens.json` when it was the saved one, and
 warns `The stored long-term token for <key> was not accepted; it is retired,
 so the next run logs in without it` (`configured` for an `otpLongTermToken`).
 The next run skips that token. Unless `otpLongTermToken` holds a different
-usable token, it sends none, so it asks for one SMS code and saves the new
-token, or fails with the bank's real error. The importer cannot see the first
-failure, so it may retire a token that was still valid; that may cost one SMS
-login. No other `banks` entry sends a retired token either, while the
-importer keeps its record (the last 8 per entry). Deleting
-`bank-tokens.refused.json` lets a retired token be sent again; a copy that
-cannot be read in full lets only a token saved for the entry's login be
+usable token, it sends none, so it logs in with SMS (Hapoalim can ask for two
+codes) and saves the new token, or fails with the bank's real error. The
+importer cannot see the first failure, so it may retire a token that was still
+valid; that may cost one SMS login. No other `banks` entry sends a retired
+token either, while the importer keeps its record (the last 8 per entry).
+Deleting `bank-tokens.refused.json` lets a retired token be sent again; a copy
+that cannot be read in full lets only a token saved for the entry's login be
 sent again.
 
 **Fix:** keep `twoFactorAuth: true` and run the import again. With it off,

@@ -1,10 +1,10 @@
 /**
- * E2E: a rejected SMS code ends an API-direct bank's run without a second code.
+ * E2E: a rejected SMS code ends an API-direct bank's run without asking for another.
  *
- * <p>An API-direct bank sends one SMS code per run. When the bank rejects the
- * code (`INVALID_OTP`), a retry would be a new login and a second SMS, so the
- * importer reports the rejection and leaves the new code to the next run. A
- * bank that is not API-direct keeps its one retry with a new code.
+ * <p>When an API-direct bank rejects the code (`INVALID_OTP`), a retry would
+ * be a new login and another SMS, so the importer reports the rejection and
+ * leaves the new code to the next run. A bank that is not API-direct keeps its
+ * one retry with a new code.
  *
  * <p>Each case drives the shipped composition through {@link runImport}. The
  * API-direct cases run against the fake bank of {@link openApiDirectBank},

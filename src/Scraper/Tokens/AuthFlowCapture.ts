@@ -83,7 +83,7 @@ export interface IAuthFlowCaptureParams {
  * and `onezero` both resolve to `onezero`. Keyed on the bank alone, two
  * accounts would share one token, and since every login revokes the token
  * before it, both would need an SMS on every run. The config entry name tells
- * them apart; renaming the entry orphans its token, which costs one SMS.
+ * them apart; renaming the entry orphans its token, which costs one SMS login.
  *
  * <p>The name is used verbatim. The registry trims it before matching, so
  * `oneZero` and `oneZero ` are also one bank; trimming here would put them on

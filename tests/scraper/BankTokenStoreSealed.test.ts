@@ -4,7 +4,7 @@
  * <p>A long-term token skips the bank's SMS, so a copied token file must not
  * hand it over. With a password set, the store seals every record it writes
  * and opens every record it reads. A record that does not open costs that
- * account one SMS and marks the file not intact, exactly as damage does
+ * account one SMS login and marks the file not intact, exactly as damage does
  * today, so a changed password heals on the next login instead of failing.
  */
 

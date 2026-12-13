@@ -110,7 +110,10 @@ Visa Cal, Isracard and Amex). You do not need to set anything.
 For Hapoalim the saved value is a carry bundle holding the session and a
 device seed. The first run after scraper 10.1.0 refuses the older cookie
 token, enrolls the device again with two SMS codes (login and device step-up),
-and replaces it. See [Hapoalim](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/banks/hapoalim.md#known-gotchas).
+and replaces it. Any login without a usable bundle draws a new seed, so the
+bank sees a new device and can ask for both codes. When the bank refuses a
+bundle the run sent, the run falls back to a login that reuses its seed and
+asks for one code. See [Hapoalim](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/banks/hapoalim.md#known-gotchas).
 
 Pepper and the FIBI family (Beinleumi, Massad, Otsar Hahayal and Pagi) keep
 their login another way: the importer saves a bound-device or device-memory
@@ -129,18 +132,19 @@ sends `otpLongTermToken`. See
   `bank-tokens.refused.json` can be read and still holds it, a retired token
   is not sent, by this entry or any other.
 - **Each token belongs to one login.** The importer records which login
-  created each token: the email for OneZero, the phone number for PayBox. A
-  PayBox token logs in by itself, so sending it for another login would
-  import another account. A token is never sent for a
-  login other than its own:
-    - after you change an entry's email or phone number, the next run logs in
-      with one SMS and saves a token for the new login;
+  created each token, such as the email for OneZero, the phone number for
+  PayBox or the user code for Hapoalim. A PayBox token logs in by itself, so
+  sending it for another login would import another account. A token is never
+  sent for a login other than its own:
+    - after you change an entry's login, such as its email, phone number or
+      user code, the next run logs in with SMS and saves a token for the new
+      login;
     - an `otpLongTermToken` that the file saved for another login is not sent;
     - an `otpLongTermToken` that any entry retired is not sent, while
       `bank-tokens.refused.json` holds it. Retiring a saved token removes its
       record, so that list is what still stops another entry from sending it.
-- **Renaming a `banks` entry** also costs one SMS. Tokens are saved per entry,
-  under `<bank id>:<entry name>`, such as `onezero:oneZero`.
+- **Renaming a `banks` entry** also costs one SMS login. Tokens are saved per
+  entry, under `<bank id>:<entry name>`, such as `onezero:oneZero`.
 - **Keep `twoFactorAuth: true` for SMS-OTP banks.** For OneZero and PayBox
   (and for Hapoalim or Yahav accounts that prompt for SMS), each SMS login
   creates a new token and the bank stops accepting the one before it; when a
@@ -170,7 +174,7 @@ sends `otpLongTermToken`. See
   and the PayBox `getKey missing key material` refusal from a warm session's
   first data call. The next run may still send
   `otpLongTermToken`, if it holds a different token that passes the checks
-  above; otherwise it logs in with one SMS, or shows the real error. A token
+  above; otherwise it logs in with SMS, or shows the real error. A token
   that was still valid can be retired too, which may cost one SMS login. See
   [Troubleshooting](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/troubleshooting.md#the-scraper-hid-the-real-reason-behind-its-one-sms-login-limit)
   and [PayBox `getKey missing key material`](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/troubleshooting.md#paybox-fails-with-getkey-missing-key-material).
@@ -185,8 +189,8 @@ sends `otpLongTermToken`. See
 - **With a config password** (`CREDENTIALS_ENCRYPTION_PASSWORD`, or the
   legacy `CONFIG_PASSWORD`), each token the importer saves is sealed under it,
   so a copy of the file gives no token away. Turning the password on or off,
-  or changing it, makes the saved tokens unreadable: each account logs in with
-  one SMS, then uses its new token. An encrypted config needs its own password
+  or changing it, makes the saved tokens unreadable: each account logs in once
+  with SMS, then uses its new token. An encrypted config needs its own password
   first, or the run stops at startup.
   When you turn it on, delete `bank-tokens.json`: its plain-text tokens can no
   longer be used, and the importer sets the file aside, as
@@ -211,7 +215,7 @@ the `<bank id>:<entry name>` above):
 | `Using the stored long-term token for <key>` | The saved token was sent. |
 | `Using the configured long-term token for <key>` | `otpLongTermToken` was sent, because nothing is saved for the entry yet, or the saved token was retired. |
 | `Stored the long-term token for <key>` | A new token was saved. |
-| `The stored long-term token for <key> belongs to another login` | The email or phone number changed; the run logs in with one SMS. |
+| `The stored long-term token for <key> belongs to another login` | The login changed, such as the email, phone number or user code; the run logs in with SMS. |
 | `The configured long-term token for <key> belongs to another login` | `otpLongTermToken` was not sent. |
 | `The long-term token for <key> was not accepted, so this run logs in with an SMS code` | The token was sent and refused, most often because a newer SMS login replaced it. The run logs in with one SMS and saves the new token. |
 | `The long-term token for <key> was not accepted, and this run cannot ask for an SMS code` | As above, but `twoFactorAuth` is off, so the run fails. Turn it on for one SMS login. |
@@ -220,7 +224,7 @@ the `<bank id>:<entry name>` above):
 | `Could not read the long-term token for <key>` | The file could not be read, so no token was sent; the warning names the cause. |
 | `No usable long-term token for <key>, and this run cannot ask for an SMS code` | Turn on `twoFactorAuth` for one SMS login, or restore the token file. |
 | `Could not store the long-term token for <key>` | The next run needs an SMS; check that `/app/data` is writable. |
-| `The stored long-term token for <key> was not accepted; it is retired, so the next run logs in without it` | The run sent the saved token and failed with `already spent its one cold login`, or the bank refused the warm session at the first data call (`getKey missing key material`). The token was recorded as retired, and its saved copy removed unless a warning before this one says otherwise; later runs skip it. The next run may still send `otpLongTermToken`, if it holds a different usable token; otherwise it asks for one SMS code, or shows the real error. |
+| `The stored long-term token for <key> was not accepted; it is retired, so the next run logs in without it` | The run sent the saved token and failed with `already spent its one cold login`, or the bank refused the warm session at the first data call (`getKey missing key material`). The token was recorded as retired, and its saved copy removed unless a warning before this one says otherwise; later runs skip it. The next run may still send `otpLongTermToken`, if it holds a different usable token; otherwise it logs in with SMS (Hapoalim can ask for two codes), or shows the real error. |
 | `The configured long-term token for <key> was not accepted; it is retired, so the next run logs in without it` | As above, for `otpLongTermToken`. Later runs skip it, so remove or replace it. |
 | `The <stored or configured> long-term token for <key> was not accepted and could not be retired, so the next run may repeat this — remove otpLongTermToken` | The run could not record the token as retired; a warning before it names the cause. Check that `/app/data` is writable, and remove `otpLongTermToken`. |
 | `Could not record the refused long-term token for <key>` / `Could not remove the long-term token for <key>` | A step of retiring a token failed; the warning names the cause. The `was not accepted` warning that follows says whether the token is retired. A token that is retired but could not be removed stays in the file and is skipped. |

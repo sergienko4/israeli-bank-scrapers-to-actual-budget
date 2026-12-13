@@ -68,8 +68,8 @@ The key is `<bankId>:<config entry name>`: the registry's bank id, then the
 name of the `banks` entry the scrape came from. The registry trims entry
 names and matches them case-insensitively, so `oneZero`, `onezero` and
 `oneZero` followed by a space are one bank but three accounts, and get three
-keys. Renaming an entry orphans its token, which costs one SMS. A blank or
-missing entry name falls back to `bankId` alone.
+keys. Renaming an entry orphans its token, which costs one SMS login. A blank
+or missing entry name falls back to `bankId` alone.
 
 Pepper and the FIBI banks keep their device state under
 `<bankId>-device:<config entry name>` instead, such as
@@ -131,7 +131,7 @@ the records before it checks them, and seals them before a write reaches
 seal that fails refuses the write and leaves the file as it was.
 
 A record that does not open is an unusable entry, like any other damage: that
-account logs in with one SMS, the file is not intact, and the next write
+account logs in with SMS, the file is not intact, and the next write
 quarantines it. That covers a changed password, an edited record and a record
 moved under another key. A record that does not match the password setting
 fails closed in the same way:
@@ -144,8 +144,8 @@ fails closed in the same way:
 | None | Sealed | Unusable |
 | None | Plain text | The record |
 
-So turning the password on, turning it off or changing it costs one SMS per
-account, once. The store rewrites the file only when it saves a token, so a
+So turning the password on, turning it off or changing it costs one SMS login
+per account, once. The store rewrites the file only when it saves a token, so a
 plain-text file stays at `bank-tokens.json` until then, and after that as
 `bank-tokens.json.quarantined-*`, because a quarantine renames the file rather
 than rewriting it. Its tokens are unusable under the password either way, so
@@ -324,9 +324,9 @@ The order is:
 
 1. the entry's stored token, when it is bound to this attempt's login (INFO
    `Using the stored long-term token for <key>`). When it is bound to another
-   login, the entry's email or phone number changed since it was minted: no
-   token is sent, and the configured one is not consulted either, since it is
-   at least as old (INFO). When it was [retired](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/architecture/bank-token-store.md#refused-tokens), a WARN, and
+   login, the entry's login changed since it was minted, such as its email,
+   phone number or user code: no token is sent, and the configured one is not
+   consulted either, since it is at least as old (INFO). When it was [retired](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/architecture/bank-token-store.md#refused-tokens), a WARN, and
    the attempt goes on to step 2 as if the store held none;
 2. when the store holds none for the entry, the configured
    `otpLongTermToken`, only if it is non-blank text, the file is intact,
@@ -536,8 +536,9 @@ the token's source and digest, never the token. Then:
    its cause first. The scrape's result is returned unchanged.
 
 A token that was still valid, and failed only on a passing error, is retired
-too. That can cost one SMS on the next run, which mints a new token. Pepper
-and the FIBI banks send no long-term token, so nothing is retired for them.
+too. That can cost an SMS login on the next run, which mints a new token.
+Pepper and the FIBI banks send no long-term token, so nothing is retired for
+them.
 
 **Reading.** The resolver reads every entry's refusals once per attempt, and
 checks the stored and the configured token against that one snapshot; see
@@ -559,7 +560,7 @@ A damaged or unreadable registry splits by whose the token is:
   is the one doubt that fails open. For such a token the registry is a
   negative cache, not a check on who may log in: sending a retired one by
   mistake may repeat the original failure. Failing closed would send no
-  token at all, which costs an SMS on every run, or fails the run when
+  token at all, which costs an SMS login on every run, or fails the run when
   `twoFactorAuth` is off;
 - **a configured token `loginOf` binds to no login** is not sent, with a
   WARN (`The configured long-term token for <key> is not saved for this
