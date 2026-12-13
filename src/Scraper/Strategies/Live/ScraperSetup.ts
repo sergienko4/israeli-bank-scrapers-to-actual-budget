@@ -135,8 +135,7 @@ function attachLoginHooks(
 /**
  * Assembles provider options including start date and OTP retriever.
  * The API-direct banks get no retriever here: they read it from their
- * credentials, and an options copy would overwrite that one in upstream's
- * `{ ...creds, ...opts }` merge (see `attachOtpRetriever`).
+ * credentials (see `attachOtpRetriever`).
  * @param scrapeOpts - Resolved scrape options for the current bank.
  * @param otpRetriever - Optional OTP retriever attached for 2FA banks.
  * @returns Provider options passed to createScraper().
@@ -199,10 +198,11 @@ export function buildBaseScraperOptions(scrapeOpts: LiveOpts): ScraperOptions {
 
 /**
  * Attaches the OTP adapter expected by the provider package.
- * Warm-start token banks (`isApiDirectBank`) receive their watched
- * `otpCodeRetriever` on credentials via `buildCredentials`, so they must not
- * also get the unwrapped retriever in `ScraperOptions` (which upstream's
- * `{ ...creds, ...opts }` merge would overwrite).
+ * API-direct banks (`isApiDirectBank`) get none here: `buildCredentials`
+ * puts their retriever on the credentials, and when the attempt sends a
+ * long-term token, that retriever is wrapped to warn the token was not
+ * accepted. Keeping it out of `ScraperOptions` leaves the credentials copy
+ * as the only one upstream can call.
  * @param target - Provider options object that receives the adapter.
  * @param otpRetriever - Optional OTP retriever attached for 2FA banks.
  * @param companyId - CompanyType enum value to determine if bank uses OtpHandler.
