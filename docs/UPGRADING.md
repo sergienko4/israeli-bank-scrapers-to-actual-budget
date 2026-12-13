@@ -9,10 +9,16 @@ the new image.
 
 ---
 
-## 1.46.1 — Settings that have no effect are removed
+## 1.46.1 — Removed settings and a checked 2FA timeout
 
 **Affects:** configs that set `proxy` or the `PROXY_SERVER` environment
-variable. Nothing else needs a change.
+variable, and configs that set a bank's `twoFactorTimeout`. Each section below
+names who it affects.
+
+### Settings that have no effect are removed
+
+**Affects:** configs that set `proxy` or the `PROXY_SERVER` environment
+variable. The other removed settings need no change.
 
 The importer has not applied a proxy since 1.33.0: bank traffic goes out
 directly, as 1.46.0 warned at startup. 1.46.1 removes the setting and that
@@ -34,6 +40,28 @@ browser; you can remove the one your own compose file or run command adds.
 **Rollback:** an earlier release loads the same config but checks `proxy` and
 `PROXY_SERVER` again, so keep them valid or delete them; 1.46.0 also warns
 about them again.
+
+### `twoFactorTimeout` is checked
+
+**Affects:** configs that set a bank's `twoFactorTimeout` to anything other
+than a whole number from 1 to 600. Leaving it out, or setting it to `null`,
+means 300 seconds.
+
+Any value used to be accepted. `0`, a negative number or text that is not a
+number ended the 2FA wait at once, and a wait over 600 seconds was cut off,
+because each scrape attempt stops after 10 minutes. A number in quotes, such
+as `"300"`, or with a fraction, such as `120.5`, worked. Now any value that is
+not a whole number from 1 to 600, including a quoted number or a fraction,
+stops the importer from starting, fails `--validate`, and cannot be saved in
+the portal. The message names the bank and shows the number you set, or only
+the type of anything else.
+
+**What to do:** write the timeout as a whole number of seconds from 1 to 600,
+without quotes, or delete the line to wait 300 seconds.
+
+**Rollback:** 1.46.0 accepts any value. A whole number from 1 to 600 works
+there unchanged, but `null` ends a Telegram 2FA wait at once, so delete the
+line instead.
 
 ---
 

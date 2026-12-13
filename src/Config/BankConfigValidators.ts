@@ -11,6 +11,7 @@ import { fail, isFail, succeed } from '../Types/Index.js';
 import normalisePhoneNumber from '../Utils/PhoneNumberNormaliser.js';
 import { CREDENTIAL_SPECS } from './BankCredentialSpecs.js';
 import { BANK_DATE_VALIDATORS } from './Validators/BankDateValidators.js';
+import { validateTwoFactorTimeout } from './Validators/TwoFactorTimeout.js';
 import { isValidUUID } from './Validators/ValidationResult.js';
 
 // Email format: non-empty local part, "@", domain, and a dotted TLD, no spaces.
@@ -44,7 +45,7 @@ export default function validateBank(
   if (isFail(targetsResult)) return targetsResult;
   const credResult = validateBankCredentials(bankName, config);
   if (isFail(credResult)) return credResult;
-  return succeed({ valid: true as const });
+  return validateTwoFactorTimeout(bankName, config.twoFactorTimeout);
 }
 
 /**

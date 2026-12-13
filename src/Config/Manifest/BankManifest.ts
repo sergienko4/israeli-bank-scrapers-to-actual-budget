@@ -8,7 +8,12 @@ import { type CompanyTypes, SCRAPERS } from '@sergienko4/israeli-bank-scrapers';
 
 import { BANK_CATALOG } from '../../Types/BankCatalog.js';
 import type { IBankConfig } from '../../Types/Index.js';
+import { MAX_TWO_FACTOR_TIMEOUT, MIN_TWO_FACTOR_TIMEOUT } from '../Validators/TwoFactorTimeout.js';
 import type { IBankRequirement, IManifestField, IManifestSection } from './ManifestTypes.js';
+
+/** The allowed wait for the one-time code, as the field help shows it. */
+const TWO_FACTOR_TIMEOUT_RANGE =
+  `${String(MIN_TWO_FACTOR_TIMEOUT)}-${String(MAX_TWO_FACTOR_TIMEOUT)}`;
 
 /**
  * Editable fields shown on every bank card. Every login identifier (id, num,
@@ -47,8 +52,9 @@ const BANK_FIELDS: readonly IManifestField[] = [
     help: 'true = bot asks for SMS OTP via Telegram.',
   },
   {
-    key: 'twoFactorTimeout', label: '2FA timeout (s)', kind: 'number', min: 1,
-    help: 'Seconds to wait for OTP reply. Default 300.',
+    key: 'twoFactorTimeout', label: '2FA timeout (s)', kind: 'number',
+    min: MIN_TWO_FACTOR_TIMEOUT, max: MAX_TWO_FACTOR_TIMEOUT,
+    help: `Seconds to wait for the OTP reply (${TWO_FACTOR_TIMEOUT_RANGE}). Default 300.`,
   },
 ];
 

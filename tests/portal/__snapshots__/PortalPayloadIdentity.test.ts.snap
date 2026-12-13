@@ -303,10 +303,11 @@ exports[`portal payload identity > serves the manifest unchanged, to full nestin
           "label": "Two-factor auth",
         },
         {
-          "help": "Seconds to wait for OTP reply. Default 300.",
+          "help": "Seconds to wait for the OTP reply (1-600). Default 300.",
           "key": "twoFactorTimeout",
           "kind": "number",
           "label": "2FA timeout (s)",
+          "max": 600,
           "min": 1,
         },
       ],

@@ -150,6 +150,29 @@ describe.runIf(hasDockerImage())('Config Validation E2E', () => {
         expect(result.output).not.toContain('family_member_handle');
       },
     );
+
+    it(
+      'rejects a twoFactorTimeout written as text before startup, without exposing it',
+      /**
+       * Verifies Docker config validation refuses a non-numeric 2FA timeout.
+       * @returns Nothing.
+       */
+      () => {
+        const config = createBaseConfig();
+        (config.banks.e2eTestBank as Record<string, unknown>).twoFactorTimeout = '5 minutes';
+        const configPath = writeTempConfig('bad-two-factor-timeout', config);
+        temp.track(configPath);
+
+        const result = runImporterDocker({ configPath });
+
+        expect(result.exitCode).toBeGreaterThan(0);
+        expect(result.output).toContain(
+          'e2eTestBank: "twoFactorTimeout" must be an integer between 1 and 600. Got: string',
+        );
+        expect(result.output).not.toContain('5 minutes');
+        expect(result.output).not.toContain('Starting Israeli Bank Importer');
+      },
+    );
   });
 
   // Spec-driven cross-bank E2E. Each iteration runs two real Docker

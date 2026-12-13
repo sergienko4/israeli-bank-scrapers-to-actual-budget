@@ -10,6 +10,7 @@
 import { CompanyTypes } from '@sergienko4/israeli-bank-scrapers';
 
 import type { IBankConfig, IBankTarget } from '../../Types/Index.js';
+import { twoFactorTimeoutProblem } from './TwoFactorTimeout.js';
 import {
   fail, isValidUUID, type IValidationResult,
 pass, warn, } from './ValidationResult.js';
@@ -197,16 +198,33 @@ function checkBankTargets(name: string, cfg: IBankConfig): IValidationResult[] {
 }
 
 /**
+ * Builds the twoFactorTimeout result when the setting is present, with the
+ * same message the boot validator gives.
+ * @param name - Bank key used in result messages.
+ * @param cfg - The IBankConfig whose twoFactorTimeout to check.
+ * @returns One pass or fail result, or none when the setting is unset or null.
+ */
+function checkBankTimeout(name: string, cfg: IBankConfig): IValidationResult[] {
+  const timeout: unknown = cfg.twoFactorTimeout;
+  if (timeout === undefined || timeout === null) return [];
+  const tag = `bank.${name}.twoFactorTimeout`;
+  const problem = twoFactorTimeoutProblem(name, timeout);
+  if (problem === false) return [pass(tag, `${name}: twoFactorTimeout valid`)];
+  return [fail(tag, problem)];
+}
+
+/**
  * Runs all offline checks for a single bank entry.
  * @param name - The bank key from the banks map.
  * @param cfg - The IBankConfig to validate.
- * @returns Array of IValidationResult objects for name, dates, and targets.
+ * @returns Array of IValidationResult objects for name, dates, targets and the 2FA timeout.
  */
 function checkBankOffline(name: string, cfg: IBankConfig): IValidationResult[] {
   return [
     checkBankName(name),
     ...checkBankDates(name, cfg),
     ...checkBankTargets(name, cfg),
+    ...checkBankTimeout(name, cfg),
   ];
 }
 

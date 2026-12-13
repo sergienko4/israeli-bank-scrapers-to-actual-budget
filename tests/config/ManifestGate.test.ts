@@ -10,6 +10,7 @@ import {
   registryCoverageErrors, sectionListSecrets, secretNameCollisionErrors, secretNameCollisions,
 } from '../../src/Config/ManifestGate.js';
 import { flattenConfigPaths, manifestKnownPaths } from '../../src/Config/ManifestPaths.js';
+import { twoFactorTimeoutProblem } from '../../src/Config/Validators/TwoFactorTimeout.js';
 import { DEFAULT_BANK_REGISTRY } from '../../src/Scraper/BankRegistry.js';
 import { isFail } from '../../src/Types/Index.js';
 
@@ -120,6 +121,16 @@ describe('Config manifest completeness gate', () => {
     const daysBack = BANKS_SECTION.bankFields?.find((field) => field.key === 'daysBack');
     expect(daysBack?.min).toBe(1);
     expect(daysBack?.max).toBe(30);
+  });
+
+  it('bounds twoFactorTimeout in the manifest exactly where the validator does', () => {
+    const field = BANKS_SECTION.bankFields?.find((entry) => entry.key === 'twoFactorTimeout');
+    const min = field?.min ?? Number.NaN;
+    const max = field?.max ?? Number.NaN;
+    const refused = (value: number): boolean => twoFactorTimeoutProblem('discount', value) !== false;
+
+    expect([min, max].map(refused)).toEqual([false, false]);
+    expect([min - 1, max + 1].map(refused)).toEqual([true, true]);
   });
 
   it('flags a secret declared in a list section, a target, or a nested list', () => {

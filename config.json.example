@@ -147,7 +147,7 @@
     "accountName": "Optional. Friendly label shown in logs and Telegram instead of the bank account number",
     "reconcile": "false (default). true = auto-adjust balance to match bank",
     "twoFactorAuth": "false (default). true = bot asks for SMS OTP via Telegram",
-    "twoFactorTimeout": "Seconds to wait for OTP reply. Default: 300",
+    "twoFactorTimeout": "1-600. Seconds to wait for OTP reply. Default: 300",
     "otpLongTermToken": "Optional (OneZero, PayBox, Hapoalim, Yahav, Visa Cal, Isracard and Amex; Pepper, Beinleumi, Massad, Otsar Hahayal and Pagi ignore it and warn). The importer saves and reuses the token by itself; set it only to bring one from another install",
     "messageFormat": "summary | compact | ledger | emoji",
     "showTransactions": "new | all | none",

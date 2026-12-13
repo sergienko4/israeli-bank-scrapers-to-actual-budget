@@ -267,6 +267,12 @@ describe('validateBank', () => {
     expect(isFail(result) && result.message).toContain('"daysBack" must be an integer between 1 and 30');
   });
 
+  it('reports a bad daysBack before a bad twoFactorTimeout', () => {
+    const config = fakeBankConfig({ daysBack: 50, startDate: undefined, twoFactorTimeout: 0 });
+    const result = validateBank('discount', config);
+    expect(isFail(result) && result.message).toContain('"daysBack" must be an integer between 1 and 30');
+  });
+
   it('throws when no targets are configured', () => {
     const config = fakeBankConfig({ daysBack: 7, startDate: undefined, targets: [] });
     const result = validateBank('discount', config);

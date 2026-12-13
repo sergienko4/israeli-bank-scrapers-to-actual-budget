@@ -43,7 +43,7 @@ export interface IBankConfig {
 
   // 2FA settings (per bank)
   twoFactorAuth?: boolean;          // Default: false. Set true for banks requiring OTP
-  twoFactorTimeout?: number | null; // Seconds to wait for OTP reply. Default: 300 (also for null)
+  twoFactorTimeout?: number | null; // OTP wait in seconds, 1-600. Default: 300 (also for null)
 
   [key: string]: unknown; // Allow other bank-specific fields
 }
