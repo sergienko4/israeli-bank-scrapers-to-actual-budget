@@ -17,7 +17,7 @@ const NOTIFICATIONS_BLOCK_VALIDATOR: IBlockValidator<IImporterConfig> = {
   name: 'notifications',
   /**
    * Decides whether the notifications block should be validated. A disabled
-   * block is validated too: a bank's 2FA prompt still uses its Telegram
+   * block is validated too: a bank's 2FA prompt can still use its Telegram
    * settings, and `validateNotifications` skips the channel checks then.
    * @param config - The parent IImporterConfig.
    * @returns True if `config.notifications` is set.

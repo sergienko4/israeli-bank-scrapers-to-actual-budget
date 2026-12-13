@@ -4,7 +4,7 @@
  *
  * Shared by the boot validator, the offline checker and the Telegram channel
  * validator. The list is checked even when notifications are off, because a
- * bank's 2FA prompt still goes through the Telegram block then.
+ * bank's 2FA prompt can still go through the Telegram block then.
  */
 import type { Procedure } from '../../Types/Index.js';
 import { fail, succeed } from '../../Types/Index.js';

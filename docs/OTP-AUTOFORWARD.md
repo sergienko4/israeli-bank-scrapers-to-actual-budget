@@ -244,7 +244,7 @@ This is critical — without these settings, your phone will kill MacroDroid in 
 
 1. Make sure **Telegram is NOT open** (minimize it / press Home)
 2. Trigger an import from Telegram: send `/scan oneZero` to the bot
-3. Wait for the bot to send "Waiting for OTP code..." — this creates a notification on your phone
+3. Wait for the bot to send "🔐 Enter OTP code for onezero (check SMS):" — this creates a notification on your phone
 4. **Do NOT dismiss the notification**
 5. The bank sends SMS with OTP code
 6. MacroDroid extracts the code → clears SMS notification → replies to the Telegram notification → clears OTP notification

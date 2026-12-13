@@ -74,7 +74,7 @@ export function isAuthorizedSender(sender: ISenderContext, allowed?: AllowedUser
 }
 
 /**
- * Tells whether a bank config asks for 2FA codes, which arrive as Telegram replies.
+ * Tells whether a bank config asks for 2FA codes, which can arrive as Telegram replies.
  * @param bank - One configured bank, unvalidated.
  * @returns True when the bank has `twoFactorAuth: true`.
  */
@@ -85,7 +85,7 @@ function usesTwoFactor(bank: unknown): boolean {
 
 /**
  * Tells whether the bot acts on what people send to its chat: commands are
- * on, or a bank sends its 2FA prompt there.
+ * on, or a bank can send its 2FA prompt there.
  * @param config - The importer config, unvalidated.
  * @returns True when messages in the chat drive the bot.
  */

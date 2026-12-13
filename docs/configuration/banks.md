@@ -79,7 +79,7 @@ A bank has no scrape timeout or retry setting. The importer gives each scrape at
 
 ## 2FA / OTP
 
-Any bank that shows an SMS verification screen supports `twoFactorAuth`. The Telegram bot prompts for the OTP code.
+Any bank that shows an SMS verification screen supports `twoFactorAuth`. The importer prompts for the OTP code in Telegram, or in the [mobile app](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/OTP-AUTOFORWARD.md#alternative-native-app-otp-no-telegram) when the OTP delivery channel is `app`.
 
 ```json
 "beinleumi": {

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import StorageError from '../../src/Errors/StorageError.js';
 import TimeoutError from '../../src/Errors/TimeoutError.js';
+import { getLogger } from '../../src/Logger/Index.js';
 import type DeviceTokenStore from '../../src/Services/Notifications/DeviceTokenStore.js';
 import ExpoPushNotifier from '../../src/Services/Notifications/ExpoPushNotifier.js';
 import AppOtpPrompter from '../../src/Services/TwoFactor/AppOtpPrompter.js';
@@ -70,6 +71,22 @@ describe('AppOtpPrompter', () => {
     expect(store.pending()).toEqual([]);
     expect(contentsLeft().filter((text) => text.includes('123456'))).toEqual([]);
     expect(store.submit(push.pushed[0].requestId, '654321')).toBe(false);
+  });
+
+  it('names the app in the log line for the wait', async () => {
+    const push = recordingPush();
+    const info = vi.spyOn(getLogger(), 'info').mockImplementation(() => {});
+    try {
+      const prompter = new AppOtpPrompter(store, push, { defaultTimeoutSeconds: 300, pollIntervalMs: 5 });
+      const codePromise = prompter.createOtpRetriever('leumi', 5)();
+      await vi.waitFor(() => { expect(push.pushed).toHaveLength(1); });
+      store.submit(push.pushed[0].requestId, '123456');
+      await codePromise;
+      const logged = info.mock.calls.map((args) => String(args[0]));
+      expect(logged).toContain('  🔐 Waiting for app OTP for leumi...');
+    } finally {
+      info.mockRestore();
+    }
   });
 
   it('throws TimeoutError when no code is submitted before the deadline, refusing a later one', async () => {

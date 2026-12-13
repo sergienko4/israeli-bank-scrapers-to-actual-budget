@@ -57,7 +57,7 @@ export default class TwoFactorService implements ITwoFactorPrompter {
     bankName: string,
     timeoutMs: number,
   ): Promise<string> {
-    getLogger().info(`  🔐 Waiting for OTP code for ${bankName}...`);
+    getLogger().info(`  🔐 Waiting for Telegram OTP for ${bankName}...`);
     const reply = await this.notifier.waitForReply(
       `🔐 Enter OTP code for <b>${escapeHtml(bankName)}</b> (check SMS):`,
       timeoutMs

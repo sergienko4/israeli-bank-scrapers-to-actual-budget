@@ -1,10 +1,12 @@
 /**
  * ITwoFactorPrompter — abstracts 2FA OTP collection from the scrape strategy.
  *
- * The Scraper layer depends on this interface only; the concrete
- * `TwoFactorService` (which couples to `TelegramNotifier`) is wired by the
- * composition root in `src/Index.ts`. This removes the only cross-layer
- * concrete `new` in the codebase (Pattern D — Surgical Win).
+ * The Scraper layer depends on this interface only. `OtpPrompterWiring`, part
+ * of the composition root in `src/Importer/`, picks the concrete prompter (or
+ * none) for the OTP delivery channel: `TwoFactorService` (Telegram),
+ * `AppOtpPrompter` (the mobile app) or `FallbackOtpPrompter` (the app, then
+ * Telegram on a timeout). This removes the only cross-layer concrete `new` in
+ * the codebase (Pattern D — Surgical Win).
  */
 export interface ITwoFactorPrompter {
   /**
