@@ -14,12 +14,12 @@
  *   <li>a warm login is honoured only for the latest token of its account and
  *       only while its `exp` is more than 60 seconds ahead of the bank's clock,
  *       as upstream's `jwtClaims` rule decides; an unreadable token is stale;</li>
- *   <li>a stale token spends the run's one cold login at once, so when that
- *       login fails the run ends with upstream's one-login budget failure;</li>
+ *   <li>a token the bank no longer honours, stale or revoked, falls back to a
+ *       cold login in the same run, and a cold login that fails ends the run
+ *       with its own failure, as upstream 10.1.1 reports it;</li>
  *   <li>a case can make the bank refuse to send the SMS code
- *       (`otp/prepare` 429). Upstream then tries a second cold login when the
- *       credentials carry a token, so the budget failure hides the 429; with
- *       no token the 429 itself is reported;</li>
+ *       (`otp/prepare` 429), which upstream reports as `WAF_BLOCKED` whether
+ *       or not the login sent a token;</li>
  *   <li>a case can make a warmed session fail at its first data call, after
  *       the login callback, as PayBox answers a revoked session at
  *       `getKey`;</li>
@@ -155,10 +155,6 @@ const CODE_NOT_SENT = 'code-not-sent';
 /** How a cold login that ended before the session fails. */
 type ColdFailure = typeof CODE_REJECTED | typeof CODE_NOT_SENT | undefined;
 
-/** Upstream's failure when a run needs a second cold login (`BUDGET_SPENT_MESSAGE`). */
-const BUDGET_SPENT_MESSAGE = 'this scrape has already spent its one cold login; '
-  + 'the session cannot be re-minted in-run \u2014 start a new scrape';
-
 /**
  * Encodes a value as one base64url JWT segment.
  * @param value - Header or payload.
@@ -285,32 +281,26 @@ async function coldSession(
 /**
  * Names the failure a bank's refusal to send an SMS code reads as.
  * @param bank - The bank.
- * @returns Upstream's wording of the `otp/prepare` 429.
+ * @returns Upstream's `WAF_BLOCKED` wording of the `otp/prepare` 429.
  */
 export function codeRequestRefusalOf(bank: IApiDirectBank): string {
-  return `POST https://${bank.bankId}.example/otp/prepare 429: {"error":"too many requests"}`;
+  return `POST https://${bank.bankId}.example/otp/prepare 429: rate limited`;
 }
 
 /**
- * Reports a failed cold login the way upstream does.
+ * Reports a failed cold login the way upstream 10.1.1 does.
  *
- * <p>Upstream refuses a stale token itself and spends the run's one cold login
- * at once. When that login fails, it tries a second one, which the budget
- * refuses, so the run ends with the budget's failure instead. A refused code
- * request fails before the code is asked for, so upstream tries that second
- * login after any token, stale or not.
+ * <p>The cold login's own failure is the run's result, whether or not a token
+ * came first. Upstream refuses a second cold login in one scrape, but a
+ * repair that asks for one keeps the first failure unless the second is
+ * terminal, so that refusal never reaches the result. A refused code request
+ * is a 429, which upstream reports as `WAF_BLOCKED`.
  * @param state - The bank's memory.
- * @param token - The long-term token the login sent, if any.
  * @param failure - How the cold login failed.
  * @returns The failure upstream reports.
  */
-function coldFailure(
-  state: IBankState, token: string | undefined, failure: ColdFailure,
-): IScraperScrapingResult {
-  const hasToken = token !== undefined && token !== '';
-  if (hasToken && failure === CODE_NOT_SENT) return refused('GENERIC', BUDGET_SPENT_MESSAGE);
-  if (failure === CODE_NOT_SENT) return refused('GENERIC', codeRequestRefusalOf(state.bank));
-  if (hasToken && !isFresh(state, token)) return refused('GENERIC', BUDGET_SPENT_MESSAGE);
+function coldFailure(state: IBankState, failure: ColdFailure): IScraperScrapingResult {
+  if (failure === CODE_NOT_SENT) return refused('WAF_BLOCKED', codeRequestRefusalOf(state.bank));
   if (failure === undefined) return refused('TWO_FACTOR_RETRIEVER_MISSING', 'no SMS code retriever');
   return refused('INVALID_OTP', 'wrong SMS code');
 }
@@ -383,7 +373,7 @@ async function scrape(
   if (account === undefined) return refused('INVALID_PASSWORD', 'unknown login');
   const warm = warmSession(state, token);
   const session = warm ?? await coldSession(state, credentials, account);
-  if (session === undefined || typeof session === 'string') return coldFailure(state, token, session);
+  if (session === undefined || typeof session === 'string') return coldFailure(state, session);
   const published = publishedToken(state, session);
   await options.onAuthFlowComplete?.({ longTermToken: published, bearer: `bearer-${fakeUuid()}` });
   if (warm !== undefined && state.warmDataCallRefusals.length > 0) {
