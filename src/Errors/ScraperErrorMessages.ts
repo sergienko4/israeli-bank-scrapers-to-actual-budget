@@ -79,15 +79,6 @@ export interface IFailureSignature {
 }
 
 /**
- * The scraper's refusal of a second cold login in one scrape (8.7.3+).
- *
- * Shared with token retirement, so the operator advice and the retirement
- * decision always match the same wording. It has no `g` flag, so `test()`
- * keeps no state between calls.
- */
-export const BUDGET_SPENT_PATTERN = /already spent its one cold login/iu;
-
-/**
  * A business-level refusal of the session a warm login sent.
  *
  * <p>A warm login is resolved entirely from the saved token, so the provider
@@ -176,21 +167,6 @@ export const UPSTREAM_FAILURE_SIGNATURES: readonly IFailureSignature[] = [
       action:
         'Nothing is wrong with your credentials or this importer — the bank\'s edge is misrouting. '
         + 'It usually clears within minutes, so retry later',
-    },
-  },
-  {
-    // scraper 8.7.3 allows one SMS login per scrape. A run that sends a
-    // long-term token falls back to a second cold login when the first fails,
-    // and the scraper refuses that second one. The refusal replaces the real
-    // failure, and running again with the same token fails the same way.
-    pattern: BUDGET_SPENT_PATTERN,
-    advice: {
-      message: 'The login failed, and the scraper hid the real reason behind its '
-        + 'one-SMS-login limit',
-      action: 'The importer tries to retire any long-term token this run sent, so the '
-        + 'next run logs in without it and either asks for one SMS code or shows the real '
-        + 'reason. If this repeats, remove otpLongTermToken for this bank and keep '
-        + 'twoFactorAuth on',
     },
   },
   {
