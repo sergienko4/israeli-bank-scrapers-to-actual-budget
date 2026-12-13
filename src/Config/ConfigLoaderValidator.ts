@@ -65,7 +65,7 @@ export function validateServerUrl(url: string): Procedure<{ valid: true }> {
  * A disabled block needs no channel, so its channel checks are skipped,
  * mirroring `checkNotificationsOffline` so the two validators agree on the
  * `enabled` gate. Telegram's `allowedUserIds` is still checked: a bank's 2FA
- * prompt goes through the Telegram block either way, so a malformed list
+ * prompt can go through the Telegram block either way, so a malformed list
  * would silently drop the user's code.
  *
  * Iterates {@link NOTIFICATION_CHANNEL_VALIDATORS} instead of an if-chain so

@@ -74,7 +74,7 @@ export function isAuthorizedSender(sender: ISenderContext, allowed?: AllowedUser
 }
 
 /**
- * Tells whether a bank config asks for 2FA codes, which arrive as Telegram replies.
+ * Tells whether a bank config asks for 2FA codes, which can arrive as Telegram replies.
  * @param bank - One configured bank, unvalidated.
  * @returns True when the bank has `twoFactorAuth: true`.
  */

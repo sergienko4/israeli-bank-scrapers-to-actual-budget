@@ -49,7 +49,9 @@
 }
 ```
 
-The bot prompts for a code when Hapoalim requests one. Hapoalim's app flow can
+The importer prompts for a code when Hapoalim requests one: in Telegram, or in
+the [mobile app](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/OTP-AUTOFORWARD.md#alternative-native-app-otp-no-telegram)
+when the OTP delivery channel is `app`. Hapoalim's app flow can
 ask for **two codes in the same run**: the login code first, then a device
 step-up code when the importer enrolls this host as a device. Answer both
 prompts. For automated handling, see [OTP auto-forward](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/OTP-AUTOFORWARD.md).

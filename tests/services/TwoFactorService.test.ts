@@ -93,6 +93,18 @@ describe('TwoFactorService', () => {
       }
     });
 
+    it('names Telegram in the log line for the wait', async () => {
+      mockNotifier.waitForReply.mockResolvedValue('123456');
+      const info = vi.spyOn(getLogger(), 'info').mockImplementation(() => {});
+      try {
+        await service.createOtpRetriever('beinleumi')();
+        const logged = info.mock.calls.map((args) => String(args[0]));
+        expect(logged).toContain('  🔐 Waiting for Telegram OTP for beinleumi...');
+      } finally {
+        info.mockRestore();
+      }
+    });
+
     it('two retrievers for different banks produce independent masked codes', async () => {
       const notifier2 = makeMockNotifier();
       notifier2.waitForReply.mockResolvedValue('789012');

@@ -50,7 +50,7 @@ export type IOtpRetriever = () => Promise<string>;
 /** Optional OTP retriever carried through provider setup. */
 export type IOptionalOtpRetriever = IOtpRetriever | undefined;
 
-/** Parameter bundle for constructing a Telegram-backed OTP retriever. */
+/** Parameter bundle for constructing a prompter-backed OTP retriever. */
 export interface IOtpRetrieverParams {
   readonly bankId: string;
   readonly bankConfig: IBankConfig;

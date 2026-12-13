@@ -4,7 +4,7 @@
  * Extracted from `ConfigValidator.ts` (PR 3 of the decoupling plan).
  * Skips the channel checks when notifications are disabled — caller does not
  * need to guard against that case — but still checks Telegram's
- * `allowedUserIds`, which a bank's 2FA prompt uses either way.
+ * `allowedUserIds`, which a bank's 2FA prompt can use either way.
  */
 import type { IImporterConfig, INotificationConfig } from '../../Types/Index.js';
 import { hasNotificationChannel, NO_NOTIFICATION_CHANNEL_MESSAGE } from './NotificationChannel.js';

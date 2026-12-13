@@ -12,7 +12,7 @@ import type {
 } from './Types.js';
 
 /**
- * Resolves caller-provided OTP retrieval before constructing Telegram fallback.
+ * Resolves caller-provided OTP retrieval before building one from the prompter.
  *
  * The resolved retriever is memoised for banks whose login flow asks for the
  * same delivered code more than once (see {@link applyOtpReplayCache}), so the
@@ -30,7 +30,7 @@ export function resolveOtpRetriever(
 }
 
 /**
- * Builds the parameter bundle used by the Telegram OTP retriever factory.
+ * Builds the parameter bundle used by the OTP retriever factory.
  * @param deps - Strategy dependencies captured by the public facade.
  * @param scrapeOpts - Resolved scrape options for the current bank.
  * @returns Immutable OTP retriever parameter bundle.
@@ -45,7 +45,7 @@ function buildOtpRetrieverParams(
 }
 
 /**
- * Builds a Telegram-backed OTP retriever for 2FA banks when configured.
+ * Builds a prompter-backed OTP retriever for 2FA banks when configured.
  * @param params - Bank, prompter, and logger inputs for retriever creation.
  * @returns OTP retriever when 2FA and a prompter are both configured.
  */
@@ -54,7 +54,8 @@ export function buildOtpRetriever(params: IOtpRetrieverParams): IOptionalOtpRetr
   const hasPrompter = params.prompter !== null;
   const isRetrieverNeeded = needsOtpRetriever(params, hasPrompter);
   if (!params.prompter || !isRetrieverNeeded) return noRetriever;
-  params.logger.info(`  🔐 2FA enabled for ${params.bankId} (via Telegram)`);
+  // Names no channel: the prompter may be Telegram, the app, or the app with a Telegram fallback.
+  params.logger.info(`  🔐 2FA enabled for ${params.bankId}`);
   const timeoutSeconds = params.bankConfig.twoFactorTimeout ?? undefined;
   return params.prompter.createOtpRetriever(params.bankId, timeoutSeconds);
 }
@@ -62,7 +63,7 @@ export function buildOtpRetriever(params: IOtpRetrieverParams): IOptionalOtpRetr
 /**
  * Reports whether the bank needs an OTP retriever for login fallback.
  * @param params - Bank configuration inputs for retriever decisions.
- * @param hasPrompter - True when Telegram OTP prompting is configured.
+ * @param hasPrompter - True when an OTP prompter (Telegram, the app, or both) is configured.
  * @returns True when 2FA and prompting are both enabled.
  */
 export function needsOtpRetriever(

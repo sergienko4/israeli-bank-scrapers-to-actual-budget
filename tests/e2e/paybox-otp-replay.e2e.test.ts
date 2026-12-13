@@ -7,6 +7,8 @@
  * production wiring (`initScrape` → `resolveOtpRetriever` → `buildCredentials`)
  * and asserts on the exact callback the provider receives, rather than on an
  * internal helper. It is the end-to-end proof that one login prompts once.
+ * It also pins the line that announces 2FA: it names no channel, because the
+ * prompter may be Telegram, the app, or the app with a Telegram fallback.
  */
 
 import { CompanyTypes } from '@sergienko4/israeli-bank-scrapers';
@@ -116,6 +118,17 @@ describe('E2E: PayBox OTP replay', () => {
 
     expect(prompt).toHaveBeenCalledTimes(1);
     expect(pinStep).toBe(smsStep);
+  });
+
+  it('announces 2FA without naming a channel, since the prompter may be any of them', () => {
+    const { prompter } = countingPrompter();
+    const logger = silentLogger();
+
+    initScrape(buildDeps(prompter), { ...buildOpts(CompanyTypes.PayBox), logger });
+
+    const lines = vi.mocked(logger.info).mock.calls.map(([line]) => String(line));
+    expect(lines.filter((line) => line.includes('2FA enabled')))
+      .toEqual(['  🔐 2FA enabled for paybox']);
   });
 
   it('prompts again on the next attempt after the bank rejects the code', async () => {

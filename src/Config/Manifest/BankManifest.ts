@@ -49,7 +49,7 @@ const BANK_FIELDS: readonly IManifestField[] = [
   },
   {
     key: 'twoFactorAuth', label: 'Two-factor auth', kind: 'boolean',
-    help: 'true = bot asks for SMS OTP via Telegram.',
+    help: 'true = the importer asks for the SMS OTP in Telegram, or in the mobile app when the OTP delivery channel is app.',
   },
   {
     key: 'twoFactorTimeout', label: '2FA timeout (s)', kind: 'number',
