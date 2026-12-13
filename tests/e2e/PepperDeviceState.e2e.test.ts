@@ -21,14 +21,15 @@
  * <p>A fake Beinleumi runs the FIBI banks' device memory through the same
  * composition: the run that enrolls saves the device state and the next run
  * sends it, a run that resumes saves nothing but still sweeps a stale staging
- * file, and a flow failure with no OTP retriever removes the dead state, so the
- * next run enrolls again.
+ * file, and a flow failure removes the dead state. With no OTP retriever the
+ * next run enrolls again; after a wrong code the same run's retry enrolls,
+ * sending no state.
  */
 
 import { chmodSync, existsSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import type { IScraperScrapingResult } from '@sergienko4/israeli-bank-scrapers';
+import { type IScraperScrapingResult, ScraperErrorTypes } from '@sergienko4/israeli-bank-scrapers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import openBankTokenStore from '../../src/Importer/BankTokenStoreWiring.js';
@@ -381,6 +382,33 @@ describe('E2E: Pepper device login', () => {
     const bankConfig = fakeValidBankConfigFor('beinleumi');
     const runs = [await runImport({ entry: 'beinleumi', bankConfig }), await runImport({ entry: 'beinleumi', bankConfig }), await runImport({ entry: 'beinleumi', bankConfig })];
     expect(runs.map((run) => run.result.success)).toEqual([true, false, true]);
+    expect(sentStates).toEqual([undefined, firstState, undefined]);
+    expect(storedUnder('beinleumi-device:beinleumi')).toBe(secondState);
+  });
+
+  it('removes a FIBI device-memory state refused with a wrong code, so the same run retries without it', async () => {
+    const [firstState, secondState] = [`v1.${fakeUuid()}`, `v1.${fakeUuid()}`];
+    const sentStates: (string | undefined)[] = [];
+    provider.createScraper.mockImplementation((options: {
+      persistentAuthState?: string;
+      onPersistentAuthStateUpdate?: (state: string) => Promise<void>;
+    }) => ({
+      /**
+       * Enrolls on cold attempts and refuses the first state as a wrong code.
+       * @returns Scrape result for each attempt.
+       */
+      scrape: async (): Promise<IScraperScrapingResult> => {
+        sentStates.push(options.persistentAuthState);
+        if (options.persistentAuthState === firstState) {
+          return { success: false, errorType: ScraperErrorTypes.InvalidOtp, errorMessage: 'persistent auth failed: flow' };
+        }
+        await options.onPersistentAuthStateUpdate?.(sentStates.length === 1 ? firstState : secondState);
+        return { success: true, accounts: [] };
+      },
+    }));
+    const bankConfig = fakeValidBankConfigFor('beinleumi');
+    const runs = [await runImport({ entry: 'beinleumi', bankConfig }), await runImport({ entry: 'beinleumi', bankConfig })];
+    expect(runs.map((run) => run.result.success)).toEqual([true, true]);
     expect(sentStates).toEqual([undefined, firstState, undefined]);
     expect(storedUnder('beinleumi-device:beinleumi')).toBe(secondState);
   });
