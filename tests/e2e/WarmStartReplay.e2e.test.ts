@@ -58,15 +58,6 @@ interface IBrokenStore {
 /** What upstream returns when a cold login is due and the credentials carry no SMS code retriever. */
 const NO_RETRIEVER = { success: false, errorType: 'TWO_FACTOR_RETRIEVER_MISSING' };
 
-/** What upstream reports when PayBox refuses a warmed session at its key exchange. */
-const PAYBOX_KEY_REJECTED = 'getKey missing key material '
-  + '(code=404 keys=[explanation,code,name,message])';
-
-/** How a run ends when the bank refuses its warmed session at the first data call. */
-const SESSION_REFUSED = {
-  success: false, errorType: 'GENERIC', errorMessage: expect.stringContaining('getKey missing key material'),
-};
-
 let store: ITokenStoreDir;
 
 /**
@@ -289,124 +280,132 @@ describe.each(LONG_TERM_TOKEN_BANKS)('E2E: long-term token replay, $name', (row:
     expect([cold, warm, moved].flatMap(notAcceptedWarnings)).toEqual([]);
   });
 
-  /**
-   * A warm login never contacts the bank, so a session the bank has revoked
-   * passes every local check and fails at the first authenticated data call.
-   * Upstream reports PayBox's answer as `getKey missing key material`.
-   * Sending the same token again fails identically, so the run that hits it
-   * must retire the token, and no later run may send it again.
-   */
-  describe('a warm session rejected at its first data call', () => {
-    it('retires the stored token, then logs in with one SMS and warms with its replacement', async () => {
-      const entry = bank.customer();
-      const first = await importOnce(FIRST, entry);
-      bank.refuseNextWarmDataCall(PAYBOX_KEY_REJECTED);
+  it('does not retire the token while the bank still accepts it', async () => {
+    const entry = bank.customer();
+    await importOnce(FIRST, entry);
 
-      const refused = await importOnce(FIRST, entry);
-      const cold = await importOnce(FIRST, entry);
-      const warm = await importOnce(FIRST, entry);
+    const warm = await importOnce(FIRST, entry);
 
-      expect(refused.result).toMatchObject(SESSION_REFUSED);
-      expect([refused.smsCount, cold.smsCount, warm.smsCount]).toEqual([0, 1, 0]);
-      expect(bank.sent).toEqual([undefined, bank.minted[0], undefined, bank.minted[1]]);
-      expect(bank.minted).toHaveLength(2);
-      expect(storedTokens(store.tokensPath)[keyOf(FIRST)]?.token).toBe(bank.minted[1]);
-      expect(importedAccount(warm)).toBe(accountNumberFor(entry));
-      expect(said(refused.logger.warn)).toContain(`The stored long-term token for ${keyOf(FIRST)} `
-        + 'was not accepted; it is retired, so the next run logs in without it');
-      expect(readFileSync(refusedPath(), 'utf8')).not.toContain(bank.minted[0]);
-      expect(JSON.parse(readFileSync(refusedPath(), 'utf8'))[keyOf(FIRST)]).toEqual([tokenDigest(bank.minted[0])]);
-      expectNoTokenLogged([first, refused, cold, warm]);
-    });
-
-    it('removes a refused configured token the warm login had just persisted', async () => {
-      const entry = bank.customer();
-      const configured = bank.mintElsewhere(entry);
-      bank.refuseNextWarmDataCall(PAYBOX_KEY_REJECTED);
-
-      const refused = await importOnce(FIRST, { ...entry, otpLongTermToken: configured });
-      const afterRefusal = storedTokens(store.tokensPath)[keyOf(FIRST)];
-      const cold = await importOnce(FIRST, { ...entry, otpLongTermToken: configured });
-      const warm = await importOnce(FIRST, { ...entry, otpLongTermToken: configured });
-
-      expect(afterRefusal).toBeUndefined();
-      expect([refused.smsCount, cold.smsCount, warm.smsCount]).toEqual([0, 1, 0]);
-      expect(bank.sent).toEqual([configured, undefined, bank.minted[1]]);
-      expect(storedTokens(store.tokensPath)[keyOf(FIRST)]?.token).toBe(bank.minted[1]);
-      expect(said(refused.logger.warn)).toContain(`The configured long-term token for ${keyOf(FIRST)} `
-        + 'was not accepted; it is retired, so the next run logs in without it');
-      expect(said(cold.logger.warn)).toContain(`The configured long-term token for ${keyOf(FIRST)} `
-        + 'was not accepted before, so it is not sent — remove or replace otpLongTermToken');
-      expect(JSON.parse(readFileSync(refusedPath(), 'utf8'))[keyOf(FIRST)]).toEqual([tokenDigest(configured)]);
-      expectNoTokenLogged([refused, cold, warm]);
-    });
-
-    it('removes the re-wrapped copy of the same refused session', async () => {
-      const entry = bank.customer();
-      bank.rewrapPublishedTokens();
-      await importOnce(FIRST, entry);
-      bank.refuseNextWarmDataCall(PAYBOX_KEY_REJECTED);
-
-      const refused = await importOnce(FIRST, entry);
-      expect(storedTokens(store.tokensPath)[keyOf(FIRST)]).toBeUndefined();
-
-      const cold = await importOnce(FIRST, entry);
-      const warm = await importOnce(FIRST, entry);
-
-      expect([refused.smsCount, cold.smsCount, warm.smsCount]).toEqual([0, 1, 0]);
-      expect(importedAccount(warm)).toBe(accountNumberFor(entry));
-      expect(storedTokens(store.tokensPath)[keyOf(FIRST)]?.token).toBe(bank.minted.at(-1));
-    });
-
-    it('never falls back to a configured token that is the stored one it retired', async () => {
-      const entry = bank.customer();
-      await importOnce(FIRST, entry);
-      const configured = { ...entry, otpLongTermToken: bank.minted[0] };
-      bank.refuseNextWarmDataCall(PAYBOX_KEY_REJECTED);
-
-      const refused = await importOnce(FIRST, configured);
-      const cold = await importOnce(FIRST, configured);
-
-      expect(refused.result).toMatchObject(SESSION_REFUSED);
-      expect(bank.sent).toEqual([undefined, bank.minted[0], undefined]);
-      expect(cold.smsCount).toBe(1);
-      expect(said(cold.logger.warn)).toContain(`The configured long-term token for ${keyOf(FIRST)} `
-        + 'was not accepted before, so it is not sent');
-      expectNoTokenLogged([refused, cold]);
-    });
-
-    it('never sends a retired token from an entry of another login', async () => {
-      const owner = bank.customer();
-      const first = await importOnce(FIRST, owner);
-      bank.refuseNextWarmDataCall(PAYBOX_KEY_REJECTED);
-      const refused = await importOnce(FIRST, owner);
-      const clone = bank.customer({ otpLongTermToken: bank.minted[0] });
-      expect(loginOf(clone)).not.toBe(loginOf(owner));
-
-      const cloned = await importOnce(SECOND, clone);
-
-      expect(refused.result).toMatchObject(SESSION_REFUSED);
-      expect(storedTokens(store.tokensPath)[keyOf(FIRST)]).toBeUndefined();
-      expect(bank.sent).toEqual([undefined, bank.minted[0], undefined]);
-      expect(cloned.smsCount).toBe(1);
-      expect(importedAccount(cloned)).toBe(accountNumberFor(clone));
-      expect(said(cloned.logger.warn)).toContain(`The configured long-term token for ${keyOf(SECOND)} `
-        + 'was not accepted before, so it is not sent');
-      expectNoTokenLogged([first, refused, cloned]);
-    });
-
-    it('does not retire the token while the bank still accepts it', async () => {
-      const entry = bank.customer();
-      await importOnce(FIRST, entry);
-
-      const warm = await importOnce(FIRST, entry);
-
-      expect(warm.smsCount).toBe(0);
-      expect(bank.sent).toEqual([undefined, bank.minted[0]]);
-      expect(existsSync(refusedPath())).toBe(false);
-      expect(storedTokens(store.tokensPath)[keyOf(FIRST)]?.token).toBe(bank.minted[0]);
-    });
+    expect(warm.smsCount).toBe(0);
+    expect(bank.sent).toEqual([undefined, bank.minted[0]]);
+    expect(existsSync(refusedPath())).toBe(false);
+    expect(storedTokens(store.tokensPath)[keyOf(FIRST)]?.token).toBe(bank.minted[0]);
   });
+
+  const refusal = row.warmDataCallRefusal;
+  if (refusal !== null) {
+    /**
+     * A warm login never contacts the bank, so a session the bank has revoked
+     * passes every local check and fails at the first authenticated data call.
+     * Only a bank whose row names that failure (`warmDataCallRefusal`) runs
+     * these cases. Sending the same token again fails identically, so the run
+     * that hits it must retire the token, and no later run may send it again.
+     */
+    describe('a warm session rejected at its first data call', () => {
+      /** How a run ends when the bank refuses its warmed session at the first data call. */
+      const sessionRefused = {
+        success: false, errorType: 'GENERIC', errorMessage: expect.stringContaining(refusal),
+      };
+
+      it('retires the stored token, then logs in with one SMS and warms with its replacement', async () => {
+        const entry = bank.customer();
+        const first = await importOnce(FIRST, entry);
+        bank.refuseNextWarmDataCall(refusal);
+
+        const refused = await importOnce(FIRST, entry);
+        const cold = await importOnce(FIRST, entry);
+        const warm = await importOnce(FIRST, entry);
+
+        expect(refused.result).toMatchObject(sessionRefused);
+        expect([refused.smsCount, cold.smsCount, warm.smsCount]).toEqual([0, 1, 0]);
+        expect(bank.sent).toEqual([undefined, bank.minted[0], undefined, bank.minted[1]]);
+        expect(bank.minted).toHaveLength(2);
+        expect(storedTokens(store.tokensPath)[keyOf(FIRST)]?.token).toBe(bank.minted[1]);
+        expect(importedAccount(warm)).toBe(accountNumberFor(entry));
+        expect(said(refused.logger.warn)).toContain(`The stored long-term token for ${keyOf(FIRST)} `
+          + 'was not accepted; it is retired, so the next run logs in without it');
+        expect(readFileSync(refusedPath(), 'utf8')).not.toContain(bank.minted[0]);
+        expect(JSON.parse(readFileSync(refusedPath(), 'utf8'))[keyOf(FIRST)]).toEqual([tokenDigest(bank.minted[0])]);
+        expectNoTokenLogged([first, refused, cold, warm]);
+      });
+
+      it('removes a refused configured token the warm login had just persisted', async () => {
+        const entry = bank.customer();
+        const configured = bank.mintElsewhere(entry);
+        bank.refuseNextWarmDataCall(refusal);
+
+        const refused = await importOnce(FIRST, { ...entry, otpLongTermToken: configured });
+        const afterRefusal = storedTokens(store.tokensPath)[keyOf(FIRST)];
+        const cold = await importOnce(FIRST, { ...entry, otpLongTermToken: configured });
+        const warm = await importOnce(FIRST, { ...entry, otpLongTermToken: configured });
+
+        expect(afterRefusal).toBeUndefined();
+        expect([refused.smsCount, cold.smsCount, warm.smsCount]).toEqual([0, 1, 0]);
+        expect(bank.sent).toEqual([configured, undefined, bank.minted[1]]);
+        expect(storedTokens(store.tokensPath)[keyOf(FIRST)]?.token).toBe(bank.minted[1]);
+        expect(said(refused.logger.warn)).toContain(`The configured long-term token for ${keyOf(FIRST)} `
+          + 'was not accepted; it is retired, so the next run logs in without it');
+        expect(said(cold.logger.warn)).toContain(`The configured long-term token for ${keyOf(FIRST)} `
+          + 'was not accepted before, so it is not sent — remove or replace otpLongTermToken');
+        expect(JSON.parse(readFileSync(refusedPath(), 'utf8'))[keyOf(FIRST)]).toEqual([tokenDigest(configured)]);
+        expectNoTokenLogged([refused, cold, warm]);
+      });
+
+      it('removes the re-wrapped copy of the same refused session', async () => {
+        const entry = bank.customer();
+        bank.rewrapPublishedTokens();
+        await importOnce(FIRST, entry);
+        bank.refuseNextWarmDataCall(refusal);
+
+        const refused = await importOnce(FIRST, entry);
+        expect(storedTokens(store.tokensPath)[keyOf(FIRST)]).toBeUndefined();
+
+        const cold = await importOnce(FIRST, entry);
+        const warm = await importOnce(FIRST, entry);
+
+        expect([refused.smsCount, cold.smsCount, warm.smsCount]).toEqual([0, 1, 0]);
+        expect(importedAccount(warm)).toBe(accountNumberFor(entry));
+        expect(storedTokens(store.tokensPath)[keyOf(FIRST)]?.token).toBe(bank.minted.at(-1));
+      });
+
+      it('never falls back to a configured token that is the stored one it retired', async () => {
+        const entry = bank.customer();
+        await importOnce(FIRST, entry);
+        const configured = { ...entry, otpLongTermToken: bank.minted[0] };
+        bank.refuseNextWarmDataCall(refusal);
+
+        const refused = await importOnce(FIRST, configured);
+        const cold = await importOnce(FIRST, configured);
+
+        expect(refused.result).toMatchObject(sessionRefused);
+        expect(bank.sent).toEqual([undefined, bank.minted[0], undefined]);
+        expect(cold.smsCount).toBe(1);
+        expect(said(cold.logger.warn)).toContain(`The configured long-term token for ${keyOf(FIRST)} `
+          + 'was not accepted before, so it is not sent');
+        expectNoTokenLogged([refused, cold]);
+      });
+
+      it('never sends a retired token from an entry of another login', async () => {
+        const owner = bank.customer();
+        const first = await importOnce(FIRST, owner);
+        bank.refuseNextWarmDataCall(refusal);
+        const refused = await importOnce(FIRST, owner);
+        const clone = bank.customer({ otpLongTermToken: bank.minted[0] });
+        expect(loginOf(clone)).not.toBe(loginOf(owner));
+
+        const cloned = await importOnce(SECOND, clone);
+
+        expect(refused.result).toMatchObject(sessionRefused);
+        expect(storedTokens(store.tokensPath)[keyOf(FIRST)]).toBeUndefined();
+        expect(bank.sent).toEqual([undefined, bank.minted[0], undefined]);
+        expect(cloned.smsCount).toBe(1);
+        expect(importedAccount(cloned)).toBe(accountNumberFor(clone));
+        expect(said(cloned.logger.warn)).toContain(`The configured long-term token for ${keyOf(SECOND)} `
+          + 'was not accepted before, so it is not sent');
+        expectNoTokenLogged([first, refused, cloned]);
+      });
+    });
+  }
 
   it.each(refusals)('fails with no SMS for $why token when twoFactorAuth is off, keeping the token', async ({
     refuse,
