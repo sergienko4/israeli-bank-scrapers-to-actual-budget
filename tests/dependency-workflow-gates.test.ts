@@ -1241,11 +1241,12 @@ describe('Dependabot cooldown', () => {
     expect(npm?.cooldown).toEqual({ 'default-days': MIN_RELEASE_AGE_DAYS, exclude: [ALWAYS_AGE_EXEMPT] });
   });
 
-  it('sets a default-days of at least 1 in every cooldown block', () => {
+  it('sets an integer default-days of at least 1 in every cooldown block', () => {
     // Dependabot's npm job read an exclude-only block as default-days 0, not the documented 3.
     const withoutWindow = dependabotUpdates().filter(({ cooldown }) => {
       const days = cooldown?.['default-days'];
-      return cooldown !== undefined && !(typeof days === 'number' && days >= 1);
+      const hasWindow = typeof days === 'number' && Number.isInteger(days) && days >= 1;
+      return cooldown !== undefined && !hasWindow;
     });
 
     expect(withoutWindow.map((update) => update['package-ecosystem'])).toEqual([]);
