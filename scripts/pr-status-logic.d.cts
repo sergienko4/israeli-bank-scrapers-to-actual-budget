@@ -3,7 +3,7 @@
  * scripts/pr-status-logic.cjs. These exist solely so
  * tests/pr-status-logic.test.ts can lock the CI + CodeRabbit status contract
  * without enabling project-wide allowJs. Keep this surface minimal — add an
- * entry only when a function is both exported from the .cjs AND consumed by a
+ * entry only when a value is both exported from the .cjs AND consumed by a
  * test. Mirrors scripts/coupling-scanner.d.cts.
  */
 
@@ -24,10 +24,13 @@ export interface ReviewNode {
   submittedAt?: string;
 }
 
+/** The check-run name of the watch's own runs (its `reflect` job's `name:`). */
+export const WATCH_CHECK_NAME: string;
+
 /** Reports whether a check/review name or author login denotes CodeRabbit. */
 export function isCodeRabbit(name: string | null | undefined): boolean;
 
-/** Resolves the CI verdict from rollup contexts, excluding CodeRabbit's own check. */
+/** Resolves the CI verdict, excluding CodeRabbit's check and the watch's own runs. */
 export function ciVerdict(contexts: RollupContext[]): 'SUCCESS' | 'FAILURE' | 'PENDING' | 'NONE';
 
 /** Resolves the latest CodeRabbit review state, or 'NONE' when it has not reviewed. */
