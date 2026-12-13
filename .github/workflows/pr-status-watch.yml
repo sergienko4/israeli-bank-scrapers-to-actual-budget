@@ -8,8 +8,11 @@ name: PR Status Watch
 # tested by tests/pr-status-logic.test.ts) so the CI signal deliberately
 # EXCLUDES CodeRabbit's own check run (e.g. its "Insufficient usage credits"
 # rate-limit status) and a CR outage never masquerades as a CI failure;
-# CodeRabbit's *review* is tracked separately. This job name is intentionally
-# NOT in the required ruleset, so it can never block a merge.
+# CodeRabbit's *review* is tracked separately. The CI signal also EXCLUDES this
+# workflow's own check runs: a pull_request or pull_request_review run is in
+# progress on the PR head while it reads the rollup, and the concurrency group
+# below cancels superseded runs. This job name is intentionally NOT in the
+# required ruleset, so it can never block a merge.
 
 on:
   pull_request:
@@ -43,6 +46,9 @@ concurrency:
 
 jobs:
   reflect:
+    # The check-run name the verdict ignores: WATCH_CHECK_NAME in
+    # scripts/pr-status-logic.cjs must match, and this job takes no matrix
+    # or `uses:`; either would change that name (both pinned by its test).
     name: PR Status Watch
     runs-on: ubuntu-latest
     steps:
