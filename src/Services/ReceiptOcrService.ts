@@ -38,8 +38,8 @@ export default class ReceiptOcrService implements IReceiptOcr {
    * Creates a ReceiptOcrService with the specified OCR language.
    * @param languages - Tesseract language codes (default: 'heb+eng').
    */
-  constructor(languages?: string) {
-    this._languages = languages ?? DEFAULT_LANGUAGES;
+  constructor(languages: string = DEFAULT_LANGUAGES) {
+    this._languages = languages;
   }
 
   /**

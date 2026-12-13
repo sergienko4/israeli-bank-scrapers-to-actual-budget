@@ -42,7 +42,7 @@ export interface IWebhookConfig {
 
 export interface INotificationConfig {
   enabled: boolean;
-  maxTransactions?: number;  // Default: 5. Max transactions per account in notifications (1-25)
+  maxTransactions?: number | null;  // Default: 5 (also for null). Max transactions per account in notifications (1-25)
   telegram?: ITelegramConfig;
   webhook?: IWebhookConfig;
 }
