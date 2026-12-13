@@ -87,8 +87,7 @@ async function runWithOtpRetry(
 /**
  * Ends an API-direct bank's run on a rejected code, without asking for another.
  *
- * An API-direct bank sends one SMS code per run. A retry would be a new login,
- * and a new login sends a second SMS.
+ * A retry would be a new login, and a new login sends another SMS.
  * @param deps - Strategy dependencies exposing the notifier.
  * @param scrapeOpts - Resolved scrape options for the current bank.
  * @param rejected - The attempt's INVALID_OTP result.
@@ -157,11 +156,11 @@ interface IFinishedAttempt {
  * Acts on what an attempt's result says about its token.
  *
  * Warns when a sent token did not log in and the run could not ask for a
- * code, removes a Pepper device state the result proves refused, stores any
- * token the result carried, and only then retires a long-term token that
- * cannot be used again. Storing first keeps a failed result that carries the
- * same token from writing it back after retirement; retirement still removes
- * only the exact digest it was given, so a replacement is kept.
+ * code, removes a device-auth bank's device state the result proves refused,
+ * stores any token the result carried, and only then retires a long-term
+ * token that cannot be used again. Storing first keeps a failed result that
+ * carries the same token from writing it back after retirement; retirement
+ * still removes only the exact digest it was given, so a replacement is kept.
  * @param deps - Strategy dependencies exposing the token stores.
  * @param scrapeOpts - Resolved scrape options for the current bank.
  * @param attempt - The attempt's result and watches.
@@ -259,7 +258,8 @@ function restoreProviderResult(error: unknown): IScraperScrapingResult {
  * tokens, tokens reach the store in the order they were minted.
  * @param deps - Strategy dependencies exposing retry policies.
  * @param bankConfig - Bank config whose twoFactorAuth flag is inspected.
- * @param hasTokenCapture - Whether the attempt's login callback stores a token.
+ * @param hasTokenCapture - Whether the attempt's login callback stores any
+ *   durable token the login mints.
  * @returns Retry policy used for this live scrape attempt.
  */
 function pickRetryStrategy(

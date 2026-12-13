@@ -13,7 +13,7 @@ import {
 import { fakeUuid } from '../helpers/factories.js';
 
 /**
- * The three API-direct banks, held against upstream and the importer.
+ * The three banks in `apiDirectBanks.ts`, held against upstream and the importer.
  *
  * <p>The long-term token suites fake each bank from the rows in
  * `apiDirectBanks.ts`. This file proves those rows are true: upstream logs in

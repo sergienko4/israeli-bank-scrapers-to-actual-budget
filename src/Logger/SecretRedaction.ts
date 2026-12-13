@@ -57,8 +57,9 @@ function joined(first: string, second: string): string {
  * them one by one would miss the next rename. A name ending in
  * `phoneNumber`, `phone_number` or `phone-number` is hidden too: a phone
  * number is personal data, and the login for OneZero, PayBox and Pepper. So
- * is one ending in `authState`, `auth_state` or `auth-state`, which holds
- * Pepper's enrolled device keys as `persistentAuthState`.
+ * is one ending in `authState`, `auth_state` or `auth-state`, which holds a
+ * device-auth bank's device state as `persistentAuthState` (Pepper's enrolled
+ * device keys, or the device id a FIBI bank remembers).
  *
  * <p>The other keys must be a word of their own, so the importer's own
  * `twoFactorAuth: true` hint and `OAuth:` stay readable.

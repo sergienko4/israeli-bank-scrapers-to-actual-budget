@@ -1,10 +1,11 @@
 /**
- * Removes Pepper's stored device state once a run proves Pepper refuses it.
+ * Removes a device-auth bank's stored device state once a run proves the bank
+ * refuses it.
  *
- * <p>A dead state fails every run that sends it, and Pepper never falls back
- * to an SMS code by itself, so the run that proves it dead removes it and the
- * next run enrolls again with one code. Removing a live state would cost a
- * code on every run, so only two results count as proof:
+ * <p>For Pepper, a dead state fails every run that sends it, and Pepper never
+ * falls back to an SMS code by itself, so the run that proves it dead removes
+ * it and the next run enrolls again with one code. Removing a live state would
+ * cost a code on every run, so only two results count as proof:
  * <ul>
  *   <li>the provider rejected the state's contents
  *       (`persistent auth state invalid: <category>`);</li>
@@ -24,6 +25,13 @@
  * page is `WAF_BLOCKED` and a timeout `TIMEOUT`, so only `GENERIC` is read.
  * Upstream spots only Cloudflare's page, so another proxy's 401 or 403 on
  * `auth/login` reads as Pepper's own and costs one SMS code.
+ *
+ * <p>A FIBI bank's state is removed on the same rejected contents, and on a
+ * device-memory flow failure (`persistent auth failed: flow`) whose error type
+ * shows the remembered device fell back to OTP: no OTP retriever, or a wrong
+ * code. After a wrong code the run's own retry enrolls again; after a missing
+ * retriever the next run can. A refused password keeps the state and warns to
+ * check the password; any other error type may pass.
  */
 
 import { type IScraperScrapingResult, ScraperErrorTypes } from '@sergienko4/israeli-bank-scrapers';
@@ -164,7 +172,7 @@ function removeDeadState(params: IAuthFlowCaptureParams): boolean {
 }
 
 /**
- * Removes the device state an attempt sent when its result proves Pepper refuses it.
+ * Removes the device state an attempt sent when its result proves the bank refuses it.
  *
  * <p>A store that cannot remove it costs a warning, never the scrape; the next
  * run sends the state again and fails the same way. A refused password keeps

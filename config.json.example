@@ -82,7 +82,6 @@
       "password": "your_password",
       "twoFactorAuth": true,
       "twoFactorTimeout": 300,
-      "otpLongTermToken": "",
       "daysBack": 14,
       "targets": [{ "actualAccountId": "uuid", "reconcile": false, "accounts": "all" }]
     }
@@ -149,7 +148,7 @@
     "reconcile": "false (default). true = auto-adjust balance to match bank",
     "twoFactorAuth": "false (default). true = bot asks for SMS OTP via Telegram",
     "twoFactorTimeout": "Seconds to wait for OTP reply. Default: 300",
-    "otpLongTermToken": "Optional (OneZero, Pepper, PayBox). The importer saves and reuses the token by itself after an SMS login; set it only to bring one from another install",
+    "otpLongTermToken": "Optional (OneZero, PayBox, Hapoalim, Yahav, Visa Cal, Isracard and Amex; Pepper, Beinleumi, Massad, Otsar Hahayal and Pagi ignore it and warn). The importer saves and reuses the token by itself; set it only to bring one from another install",
     "messageFormat": "summary | compact | ledger | emoji",
     "showTransactions": "new | all | none",
     "listenForCommands": "true = bot listens for /scan, /status, /logs, /help",

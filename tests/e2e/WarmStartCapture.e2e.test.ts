@@ -276,7 +276,8 @@ describe('E2E: long-term token capture', () => {
     const [firstToken, secondToken] = [`v1.${fakeUuid()}`, `v1.${fakeUuid()}`];
     provider.createScraper.mockImplementation((options: ScraperOptions) => ({
       /**
-       * Simulates upstream mergeOptionsIntoCreds ({ ...creds, ...options }) and triggers OTP on stale token.
+       * Lets the options win the merge, unlike upstream's mergeOptionsIntoCreds, so a retriever
+       * copy in the options would replace the watched one; triggers OTP on a stale token.
        * @param creds - Scraper credentials sent by the importer.
        * @returns Successful scrape result with refreshed token.
        */

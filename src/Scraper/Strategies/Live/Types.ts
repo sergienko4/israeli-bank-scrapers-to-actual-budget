@@ -65,11 +65,11 @@ export type ILiveProviderScraper = ReturnType<typeof createScraper>;
 export interface IInitializedLiveScrape {
   readonly scraper: ILiveProviderScraper;
   readonly credentials: ScraperCredentials;
-  /** True when the login callback stores the durable token each login mints. */
+  /** True when the login callback stores any durable token the login mints. */
   readonly hasTokenCapture: boolean;
   /** Whether the credentials carry a long-term token, so a refusal can warn. */
   readonly tokenWatch: IWarmTokenWatch;
-  /** Whether Pepper's stored device state was sent, so a refusal can remove it. */
+  /** Whether the stored device state was sent, so a refusal can remove it. */
   readonly deviceWatch: IDeviceStateWatch;
   /**
    * The token the login callback published most recently, or an empty string.

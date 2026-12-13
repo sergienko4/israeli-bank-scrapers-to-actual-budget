@@ -1,6 +1,6 @@
 /**
  * WarmTokenWatch edge cases. The E2E suite `WarmStartReplay.e2e.test.ts` runs
- * the warnings through the shipped import for every API-direct bank; these
+ * the warnings through the shipped import for OneZero and PayBox; these
  * cases pin what it cannot reach.
  */
 

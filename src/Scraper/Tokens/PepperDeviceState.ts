@@ -1,5 +1,5 @@
 /**
- * Keeps Pepper's durable device login across runs.
+ * Keeps a device-auth bank's durable device login across runs.
  *
  * <p>From scraper 8.7.4 Pepper enrolls this host as a device with one SMS
  * code and hands back an opaque state through `onPersistentAuthStateUpdate`.
@@ -7,16 +7,25 @@
  * SMS. Pepper also refuses its old long-term token whenever the callback is
  * attached, so the legacy `pepper:<entry>` token is never sent again.
  *
+ * <p>The FIBI banks (Beinleumi, Massad, Otsar Hahayal, Pagi) remember a device
+ * through the same two options. Their state holds the device id the bank
+ * remembers for the entry's username, and the provider hands it back only on
+ * the run that enrolls the device, never on a run that resumes it. They never
+ * had a long-term token, so none is sent for them either.
+ *
  * <p>The state lives in the bank token store under its own key,
- * `pepper-device:<entry>`, bound to the login that enrolled it, so the store's
- * rules on damage, logins and secrets cover it as they cover the tokens.
- * A state longer than the provider's public boundary accepts is removed and
- * the attempt enrolls again, so the rejection never repeats run after run.
+ * `<bank>-device:<entry>` (such as `pepper-device:<entry>`), bound to the
+ * login that enrolled it, so the store's rules on damage, logins and secrets
+ * cover it as they cover the tokens. A state longer than the provider's public
+ * boundary accepts is removed and the attempt enrolls again, so the rejection
+ * never repeats run after run.
  *
  * <p>The provider fails a run that attaches the callback for an entry without
- * a phone number, and saving the state is its proof the device is kept. When
- * the store cannot bind a state to this login, or cannot be read, neither
- * option is attached and Pepper logs in with an SMS code as it did before.
+ * its account (Pepper's phone number, a FIBI bank's username), and saving the
+ * state is its proof the device is kept. When the store cannot bind a state
+ * to this login, or cannot be read, neither option is attached and the bank
+ * logs in as it did before: Pepper with an SMS code, a FIBI bank with one
+ * only when the bank asks for it.
  */
 
 import type { ScraperOptions } from '@sergienko4/israeli-bank-scrapers';
@@ -76,7 +85,7 @@ function enrollHint(companyType: string): string {
 
 /**
  * Re-keys an attempt's capture parameters onto its device state.
- * @param captureParams - Capture parameters keyed on the legacy token.
+ * @param captureParams - Capture parameters keyed on `<bank>:<entry>`.
  * @param accountKey - Name of the `banks` config entry, when known.
  * @returns The same parameters keyed on `<bank>-device:<entry>`.
  */
@@ -88,10 +97,10 @@ function deviceParams(
   return { ...captureParams, storeKey };
 }
 
-/** Provider callback invoked with each device state Pepper issues. */
+/** Provider callback invoked with each device state the bank issues. */
 type StateUpdateHook = NonNullable<ScraperOptions['onPersistentAuthStateUpdate']>;
 
-/** Provider options subset that carries Pepper's device login. */
+/** Provider options subset that carries a device-auth bank's device login. */
 export interface IDeviceAuthTarget {
   persistentAuthState?: string;
   onPersistentAuthStateUpdate?: StateUpdateHook;
@@ -107,15 +116,15 @@ export interface IDeviceAuthRequest {
 
 /** Whether an attempt sent a stored device state, and where that state is kept. */
 export interface IDeviceStateWatch {
-  /** The attempt's capture parameters, keyed on `pepper-device:<entry>`. */
+  /** The attempt's capture parameters, keyed on `<bank>-device:<entry>`. */
   readonly params: IAuthFlowCaptureParams;
   /** True when the attempt sent the stored state, so only its refusal can remove it. */
   readonly didSendState: boolean;
 }
 
 /**
- * How an attempt starts Pepper's login: as before, by enrolling this device,
- * or by resuming the device the store holds.
+ * How an attempt starts a device-auth bank's login: as before, by enrolling
+ * this device, or by resuming the device the store holds.
  */
 type DeviceMode = 'legacy' | 'enroll' | 'resume';
 
@@ -129,7 +138,7 @@ interface IDeviceStart {
 /** Logs in as before, with neither device option. */
 const LEGACY_START: IDeviceStart = { mode: 'legacy', state: NO_TOKEN };
 
-/** Enrolls this device with one SMS code. */
+/** Enrolls this device: Pepper asks for one SMS code, a FIBI bank may ask for one. */
 const ENROLL_START: IDeviceStart = { mode: 'enroll', state: NO_TOKEN };
 
 /**
@@ -160,7 +169,7 @@ function readView(params: IAuthFlowCaptureParams): Procedure<ITokenView> {
 /**
  * Enrolls an entry the store holds no state for, warning when the file is damaged.
  *
- * <p>The damage may have cost the entry its state, which would explain the
+ * <p>The damage may have cost the entry its state, which would explain an
  * SMS code that follows; the view cannot say whose entry was damaged.
  * @param params - Device parameters carrying the key and logger.
  * @param view - The entry's view of the store.
@@ -177,7 +186,7 @@ function enrollUnstored(params: IAuthFlowCaptureParams, view: ITokenView): IDevi
 /**
  * Resumes a stored state bound to this login, or enrolls this one instead.
  *
- * <p>A state bound to another login was enrolled before the entry's phone
+ * <p>A state bound to another login was enrolled before the entry's login
  * changed, so it is not sent for this one. A state the provider's boundary
  * would reject as too long is removed first, so later runs do not repeat the
  * failure, and this attempt enrolls instead.
@@ -226,7 +235,7 @@ function chooseStart(params: IAuthFlowCaptureParams): IDeviceStart {
 /**
  * Writes one device state, turning a throw into a failure.
  * @param params - Device parameters carrying the store, key and login.
- * @param state - The state Pepper issued.
+ * @param state - The state the bank issued.
  * @returns Whether the file was replaced, or why it was not.
  */
 function writeState(params: IAuthFlowCaptureParams, state: string): Procedure<IBankTokenWrite> {
@@ -282,10 +291,11 @@ function dropOversizedState(params: IAuthFlowCaptureParams, state: string): true
 }
 
 /**
- * Builds the callback that stores each device state Pepper issues.
+ * Builds the callback that stores each device state the bank issues.
  *
- * <p>Pepper waits for it before going on, and fails the run when it rejects,
- * so a state the store refused never leaves the device enrolled unrecorded.
+ * <p>The provider waits for it before going on, and fails the run when it
+ * rejects, so a state the store refused never leaves the device enrolled
+ * unrecorded.
  * @param params - Device parameters carrying the store, key, login and logger.
  * @returns The provider callback.
  */
@@ -323,13 +333,13 @@ function applyStart(
 }
 
 /**
- * Attaches Pepper's device login to an attempt's provider options.
+ * Attaches a device-auth bank's device login to an attempt's provider options.
  *
  * <p>The save callback is attached whenever the store can bind a state to
- * this login; the stored state is sent too when there is one for it. With no
- * state to send and no OTP retriever, the run cannot enroll, so it warns how.
+ * this login; the stored state is sent too when there is one for it. A Pepper
+ * run with no state to send and no OTP retriever cannot enroll, so it warns how.
  * @param target - Provider options that receive the device options.
- * @param captureParams - The attempt's capture parameters, keyed on its legacy token.
+ * @param captureParams - The attempt's capture parameters, keyed on `<bank>:<entry>`.
  * @param request - The entry's name and whether the run can ask for an SMS code.
  * @returns The watch on the state the attempt sent, which never holds the state.
  */
@@ -363,8 +373,9 @@ function isConfigured(seed: unknown): boolean {
 /**
  * Copies a device-auth bank's entry without its configured long-term token.
  *
- * <p>The device state replaces that token, and Pepper refuses it next to the
- * device callback, so a configured one only earns a warning to remove it.
+ * <p>Pepper's device state replaced that token, and the provider refuses it
+ * next to Pepper's device callback; the FIBI banks never had one. So a
+ * configured one only earns a warning to remove it.
  * @param params - The attempt's capture parameters, carrying its key and logger.
  * @param bankConfig - The entry's config; never modified.
  * @returns A new config whose `otpLongTermToken` is undefined.

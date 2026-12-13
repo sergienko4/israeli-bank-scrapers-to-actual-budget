@@ -32,7 +32,7 @@ and the import history.
 
 ## 2FA / OTP requested every run
 
-**Symptom:** every import asks for an OTP, even for banks that issue a long-term token (OneZero and PayBox) or keep an enrolled device (Pepper).
+**Symptom:** every import asks for an OTP, even for banks whose long-term token skips it (OneZero, PayBox and Hapoalim) or that keep an enrolled device (Pepper and the FIBI banks: Beinleumi, Massad, Otsar Hahayal and Pagi).
 
 **Cause:** the importer saves the long-term token after each SMS login, in `bank-tokens.json` on the data volume, and sends it on the next run. An SMS every run means the token is not saved or not sent. The log lines in [Long-term token](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/configuration/banks.md#long-term-token) say which:
 
@@ -42,7 +42,7 @@ and the import history.
 - `The token file is damaged`: the importer sets the file aside when it saves the next token, so this costs at most one SMS per account. If the old file is kept when the config password is turned on, off or changed, it also appears until the importer saves the first new token; each account then needs at most one SMS.
 - `Could not read the long-term token`: the warning names the cause, such as a permission error. Fix it so the importer can read and write the file.
 - Two `banks` entries that log in to the same account: each SMS login makes the bank refuse the other entry's token. Keep one entry per login.
-- Pepper logs `Pepper device state` lines instead, listed in [Pepper](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/banks/pepper.md#2fa--otp). `Could not store` there fails the run, so fix the data volume as above; `Removed the Pepper device state` means Pepper refused it, and the next run enrolls with one SMS.
+- Pepper and the FIBI banks log `device state` lines instead, such as `Pepper device state` or `beinleumi device state`; Pepper's are listed in [Pepper](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/banks/pepper.md#2fa--otp). `Could not store` there fails the run, so fix the data volume as above. `Removed the … device state` means the bank refused it: Pepper's next run enrolls with one SMS. A FIBI bank enrolls the device again, and may ask for an SMS code, in the same run after a wrong code or else on its next run.
 
 **Fix:** keep `twoFactorAuth: true` so a refused token costs one SMS, not a failed run. The logs never show the token.
 
@@ -62,13 +62,15 @@ never re-sent. See the next section.
 
 ## "OTP rejected … this run asks for no new code"
 
-**Symptom:** after you enter a code for OneZero, Pepper or PayBox, the log shows
+**Symptom:** after you enter a code for OneZero, Pepper, PayBox, Hapoalim,
+Yahav, Visa Cal, Isracard or Amex, the log shows
 `OTP rejected for <bank> — this run asks for no new code`, and a notification
 says the code was rejected.
 
 **Cause:** the bank refused the code, for example because of a typo or because
-it expired. For these banks the importer asks for at most one code per run, so
-it does not ask again. Other banks still ask for a fresh code in the same run.
+it expired. For these banks the importer does not ask again after a refused
+code, since a retry would be a new login that sends another SMS. Other banks
+still ask for a fresh code in the same run.
 
 **Fix:** run the import again and enter the new code.
 

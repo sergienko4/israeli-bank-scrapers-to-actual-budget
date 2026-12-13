@@ -37,6 +37,8 @@ export interface IBankConfig {
   // OneZero, PayBox, Pepper
   email?: string;
   phoneNumber?: string;
+
+  // Token-replay banks (OneZero, PayBox, Hapoalim, Yahav, Visa Cal, Isracard, Amex)
   otpLongTermToken?: string; // Optional seed; the importer stores and reuses tokens itself
 
   // 2FA settings (per bank)

@@ -1,15 +1,22 @@
 /**
- * Removing a Pepper device state that Pepper has refused.
+ * Removing a device-auth bank's device state that the bank has refused.
  *
- * <p>A dead state fails every run that sends it, and Pepper never falls back
- * to an SMS code by itself, so a run whose result proves the state dead
- * removes it and the next run enrolls again with one code. Removing a live
- * state costs a code on every run, so only two results count as proof: the
- * provider rejected the state's contents, or Pepper refused the device at
+ * <p>For Pepper, a dead state fails every run that sends it, and Pepper never
+ * falls back to an SMS code by itself, so a run whose result proves the state
+ * dead removes it and the next run enrolls again with one code. Removing a
+ * live state costs a code on every run, so only two results count as proof:
+ * the provider rejected the state's contents, or Pepper refused the device at
  * login with a 401 or 403. The password step that follows sends the
  * configured password, so its refusal keeps the state and says to check the
- * password. Cases run a real {@link BankTokenStore} over a
- * {@link FakeFileSystem}, except those that need a store which fails.
+ * password.
+ *
+ * <p>A FIBI bank's state is removed on the same rejected contents, and on a
+ * device-memory flow failure whose error type shows the device fell back to
+ * an OTP: no OTP retriever, or a wrong code. A refused password keeps it and
+ * says to check the password; any other error type keeps it silently.
+ *
+ * <p>Cases run a real {@link BankTokenStore} over a {@link FakeFileSystem},
+ * except those that need a store which fails.
  */
 
 import type { IScraperScrapingResult } from '@sergienko4/israeli-bank-scrapers';

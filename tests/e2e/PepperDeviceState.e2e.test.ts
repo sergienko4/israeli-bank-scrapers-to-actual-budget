@@ -1,5 +1,5 @@
 /**
- * E2E: Pepper's enrolled-device login through the real import assembly.
+ * E2E: device-auth banks' device login through the real import assembly.
  *
  * <p>From scraper 8.7.4 Pepper keeps a login across runs only as an enrolled
  * device: one SMS code enrolls it, and the state Pepper hands back logs in
@@ -17,6 +17,12 @@
  *       pass keeps it;</li>
  *   <li>a state that cannot be stored fails the run and keeps the old one.</li>
  * </ul>
+ *
+ * <p>A fake Beinleumi runs the FIBI banks' device memory through the same
+ * composition: the run that enrolls saves the device state and the next run
+ * sends it, a run that resumes saves nothing but still sweeps a stale staging
+ * file, and a flow failure with no OTP retriever removes the dead state, so the
+ * next run enrolls again.
  */
 
 import { chmodSync, existsSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';

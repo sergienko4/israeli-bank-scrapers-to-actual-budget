@@ -33,10 +33,11 @@ type ProviderScraper = ILiveProviderScraper;
  * Builds the provider scraper and credentials for one live attempt.
  *
  * Lifecycle callbacks are attached here: the token capture for the API-direct
- * banks, whose logins mint a durable token, and Pepper's device login, which
- * keeps the state that replaced its long-term token. The retriever is attached
- * for exactly the banks the token capture skips, since the API-direct ones read
- * it from the credentials.
+ * banks, which stores the durable token their logins mint (Pepper's mints
+ * none; it keeps the capture for the single-try policy), and the device login
+ * of Pepper and the FIBI banks, which keeps the device state the bank hands
+ * back. The retriever is attached for exactly the banks the token capture
+ * skips, since the API-direct ones read it from the credentials.
  * The capture and the token resolver share one parameter bundle, so the
  * token an attempt sends is read under the key and login it is stored under;
  * the resolver also reads the tokens that were not accepted before.
@@ -44,7 +45,7 @@ type ProviderScraper = ILiveProviderScraper;
  * @param scrapeOpts - Resolved scrape options for the current bank.
  * @returns Configured provider scraper and credentials, the watches on the
  *   token and device state they carry, and whether its login callback stores
- *   a durable token.
+ *   any durable token the login mints.
  */
 export function initScrape(deps: LiveDeps, scrapeOpts: LiveOpts): IInitializedLiveScrape {
   const retriever = resolveOtpRetriever(deps, scrapeOpts);
@@ -114,13 +115,13 @@ function attemptLoginOf(
 }
 
 /**
- * Attaches the callbacks that keep an API-direct login across runs: the
- * token capture, and Pepper's device login.
+ * Attaches the callbacks that keep a login across runs: the token capture for
+ * the API-direct banks, and the device login of Pepper and the FIBI banks.
  * @param options - Provider options that receive the callbacks.
  * @param captureParams - Account key, login, store and logger for this attempt.
  * @param source - The attempt's options and OTP retriever.
- * @returns Whether the login callback stores a durable token, and the watch
- *   on the device state the attempt sent.
+ * @returns Whether the login callback stores any durable token the login
+ *   mints, and the watch on the device state the attempt sent.
  */
 function attachLoginHooks(
   options: ScraperOptions, captureParams: IAuthFlowCaptureParams, source: ILoginHookSource,
@@ -134,8 +135,8 @@ function attachLoginHooks(
 
 /**
  * Assembles provider options including start date and OTP retriever.
- * The OTP retriever is conditionally attached based on bank type to avoid
- * double prompts for banks that read from credentials (oneZero, pepper, payBox).
+ * The API-direct banks get no retriever here: they read it from their
+ * credentials (see `attachOtpRetriever`).
  * @param scrapeOpts - Resolved scrape options for the current bank.
  * @param otpRetriever - Optional OTP retriever attached for 2FA banks.
  * @returns Provider options passed to createScraper().
@@ -198,10 +199,11 @@ export function buildBaseScraperOptions(scrapeOpts: LiveOpts): ScraperOptions {
 
 /**
  * Attaches the OTP adapter expected by the provider package.
- * Warm-start token banks (`isApiDirectBank`) receive their watched
- * `otpCodeRetriever` on credentials via `buildCredentials`, so they must not
- * also get the unwrapped retriever in `ScraperOptions` (which upstream's
- * `{ ...creds, ...opts }` merge would overwrite).
+ * API-direct banks (`isApiDirectBank`) get none here: `buildCredentials`
+ * puts their retriever on the credentials, and when the attempt sends a
+ * long-term token, that retriever is wrapped to warn the token was not
+ * accepted. Keeping it out of `ScraperOptions` leaves the credentials copy
+ * as the only one upstream can call.
  * @param target - Provider options object that receives the adapter.
  * @param otpRetriever - Optional OTP retriever attached for 2FA banks.
  * @param companyId - CompanyType enum value to determine if bank uses OtpHandler.

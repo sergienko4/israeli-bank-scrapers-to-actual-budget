@@ -1,10 +1,13 @@
 /**
- * The durable long-term tokens API-direct banks mint, one per bank account.
+ * The durable long-term tokens and device states banks hand back, one per bank
+ * account.
  *
- * <p>OneZero and PayBox return a long-lived re-login token after a successful
- * SMS login, and Pepper an enrolled device's state. Replaying either skips the
- * SMS on later runs, so each is a standing bypass of the second factor and is
- * stored like a password.
+ * <p>OneZero, PayBox, Hapoalim, Yahav, Visa Cal, Isracard and Amex return a
+ * long-term token or session bundle after login; Pepper and the FIBI banks
+ * (Beinleumi, Massad, Otsar Hahayal, Pagi) hand back an enrolled device's
+ * state. Replaying one lets a later run skip part of the login, such as an
+ * SMS code, so each is a standing bypass of that step and is stored like a
+ * password.
  *
  * <p>This is a thin adapter. {@link SecureJsonStore} owns every filesystem
  * guarantee — no-follow reads, owner-only files, exclusive staging, atomic
