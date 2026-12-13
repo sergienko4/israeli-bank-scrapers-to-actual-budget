@@ -112,8 +112,8 @@ device seed. The first run after scraper 10.1.0 refuses the older cookie
 token, enrolls the device again with two SMS codes (login and device step-up),
 and replaces it. Any login without a usable bundle draws a new seed, so the
 bank sees a new device and can ask for both codes. When the bank refuses a
-bundle the run sent, the run falls back to a login that reuses its seed and
-asks for one code. See [Hapoalim](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/banks/hapoalim.md#known-gotchas).
+bundle the run sent, the run falls back to a login that reuses its seed, so
+the bank usually asks for one code. See [Hapoalim](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/banks/hapoalim.md#known-gotchas).
 
 Pepper and the FIBI family (Beinleumi, Massad, Otsar Hahayal and Pagi) keep
 their login another way: the importer saves a bound-device or device-memory
@@ -217,13 +217,13 @@ the `<bank id>:<entry name>` above):
 | `Stored the long-term token for <key>` | A new token was saved. |
 | `The stored long-term token for <key> belongs to another login` | The login changed, such as the email, phone number or user code; the run logs in with SMS. |
 | `The configured long-term token for <key> belongs to another login` | `otpLongTermToken` was not sent. |
-| `The long-term token for <key> was not accepted, so this run logs in with an SMS code` | The token was sent and refused, most often because a newer SMS login replaced it. The run logs in with one SMS and saves the new token. |
+| `The long-term token for <key> was not accepted, so this run logs in with an SMS code` | The token was sent and refused, most often because a newer SMS login replaced it. The run logs in once with SMS and saves the new token. |
 | `The long-term token for <key> was not accepted, and this run cannot ask for an SMS code` | As above, but `twoFactorAuth` is off, so the run fails. Turn it on for one SMS login. |
 | `The token file is damaged, so the configured long-term token for <key> is not sent` | Nothing usable is saved for the entry, and the damaged file cannot say whose `otpLongTermToken` is, so it was not sent. A saved token the importer can still read from a damaged file is sent as usual, without this warning. A config password turned on, off or changed reads as damage too, once. |
 | `The token file is damaged and holds no usable long-term token for <key>` | No `otpLongTermToken` is configured and nothing usable is saved for the entry, so no token was sent and the run logs in with an SMS. A config password turned on, off or changed reads as damage too, once. |
 | `Could not read the long-term token for <key>` | The file could not be read, so no token was sent; the warning names the cause. |
 | `No usable long-term token for <key>, and this run cannot ask for an SMS code` | Turn on `twoFactorAuth` for one SMS login, or restore the token file. |
-| `Could not store the long-term token for <key>` | The next run needs an SMS; check that `/app/data` is writable. |
+| `Could not store the long-term token for <key>` | The next run needs an SMS login; check that `/app/data` is writable. |
 | `The stored long-term token for <key> was not accepted; it is retired, so the next run logs in without it` | The run sent the saved token and failed with `already spent its one cold login`, or the bank refused the warm session at the first data call (`getKey missing key material`). The token was recorded as retired, and its saved copy removed unless a warning before this one says otherwise; later runs skip it. The next run may still send `otpLongTermToken`, if it holds a different usable token; otherwise it asks for one SMS code, or shows the real error. |
 | `The configured long-term token for <key> was not accepted; it is retired, so the next run logs in without it` | As above, for `otpLongTermToken`. Later runs skip it, so remove or replace it. |
 | `The <stored or configured> long-term token for <key> was not accepted and could not be retired, so the next run may repeat this — remove otpLongTermToken` | The run could not record the token as retired; a warning before it names the cause. Check that `/app/data` is writable, and remove `otpLongTermToken`. |

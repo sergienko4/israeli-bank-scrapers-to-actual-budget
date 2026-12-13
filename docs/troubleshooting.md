@@ -38,13 +38,13 @@ sign-ins and the import history.
 
 - `Could not store the long-term token`: the warning names the cause, most often a data volume that is not writable (`EROFS`, `EACCES`). Mount `/app/data` read/write, or point `BANK_TOKENS_PATH` at a writable file.
 - `belongs to another login`: the entry's login changed, such as its email, phone number or user code. That costs one SMS login, then the new token is used.
-- `was not accepted`: the token was sent and refused, most often because a newer SMS login for the same account replaced it. The run logs in with one SMS and saves the new token. With `twoFactorAuth: false` it cannot, so the run fails and the warning says to turn it on.
+- `was not accepted`: the token was sent and refused, most often because a newer SMS login for the same account replaced it. The run logs in once with SMS and saves the new token. With `twoFactorAuth: false` it cannot, so the run fails and the warning says to turn it on.
 - `The token file is damaged`: the importer sets the file aside when it saves the next token, so this costs at most one SMS login per account. If the old file is kept when the config password is turned on, off or changed, it also appears until the importer saves the first new token; each account then needs at most one SMS login.
 - `Could not read the long-term token`: the warning names the cause, such as a permission error. Fix it so the importer can read and write the file.
 - Two `banks` entries that log in to the same account: each SMS login makes the bank refuse the other entry's token. Keep one entry per login.
 - Pepper and the FIBI banks log `device state` lines instead, such as `Pepper device state` or `beinleumi device state`; Pepper's are listed in [Pepper](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/banks/pepper.md#2fa--otp). `Could not store` there fails the run, so fix the data volume as above. `Removed the … device state` means the bank refused it: Pepper's next run enrolls with one SMS. A FIBI bank enrolls the device again, and may ask for an SMS code, in the same run after a wrong code or else on its next run.
 
-**Fix:** keep `twoFactorAuth: true` so a refused token costs one SMS, not a failed run. The logs never show the token.
+**Fix:** keep `twoFactorAuth: true` so a refused token costs one SMS login, not a failed run. The logs never show the token.
 
 Better still: [auto-forward OTP codes from your phone](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/OTP-AUTOFORWARD.md) so no manual input is needed.
 

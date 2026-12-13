@@ -18,8 +18,8 @@
  *
  * <p>One writer is assumed. Two importers sharing one file can lose an update;
  * the loser's account keeps its previous token, the bank rejects it, and the
- * next cold login re-mints it at the cost of one SMS. No lock is taken, because
- * a lock able to wedge a scheduled scrape would cost more than that.
+ * next cold login re-mints it at the cost of one SMS login. No lock is taken,
+ * because a lock able to wedge a scheduled scrape would cost more than that.
  *
  * <p>Every token read from the file, and every token about to be written, is
  * handed to the value masker first, so no output shows one even when a bank
@@ -89,7 +89,7 @@ export interface ITokenView {
  * `bankId:accountKey`, so two accounts at one bank keep separate tokens; an
  * implementation that normalised the key would collapse them onto one entry,
  * and since each mint revokes the token it replaces, both accounts would then
- * cost an SMS on every run.
+ * cost an SMS login on every run.
  */
 export interface IBankTokenStore {
   /**

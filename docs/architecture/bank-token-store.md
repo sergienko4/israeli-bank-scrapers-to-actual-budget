@@ -81,7 +81,7 @@ the file, unsent; see
 
 The entry name is used verbatim, and the key is stored verbatim: normalising
 either would put two accounts on one entry, and because each mint revokes the
-previous token, both would then need an SMS on every run.
+previous token, both would then need an SMS login on every run.
 
 `login` is the fingerprint of the login that minted the token
 (`src/Scraper/Tokens/LoginFingerprint.ts`): SHA-256, as 64 lowercase hex
@@ -112,8 +112,9 @@ account:
 ```
 
 - The whole record `{token, capturedAt, login}` is sealed. The login
-  fingerprint is an unsalted hash of a phone number or email, so it would give
-  the login away. The store key stays plain, because it addresses the entry.
+  fingerprint is an unsalted hash of the entry's login, such as its email,
+  phone number or user code, so it would give the login away. The store key
+  stays plain, because it addresses the entry.
 - The cipher is the config file's: AES-256-GCM, with the key from
   PBKDF2-SHA512 at 100,000 iterations (`src/Config/ConfigEncryption.ts`). The
   salt is 32 bytes and the IV and tag 16 each; a record with any other size is
@@ -576,14 +577,14 @@ again, by any entry.
 
 One writer is assumed. Two importers sharing one file can lose an update: the
 losing account keeps its previous token, the bank rejects it, and the next
-cold login re-mints it for the cost of one SMS. No lock is taken, because a
-lock that could wedge a scheduled scrape would cost more than that.
+cold login re-mints it for the cost of one SMS login. No lock is taken,
+because a lock that could wedge a scheduled scrape would cost more than that.
 
 Keep one config entry per bank login. Entries are scraped one after another
 and each is stored under its own key, so a login abandoned by one entry never
 overwrites another entry's token. Two entries that log in to the same account
 are the exception: each login revokes the token the other stored, with or
-without a timeout, so both need an SMS on every run.
+without a timeout, so both need an SMS login on every run.
 
 Sealing hides the tokens, but it cannot catch every change to the file. GCM
 detects an edited record, not a deleted one, nor an older record of the same
