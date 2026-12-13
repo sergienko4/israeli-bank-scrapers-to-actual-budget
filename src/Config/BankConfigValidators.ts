@@ -1,5 +1,6 @@
 /**
- * Per-bank config validation: date settings, targets, and credential field formats.
+ * Per-bank config validation: date settings, targets, credential field formats,
+ * and the 2FA settings.
  *
  * Extracted from {@link ./ConfigLoaderValidator.js} to keep each module within the
  * size budget; `validateBank` is re-exported from `ConfigLoaderValidator.js` so existing
@@ -11,6 +12,7 @@ import { fail, isFail, succeed } from '../Types/Index.js';
 import normalisePhoneNumber from '../Utils/PhoneNumberNormaliser.js';
 import { CREDENTIAL_SPECS } from './BankCredentialSpecs.js';
 import { BANK_DATE_VALIDATORS } from './Validators/BankDateValidators.js';
+import { validateTwoFactorAuth } from './Validators/TwoFactorAuth.js';
 import { validateTwoFactorTimeout } from './Validators/TwoFactorTimeout.js';
 import { isValidUUID } from './Validators/ValidationResult.js';
 
@@ -45,7 +47,9 @@ export default function validateBank(
   if (isFail(targetsResult)) return targetsResult;
   const credResult = validateBankCredentials(bankName, config);
   if (isFail(credResult)) return credResult;
-  return validateTwoFactorTimeout(bankName, config.twoFactorTimeout);
+  const timeoutResult = validateTwoFactorTimeout(bankName, config.twoFactorTimeout);
+  if (isFail(timeoutResult)) return timeoutResult;
+  return validateTwoFactorAuth(bankName, config.twoFactorAuth);
 }
 
 /**

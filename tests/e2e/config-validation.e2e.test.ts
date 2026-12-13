@@ -173,6 +173,29 @@ describe.runIf(hasDockerImage())('Config Validation E2E', () => {
         expect(result.output).not.toContain('Starting Israeli Bank Importer');
       },
     );
+
+    it(
+      'rejects a twoFactorAuth written as text before startup',
+      /**
+       * Verifies Docker config validation refuses a quoted 2FA switch, which
+       * used to turn 2FA on.
+       * @returns Nothing.
+       */
+      () => {
+        const config = createBaseConfig();
+        (config.banks.e2eTestBank as Record<string, unknown>).twoFactorAuth = 'false';
+        const configPath = writeTempConfig('bad-two-factor-auth', config);
+        temp.track(configPath);
+
+        const result = runImporterDocker({ configPath });
+
+        expect(result.exitCode).toBeGreaterThan(0);
+        expect(result.output).toContain(
+          'e2eTestBank: "twoFactorAuth" must be true or false. Got: string',
+        );
+        expect(result.output).not.toContain('Starting Israeli Bank Importer');
+      },
+    );
   });
 
   // Spec-driven cross-bank E2E. Each iteration runs two real Docker

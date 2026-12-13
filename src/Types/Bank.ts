@@ -42,7 +42,7 @@ export interface IBankConfig {
   otpLongTermToken?: string; // Optional seed; the importer stores and reuses tokens itself
 
   // 2FA settings (per bank)
-  twoFactorAuth?: boolean;          // Default: false. Set true for banks requiring OTP
+  twoFactorAuth?: boolean | null;   // true = ask for the OTP. Default: false (also for null)
   twoFactorTimeout?: number | null; // OTP wait in seconds, 1-600. Default: 300 (also for null)
 
   [key: string]: unknown; // Allow other bank-specific fields

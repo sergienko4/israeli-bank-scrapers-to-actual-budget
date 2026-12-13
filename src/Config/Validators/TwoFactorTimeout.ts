@@ -41,7 +41,7 @@ function shownValue(value: unknown): string {
  * seconds within the bounds.
  * @param bankName - Bank name used in the message.
  * @param value - The configured value, if any.
- * @returns The problem, or false when the value is unset or allowed.
+ * @returns The problem, or false when the value is unset, null or allowed.
  */
 export function twoFactorTimeoutProblem(bankName: string, value: unknown): string | false {
   if (value === undefined || value === null || isAllowedTimeout(value)) return false;
@@ -54,7 +54,7 @@ export function twoFactorTimeoutProblem(bankName: string, value: unknown): strin
  * Validates a bank's `twoFactorTimeout` for the boot validators.
  * @param bankName - Bank name used in the message.
  * @param value - The configured value, if any.
- * @returns Procedure success when the value is unset or allowed.
+ * @returns Procedure success when the value is unset, null or allowed.
  */
 export function validateTwoFactorTimeout(
   bankName: string, value: unknown,
