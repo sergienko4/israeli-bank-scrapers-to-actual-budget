@@ -95,7 +95,9 @@ next run logs in without it`, or `configured` when the value came from
 `otpLongTermToken`), records it in `bank-tokens.refused.json`, and removes its
 stored copy when `bank-tokens.json` still holds it. That includes the
 re-wrapped envelope the failed warm login published, which carries the same
-session under a different string. The next run sends no stored token; it may
+session under a different string. No other `banks` entry sends it either,
+while `bank-tokens.refused.json` keeps its record (the last 8 per entry);
+deleting that file lets it be sent again. The next run sends no stored token; it may
 still send a different configured `otpLongTermToken`, or logs in cold with one
 SMS. If the bank accepts the new session, that run saves the replacement, and
 later runs go back to skipping the SMS.
@@ -108,36 +110,6 @@ an importer or scraper update, or disable this bank until one is available.
 With `twoFactorAuth: false` the run cannot ask for a code and fails with
 `TWO_FACTOR_RETRIEVER_MISSING`.
 
-## "The scraper hid the real reason behind its one-SMS-login limit"
-
-**Symptom:** a OneZero or PayBox import fails with `already spent its one
-cold login`, often with no SMS code asked for. The log and Telegram add
-`The login failed, and the scraper hid the real reason behind its
-one-SMS-login limit`.
-
-**Cause:** the run sent a long-term token, and the login failed. The bank
-library then tries an SMS login of its own, but it allows one per run, so it
-refuses and reports that refusal instead of the first failure. Sending the
-same token again would most likely fail the same way.
-
-**What the importer does:** it retires the token. It records the token as not
-accepted, removes it from `bank-tokens.json` when it was the saved one, and
-warns `The stored long-term token for <key> was not accepted; it is retired,
-so the next run logs in without it` (`configured` for an `otpLongTermToken`).
-The next run skips that token. Unless `otpLongTermToken` holds a different
-usable token, it sends none, so it asks for one SMS code and saves the new
-token, or fails with the bank's real error. The importer cannot see the first
-failure, so it may retire a token that was still valid; that may cost one SMS
-login. No other `banks` entry sends a retired token either, while the
-importer keeps its record (the last 8 per entry). Deleting
-`bank-tokens.refused.json` lets a retired token be sent again; a copy that
-cannot be read in full lets only a token saved for the entry's login be
-sent again.
-
-**Fix:** keep `twoFactorAuth: true` and run the import again. With it off,
-a next run that has no other usable token cannot ask for a code and fails
-with `TWO_FACTOR_RETRIEVER_MISSING`.
-
 - `was not accepted and could not be retired`: the warning before it names
   the cause, most often a data volume that is not writable. Fix that, and
   remove `otpLongTermToken` for the bank, or the next run may fail the same
@@ -145,8 +117,6 @@ with `TWO_FACTOR_RETRIEVER_MISSING`.
 - `The configured long-term token for <key> was not accepted before, so it is
   not sent`: remove or replace `otpLongTermToken`. The importer saves the
   token from the next SMS login and sends that one instead.
-- Pepper sends no long-term token, so there is nothing to retire: run the
-  import again.
 
 The [long-term token](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/configuration/banks.md#long-term-token)
 log lines say what each run did with the token.
