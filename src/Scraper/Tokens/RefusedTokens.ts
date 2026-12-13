@@ -2,11 +2,10 @@
  * Remembers the long-term tokens an entry sent that were not accepted, so the
  * importer stops sending them.
  *
- * <p>When a login that carries a token fails, OneZero and PayBox fall back to
- * a second cold login. The scraper refuses that second login and reports the
- * refusal instead of the first failure. Sending the same token again fails
- * the same way on every run, so a token that ended a run like that is recorded
- * here and skipped next time.
+ * <p>A warm login resolves entirely from the token, so a session the bank has
+ * revoked fails only at the first authenticated call. Sending the same token
+ * again fails the same way on every run, so a token that ended a run like that
+ * is recorded here and skipped next time.
  *
  * <p>Only a token digest is stored, never the token, so this file is not a
  * second copy of a credential. Each entry keeps its newest distinct digests up

@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import {
-  BUDGET_SPENT_PATTERN,
   SCRAPER_ERROR_ADVICE,
   WARM_SESSION_REJECTED_PATTERN,
   getScraperErrorAdvice,
@@ -155,42 +154,6 @@ describe('ScraperErrorMessages', () => {
   });
 
   /**
-   * Scraper 8.7.3 allows one SMS login per scrape. A run that sends a long-term
-   * token can fail its first cold login and then be refused a second one, so the
-   * operator sees the refusal instead of the real failure. Running again with
-   * the same token fails the same way, so the advice must not promise that it
-   * helps.
-   */
-  describe('one SMS login per scrape (scraper 8.7.3)', () => {
-    const BUDGET_ADVICE = 'The login failed, and the scraper hid the real reason behind '
-      + 'its one-SMS-login limit. The importer tries to retire any long-term token this run '
-      + 'sent, so the next run logs in without it and either asks for one SMS code or shows '
-      + 'the real reason. If this repeats, remove otpLongTermToken for this bank and keep '
-      + 'twoFactorAuth on.';
-    const GENERIC_ADVICE = 'Scraping failed unexpectedly. '
-      + 'Bank website may have changed — check for scraper updates.';
-
-    it('says the run used its one SMS login when a second login is refused', () => {
-      const advice = getScraperErrorAdvice('GENERIC this scrape has already spent its one '
-        + 'cold login; the session cannot be re-minted in-run — start a new scrape');
-      expect(advice).toBe(BUDGET_ADVICE);
-    });
-
-    it('keeps the catch-all advice for other SMS login failures', () => {
-      expect(getScraperErrorAdvice('GENERIC cold login timed out')).toBe(GENERIC_ADVICE);
-    });
-
-    it('matches the wording the installed scraper sends', () => {
-      expect(getScraperErrorAdvice(`GENERIC ${providerBudgetMessage()}`)).toBe(BUDGET_ADVICE);
-    });
-
-    it('shares its pattern, so token retirement fires on the same wording', () => {
-      expect(BUDGET_SPENT_PATTERN.test(providerBudgetMessage())).toBe(true);
-      expect(BUDGET_SPENT_PATTERN.test('GENERIC cold login timed out')).toBe(false);
-    });
-  });
-
-  /**
    * A warm login never contacts the bank, so a revoked session passes every
    * local check and fails at the first authenticated data call. The catch-all
    * advice would send the operator looking for a scraper update; the bank has
@@ -287,13 +250,3 @@ describe('ScraperErrorMessages', () => {
     });
   });
 });
-
-/**
- * Reads the provider's one-SMS-login refusal from the installed bundle. The
- * provider exports no constant for it, so the drift check reads the source.
- * @returns The decoded message; throws if the wording is gone.
- */
-function providerBudgetMessage(): string {
-  const literal = anchored(providerBundle(), /"(?<value>[^"\n]*already spent its one cold login[^"\n]*)"/u);
-  return JSON.parse(`"${literal}"`) as string;
-}

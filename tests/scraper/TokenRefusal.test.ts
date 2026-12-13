@@ -1,13 +1,11 @@
 /**
  * Retiring a long-term token once a run proves it cannot use it.
  *
- * <p>Two failures qualify. A login that carries a token can fail before the
- * SMS step, and upstream then refuses the second cold login it needs, hiding
- * the first failure behind its one-login budget. A warm login can instead
- * resolve entirely from the token and fail at the first authenticated bank
- * call, which never reaches the login budget at all. These cases pin which
- * results count, and what the importer then records and removes. The journey
- * through the shipped assembly is `tests/e2e/WarmStartReplay.e2e.test.ts`.
+ * <p>One failure qualifies: a warm login resolves entirely from the token, so
+ * a session the bank has revoked fails only at the first authenticated call.
+ * These cases pin which results count, and what the importer then records
+ * and removes. The journey through the shipped assembly is
+ * `tests/e2e/WarmStartReplay.e2e.test.ts`.
  */
 
 import type { IScraperScrapingResult } from '@sergienko4/israeli-bank-scrapers';
@@ -30,7 +28,11 @@ import {
 /** The key a `oneZero` config entry resolves to. */
 const STORE_KEY = 'onezero:oneZero';
 
-/** Upstream's failure when a run needs a second cold login (`BUDGET_SPENT_MESSAGE`). */
+/**
+ * Upstream's refusal of a second cold login in one scrape
+ * (`BUDGET_SPENT_MESSAGE`). No 10.1.1 scrape result carries it: both repair
+ * paths that ask for that login keep their first failure instead.
+ */
 const BUDGET_SPENT = 'this scrape has already spent its one cold login; '
   + 'the session cannot be re-minted in-run \u2014 start a new scrape';
 
@@ -66,10 +68,10 @@ function sentFrom(source: WarmTokenSource, token = fakeToken()): ISentWatch {
 /**
  * Builds a failed provider result.
  * @param errorType - Upstream's error type.
- * @param errorMessage - Upstream's message.
+ * @param errorMessage - Upstream's message; PayBox's key-exchange refusal unless given.
  * @returns The failure.
  */
-function failedWith(errorType: string, errorMessage = BUDGET_SPENT): IScraperScrapingResult {
+function failedWith(errorType: string, errorMessage = PAYBOX_KEY_REJECTED): IScraperScrapingResult {
   return { success: false, errorType, errorMessage } as IScraperScrapingResult;
 }
 
@@ -149,18 +151,6 @@ function retireOver(result: IScraperScrapingResult, sent: ISentWatch): IRetireme
 }
 
 describe('which results retire the token', () => {
-  it.each(['stored', 'configured'] as const)('retires a %s token after the budget failure', (source) => {
-    const trace = retireOver(failedWith('GENERIC'), sentFrom(source));
-
-    expect(trace).toEqual({ isRetired: true, didRecord: true, isTokenKept: source === 'configured' });
-  });
-
-  it('matches the budget failure whatever its case', () => {
-    const shouted = failedWith('GENERIC', BUDGET_SPENT.toUpperCase());
-
-    expect(retireOver(shouted, sentFrom('stored'))).toMatchObject({ isRetired: true, didRecord: true });
-  });
-
   it.each(['stored', 'configured'] as const)(
     'retires a %s token when the bank rejects the warm session at getKey',
     (source) => {
@@ -174,7 +164,7 @@ describe('which results retire the token', () => {
     { why: 'a success', result: { success: true, accounts: [] } as IScraperScrapingResult },
     { why: 'another GENERIC failure', result: failedWith('GENERIC', 'POST /otp/prepare 500: down') },
     { why: 'a missing OTP retriever', result: failedWith('TWO_FACTOR_RETRIEVER_MISSING') },
-    { why: 'a timeout that quotes the budget', result: failedWith('TIMEOUT') },
+    { why: 'upstream refusing a second cold login', result: failedWith('GENERIC', BUDGET_SPENT) },
     {
       why: 'a timeout that quotes the key exchange',
       result: failedWith('TIMEOUT', PAYBOX_KEY_REJECTED),
@@ -243,34 +233,6 @@ describe('retireRefusedToken', () => {
     expect(JSON.parse(fileSystem.contentsOf(REFUSED_PATH))).toEqual({ [STORE_KEY]: [tokenDigest(token)] });
     expect(storedRecords(fileSystem)).toEqual({});
     expect(warningsOf(watch)).toEqual([retiredOf('stored')]);
-  });
-
-  it('warns that a configured token is retired after the budget failure', () => {
-    const { store, fileSystem } = makeStore();
-    const refusals = makeRefusals(fileSystem);
-    const { watch } = sentFrom('configured');
-
-    const isRetired = retireRefusedToken(watch, failedWith('GENERIC'), { bankTokens: store, refusedTokens: refusals });
-
-    expect(isRetired).toBe(true);
-    expect(warningsOf(watch)).toEqual([retiredOf('configured')]);
-    expect(fileSystem.hasEntry(REFUSED_PATH)).toBe(true);
-  });
-
-  it('keeps a token the store gained since the attempt read it', () => {
-    const { store, fileSystem } = makeStore();
-    const refusals = makeRefusals(fileSystem);
-    const { watch, token } = sentFrom('stored');
-    const minted = fakeToken();
-    storeToken(fileSystem, minted);
-
-    retireRefusedToken(watch, failedWith('GENERIC'), { bankTokens: store, refusedTokens: refusals });
-
-    expect(isRefused(refusals, token)).toBe(true);
-    expect(isRefused(refusals, minted)).toBe(false);
-    expect(storedRecords(fileSystem)).toEqual({
-      [STORE_KEY]: { token: minted, capturedAt: CAPTURED_AT, login: ACCOUNT_LOGIN },
-    });
   });
 
   it('keeps a token the store gained after a warm session was refused at getKey', () => {
@@ -394,45 +356,6 @@ describe('retireRefusedToken', () => {
     expect(logged).not.toContain(tokenDigest(token));
   });
 
-  it('never logs the token or its digest when the key exchange rejects it', () => {
-    const { store, fileSystem } = makeStore();
-    const refusals = makeRefusals(fileSystem);
-    const { watch, token } = sentFrom('configured');
-    storeToken(fileSystem, token);
-
-    retireRefusedToken(watch, failedWith('GENERIC', PAYBOX_KEY_REJECTED), {
-      bankTokens: store, refusedTokens: refusals,
-    });
-
-    const logged = everythingLogged(watch);
-    expect(logged).not.toContain(token);
-    expect(logged).not.toContain(tokenDigest(token));
-  });
-
-  it('warns rather than throws when a store fails while retiring a key-exchange rejection', () => {
-    /**
-     * Fails the way an unexpected adapter bug would.
-     * @returns Never returns.
-     */
-    const explode = (): never => {
-      throw new Error('EIO: i/o error');
-    };
-    const bankTokens: IBankTokenStore = {
-      read: explode, write: explode, remove: explode, removeMatching: explode, sweepStagedLeftovers: explode,
-    };
-    const refusedTokens: IRefusedTokens = { read: explode, refuse: explode, sweepStagedLeftovers: explode };
-    const { watch } = sentFrom('stored');
-
-    const isRetired = retireRefusedToken(watch, failedWith('GENERIC', PAYBOX_KEY_REJECTED), {
-      bankTokens, refusedTokens,
-    });
-
-    expect(isRetired).toBe(false);
-    const warnings = warningsOf(watch);
-    expect(warnings).toHaveLength(3);
-    expect(warnings.slice(0, 2).every((line) => line.includes('EIO: i/o error'))).toBe(true);
-    expect(warnings[2]).toBe(notRetiredOf('stored'));
-  });
 });
 
 describe('retireCapturedToken', () => {
@@ -483,14 +406,14 @@ describe('retireCapturedToken', () => {
     expect(storedRecords(fileSystem)).toEqual({});
   });
 
-  it('leaves the captured token alone after a budget failure', () => {
+  it('leaves the captured token alone after any other failure', () => {
     const { store, fileSystem } = makeStore();
     const refusals = makeRefusals(fileSystem);
     const sent = sentFrom('stored');
     const captured = fakeToken();
     storeToken(fileSystem, captured);
 
-    const request = { watch: sent.watch, captured, result: failedWith('GENERIC') };
+    const request = { watch: sent.watch, captured, result: failedWith('GENERIC', 'POST /otp/prepare 500: down') };
     const isRetired = retireCapturedToken(request, { bankTokens: store, refusedTokens: refusals });
 
     expect(isRetired).toBe(false);

@@ -236,8 +236,8 @@ failure names the key and the cause, never the token
 A device state is removed after the bank refused it; see
 [Pepper device state](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/architecture/bank-token-store.md#pepper-device-state) and
 [FIBI device memory](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/architecture/bank-token-store.md#fibi-device-memory). A long-term token the bank
-refuses is replaced by the next SMS login instead. The exception is a token
-that ends a run with the one-SMS-login error, which is retired; see
+refuses is replaced by the next SMS login instead. The exception, a token
+whose warm session the bank refuses at its first data call, is retired; see
 [Refused tokens](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/architecture/bank-token-store.md#refused-tokens).
 
 `removeMatching(storeKey, digest)` is the compare-and-remove that retirement
@@ -362,11 +362,8 @@ the attempt fails with `TWO_FACTOR_RETRIEVER_MISSING`, and `settleToken` in
 `AttemptRunner.ts` warns with the `twoFactorAuth` fix. The warnings say "not
 accepted" rather than naming the bank, because upstream can also set aside a
 token it judges stale before it asks the bank. Neither warns when no token was
-sent, since the resolver has already said why. A stale token takes neither
-path: upstream spends the run's one cold login at once, and when that login
-fails its second one is refused, so the attempt fails as `GENERIC` with
-`already spent its one cold login`, which the error advice explains, and
-`settleToken` [retires](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/architecture/bank-token-store.md#refused-tokens) the token.
+sent, since the resolver has already said why. A stale token takes the same
+paths: upstream sets it aside and logs in cold at once.
 
 The attempt's login fingerprint is computed once, in
 `buildTokenCaptureParams`, so the resolver and the capture use the same login,
@@ -482,13 +479,15 @@ with the state removed, that retry enrolls the device again, as
 
 ## Refused tokens
 
-When a login that carries a token fails, upstream falls back to a cold SMS
-login, and its one-cold-login-per-scrape budget refuses that second login. The
-attempt fails as `GENERIC` with `already spent its one cold login`, which
-hides the first failure. The cause is often an error before any SMS is sent:
-an `otp/prepare` rate limit, a device-bind error, or a stale token. Sending the
-same token on the next run is likely to fail the same way, so run after run
-can fail without ever asking for a code.
+A warm login is resolved from the token alone, so the scraper cannot see that
+the bank has revoked the session until the first authenticated data call.
+PayBox answers its `getKey` key exchange with a business-level 404. Upstream
+reports that as `GENERIC` with `getKey missing key material`; once the login
+is done, it falls back to a cold login only after a 401 or 403, so the run
+fails. Sending the same token on the next run fails the same way, so run after
+run can fail without ever asking for a code. A token the bank rejects at login
+needs no record: upstream logs in cold in the same run, and a successful cold
+login mints the token that replaces it.
 
 `src/Scraper/Tokens/RefusedTokens.ts` records such tokens in
 `bank-tokens.refused.json`, beside the token file. `refusedTokensPathOf` in
@@ -499,7 +498,7 @@ file, with the same owner-only mode, atomic writes, quarantine and size cap.
 
 ```json
 {
-  "onezero:oneZero": ["9c1e…", "04ab…"]
+  "paybox:payBox": ["9c1e…", "04ab…"]
 }
 ```
 
@@ -525,21 +524,30 @@ file, with the same owner-only mode, atomic writes, quarantine and size cap.
 **Retiring.** After each attempt, `settleToken` in `AttemptRunner.ts` calls
 `retireRefusedToken` in `src/Scraper/Tokens/TokenRefusal.ts`. It acts only when
 the attempt's `WarmTokenWatch` says a token was sent, and the result is a
-`GENERIC` failure whose message matches `BUDGET_SPENT_PATTERN`. That pattern is
-shared with the error advice in `ScraperErrorMessages.ts`. The watch carries
-the token's source and digest, never the token. Then:
+`GENERIC` failure whose message matches `WARM_SESSION_REJECTED_PATTERN`. That
+pattern is shared with the error advice in `ScraperErrorMessages.ts`. The watch
+carries the token's source and digest, never the token. Then:
 
 1. `refuse(storeKey, digest)` records the digest;
-2. for a stored token, [`removeMatching`](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/architecture/bank-token-store.md#removing) removes it, unless the
-   entry now holds a token minted since the attempt read the store;
+2. [`removeMatching`](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/architecture/bank-token-store.md#removing) removes the entry's saved token
+   when its digest is the one sent, whether that token came from the store or
+   from `otpLongTermToken`, so a token minted since the attempt read the store
+   is kept;
 3. a WARN says the token is retired, or, when step 1 failed, that it could not
    be retired and to remove `otpLongTermToken`. Any store failure warns with
    its cause first. The scrape's result is returned unchanged.
 
-A token that was still valid, and failed only on a passing error, is retired
-too. That can cost an SMS login on the next run, which mints a new token.
-Pepper and the FIBI banks send no long-term token, so nothing is retired for
-them.
+`settleToken` then calls `retireCapturedToken` for the token the attempt's
+login published, when the same refusal ended the attempt and that token is
+not the one sent. PayBox re-wraps a warm session into a new envelope on every
+login, so the saved copy has a digest step 2 cannot match, and a token a cold
+login minted is dead too once the bank refuses its session. Steps 1 and 2 run
+for that token's digest; only a failed store step warns.
+
+No other failure retires a token: after a passing error, such as a timeout or
+a rate limit, the next run sends the same token again. Only PayBox reports
+this refusal, so only a PayBox token is retired; Pepper and the FIBI banks
+send no long-term token at all.
 
 **Reading.** The resolver reads every entry's refusals once per attempt, and
 checks the stored and the configured token against that one snapshot; see
