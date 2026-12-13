@@ -53,7 +53,7 @@ The importer prompts for the code when the bank asks for one: in Telegram, or in
 
 ## Known gotchas
 
-SMS-based 2FA is common. Set `twoFactorAuth: true` and answer the OTP prompt in Telegram, or in the mobile app when the OTP delivery channel is `app`.
+SMS-based 2FA is common. Set `twoFactorAuth: true` and answer the OTP prompt in Telegram, or in the [mobile app](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/OTP-AUTOFORWARD.md#alternative-native-app-otp-no-telegram) when the OTP delivery channel is `app`.
 
 ## See also
 

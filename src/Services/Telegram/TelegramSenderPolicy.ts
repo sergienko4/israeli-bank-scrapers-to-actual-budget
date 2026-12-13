@@ -85,7 +85,7 @@ function usesTwoFactor(bank: unknown): boolean {
 
 /**
  * Tells whether the bot acts on what people send to its chat: commands are
- * on, or a bank sends its 2FA prompt there.
+ * on, or a bank can send its 2FA prompt there.
  * @param config - The importer config, unvalidated.
  * @returns True when messages in the chat drive the bot.
  */

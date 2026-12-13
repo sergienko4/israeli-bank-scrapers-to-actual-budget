@@ -297,7 +297,7 @@ exports[`portal payload identity > serves the manifest unchanged, to full nestin
           "label": "OTP long-term token",
         },
         {
-          "help": "true = the importer asks for the SMS OTP in Telegram, or in the mobile app when the OTP delivery channel is app.",
+          "help": "true = the importer asks for the SMS OTP in Telegram, or in the mobile app when the OTP delivery channel is set to app there.",
           "key": "twoFactorAuth",
           "kind": "boolean",
           "label": "Two-factor auth",
