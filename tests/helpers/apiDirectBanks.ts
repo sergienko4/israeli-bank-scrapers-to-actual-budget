@@ -20,6 +20,10 @@ import { fakeUuid, fakeValidBankConfigFor } from './factories.js';
 /** Seconds in one year of 365 days. */
 const YEAR_SECONDS = 365 * 24 * 60 * 60;
 
+/** What upstream reports when PayBox refuses a warmed session at its `getKey` key exchange. */
+const PAYBOX_KEY_REJECTED = 'getKey missing key material '
+  + '(code=404 keys=[explanation,code,name,message])';
+
 /** A config field a bank knows an account by. */
 export type AccountField = 'email' | 'phoneNumber';
 
@@ -44,6 +48,12 @@ export interface IApiDirectBank {
    * @returns Claims beyond `iat`, `exp` and `jti`.
    */
   readonly tokenClaims: () => Readonly<Record<string, unknown>>;
+  /**
+   * The `GENERIC` failure upstream reports when the bank refuses a warmed
+   * session at its first data call, or null when upstream names no such
+   * failure for the bank.
+   */
+  readonly warmDataCallRefusal: string | null;
 }
 
 /**
@@ -68,22 +78,26 @@ function payBoxClaims(): Readonly<Record<string, unknown>> {
  * <p>OneZero's token is its `idToken`, valid for ten years (upstream 8.7.3).
  * Pepper and PayBox do not publish a lifetime; the importer never reads one,
  * so their rows use a year.
+ *
+ * <p>Only PayBox has a `warmDataCallRefusal`: upstream 10.1.1 builds
+ * `getKey missing key material` in PayBox's key exchange and nowhere else.
  */
 export const API_DIRECT_BANKS: readonly IApiDirectBank[] = Object.freeze([
   {
     name: 'OneZero', bankId: 'onezero', companyType: 'oneZero', entries: ['oneZero', 'onezero'],
     loginFields: ['email', 'password'], accountField: 'email',
-    tokenLifetimeSeconds: 10 * YEAR_SECONDS, tokenClaims: noClaims,
+    tokenLifetimeSeconds: 10 * YEAR_SECONDS, tokenClaims: noClaims, warmDataCallRefusal: null,
   },
   {
     name: 'Pepper', bankId: 'pepper', companyType: 'pepper', entries: ['pepper', 'Pepper'],
     loginFields: ['phoneNumber', 'password'], accountField: 'phoneNumber',
-    tokenLifetimeSeconds: YEAR_SECONDS, tokenClaims: noClaims,
+    tokenLifetimeSeconds: YEAR_SECONDS, tokenClaims: noClaims, warmDataCallRefusal: null,
   },
   {
     name: 'PayBox', bankId: 'paybox', companyType: 'payBox', entries: ['payBox', 'paybox'],
     loginFields: ['phoneNumber'], accountField: 'phoneNumber',
     tokenLifetimeSeconds: YEAR_SECONDS, tokenClaims: payBoxClaims,
+    warmDataCallRefusal: PAYBOX_KEY_REJECTED,
   },
 ]);
 

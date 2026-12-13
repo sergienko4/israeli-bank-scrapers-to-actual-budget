@@ -25,8 +25,8 @@ import {
   seedRecords, storedRecords,
 } from './BankTokenStoreFixture.js';
 
-/** The key a `oneZero` config entry resolves to. */
-const STORE_KEY = 'onezero:oneZero';
+/** The key a `payBox` config entry resolves to: PayBox is the bank that refuses at `getKey`. */
+const STORE_KEY = 'paybox:payBox';
 
 /**
  * Upstream's refusal of a second cold login in one scrape
