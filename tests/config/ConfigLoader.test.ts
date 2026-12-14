@@ -406,7 +406,7 @@ describe('ConfigLoader', () => {
       const result = loader.load();
       expect(result.success).toBe(false);
       if (!isFail(result)) return;
-      expect(result.message).toContain('Invalid reconcile for');
+      expect(result.message).toContain('discount target 0: "reconcile" must be true or false');
     });
 
     it('accepts accounts as array', () => {

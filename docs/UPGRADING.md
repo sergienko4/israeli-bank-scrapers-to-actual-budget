@@ -17,9 +17,10 @@ configs that set `notifications.enabled`, `listenForCommands`,
 `enableReceiptImport`, `portal.enabled`, `portal.secureCookies` or
 `portal.app.enabled` to something other than `true` or `false`; configs whose
 `banks` is a list; setups whose `config.json` or `credentials.json` is not an
-object; and configs that set `portal.host`, `portal.sessionSecret`,
+object; configs that set `portal.host`, `portal.sessionSecret`,
 `portal.passwordHash` or `portal.google.allowedEmails` to the wrong type of
-value. Each section below names who it affects.
+value; and configs whose bank target lists a blank account number. Each
+section below names who it affects.
 
 ### Settings that have no effect are removed
 
@@ -208,6 +209,33 @@ setting the portal does not use, such as `passwordHash` when `authMode` is
 
 **Rollback:** 1.46.0 accepts any value, with the results described above.
 Text, and a list of text for `allowedEmails`, work there unchanged.
+
+### Bank targets cannot list a blank account number
+
+**Affects:** configs whose target `accounts` list holds an empty or blank
+entry, such as `["1234", ""]`, and setups without a `config.json` whose
+`DISCOUNT_ACCOUNTS`, `LEUMI_ACCOUNTS` or `HAPOALIM_ACCOUNTS` environment
+variable has an empty item, such as the trailing comma in `1234,`.
+
+An entry matches an account only when it equals the account number, so a blank
+entry matched no account: `["1234", ""]` imported only account 1234, and a list
+of blank entries imported nothing for that target. The importer started with
+such a list, while `--validate` refused it. Now a blank entry also stops the
+importer from starting, with the message
+`Invalid accounts for <bank> target <n>. Must be "all" or a list of account numbers.`
+
+`--validate` and the portal's **Validate** now also report the other bank
+problems that stop the importer, with the same message: a `reconcile` that is
+not `true` or `false`, a missing login field, and a malformed `email`,
+`phoneNumber` or `card6Digits`. A refused `actualAccountId` is no longer shown.
+A target may now leave `reconcile` out, or set it to `null`, to turn
+reconciliation off; the importer used to refuse to start.
+
+**What to do:** delete the blank entries, or the trailing comma. Write
+`"accounts": "all"` to import every account.
+
+**Rollback:** 1.46.0 starts with the same lists. It refuses a target without
+`reconcile`, or with `null`, so add `"reconcile": false` to such a target first.
 
 ---
 

@@ -383,7 +383,7 @@ describe('ConfigValidator', () => {
         scenario: 'an omitted key',
         malform: (target: IBankTarget): void => { Reflect.deleteProperty(target, 'actualAccountId'); },
       },
-    ])('labels the actualAccountId "(empty)" when it is $scenario', ({ malform }) => {
+    ])('reports a missing actualAccountId when it is $scenario', ({ malform }) => {
       const target = fakeBankTarget();
       malform(target);
       const cfg = fakeImporterConfig({ banks: { discount: fakeBankConfig({ targets: [target] }) } });
@@ -391,18 +391,19 @@ describe('ConfigValidator', () => {
       expect(results.find(r => r.check === 'bank.discount.target[0]')).toEqual({
         check: 'bank.discount.target[0]',
         status: 'fail',
-        message: 'discount target[0]: invalid actualAccountId "(empty)" — expected UUID',
+        message: 'Missing actualAccountId for discount target 0',
       });
     });
 
-    it('echoes a malformed actualAccountId verbatim in the failure message', () => {
+    it('refuses a malformed actualAccountId without echoing it', () => {
       const target = fakeBankTarget({ actualAccountId: '1234567' });
       const cfg = fakeImporterConfig({ banks: { discount: fakeBankConfig({ targets: [target] }) } });
       const results = ConfigValidator.validateOffline(cfg);
       expect(results.find(r => r.check === 'bank.discount.target[0]')).toEqual({
         check: 'bank.discount.target[0]',
         status: 'fail',
-        message: 'discount target[0]: invalid actualAccountId "1234567" — expected UUID',
+        message: 'Invalid actualAccountId format for discount target 0. '
+          + 'Expected a UUID like "12345678-1234-1234-1234-123456789abc".',
       });
     });
 

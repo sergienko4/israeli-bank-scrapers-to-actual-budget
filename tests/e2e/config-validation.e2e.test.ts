@@ -50,6 +50,25 @@ describe.runIf(hasDockerImage())('Config Validation E2E', () => {
       expect(result.output).toContain('Starting Israeli Bank Importer');
     });
 
+    it('starts with a target that leaves reconcile out', () => {
+      const config = createBaseConfig();
+      (config.banks.e2eTestBank as Record<string, unknown>).targets = [
+        { actualAccountId: E2E_TARGET.actualAccountId, accounts: 'all' },
+      ];
+      const configPath = writeTempConfig('no-reconcile', config);
+      temp.track(configPath);
+
+      const result = runImporterDocker({
+        configPath,
+        mockScraperFile: join(FIXTURES, 'mock-scraper-result.json'),
+        budgetId: E2E_BUDGET,
+        env: { E2E_LOCAL_BUDGET_ID: E2E_BUDGET },
+      });
+
+      expect(result.output).not.toContain('ConfigurationError');
+      expect(result.output).toContain('Starting Israeli Bank Importer');
+    });
+
     it.runIf(HAS_BUDGET)('imports with ACTUAL_DATA_DIR when dataDir points outside it, without logging the path', () => {
       const budgetId = findBudgetId()!;
       const outsideDataDir = '/tmp/outside-data';
@@ -125,6 +144,23 @@ describe.runIf(hasDockerImage())('Config Validation E2E', () => {
       expect(result.output).toContain('cannot use both');
       expect(result.output).toContain('startDate');
       expect(result.output).toContain('daysBack');
+    });
+
+    it('rejects a blank account number in a target — exits before startup', () => {
+      const config = createBaseConfig();
+      (config.banks.e2eTestBank as Record<string, unknown>).targets = [
+        { ...E2E_TARGET, accounts: ['1234', ''] },
+      ];
+      const configPath = writeTempConfig('blank-account', config);
+      temp.track(configPath);
+
+      const result = runImporterDocker({ configPath });
+
+      expect(result.exitCode).toBeGreaterThan(0);
+      expect(result.output).toContain(
+        'Invalid accounts for e2eTestBank target 0. Must be "all" or a list of account numbers.',
+      );
+      expect(result.output).not.toContain('Starting Israeli Bank Importer');
     });
 
     it(

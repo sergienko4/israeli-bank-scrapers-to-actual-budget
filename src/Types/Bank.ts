@@ -6,7 +6,7 @@
 export interface IBankTarget {
   actualAccountId: string;
   accountName?: string;      // optional friendly label shown in logs and notifications
-  reconcile: boolean;
+  reconcile?: boolean | null; // true = reconcile the balance. Default: false (also for null)
   accounts: string[] | 'all';
 }
 

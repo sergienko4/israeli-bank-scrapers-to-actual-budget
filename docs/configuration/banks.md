@@ -55,7 +55,7 @@ numbers or transaction data.
 | `actualAccountId` | Yes | — | UUID copied from the Actual Budget account URL |
 | `accountName` | No | bank account number | Friendly label used in logs and Telegram |
 | `reconcile` | No | `false` | `true` = auto-create reconciliation transaction to match bank balance |
-| `accounts` | No | `"all"` | `"all"` or array of bank account numbers, e.g. `["8538", "7697"]` |
+| `accounts` | Yes | — | `"all"` or a list of bank account numbers, e.g. `["8538", "7697"]`; an entry cannot be blank |
 
 **Tip:** run with `"accounts": "all"` first, check the logs to see which account numbers your bank exposes, then configure specific accounts.
 
