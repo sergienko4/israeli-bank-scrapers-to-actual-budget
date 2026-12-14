@@ -18,6 +18,7 @@ import {
   BANK_SPEC_CASES,
 } from '../helpers/factories.js';
 import { fakePortalConfig } from '../helpers/portalFactories.js';
+import { TEST_CREDENTIAL } from '../helpers/testCredentials.js';
 
 const FIXTURES = getFixturesDir();
 const E2E_TARGET = { actualAccountId: 'e2e00000-0000-0000-0000-000000000001', reconcile: false, accounts: 'all' as const };
@@ -100,7 +101,7 @@ describe.runIf(hasDockerImage())('Config Validation E2E', () => {
 
     it('rejects a config.json that is a list even with credentials.json beside it — exits 1 naming the file', () => {
       const configPath = writeTempConfig('list-root', []);
-      const credentialsPath = writeTempConfig('list-root-credentials', { actual: { init: { password: 'e2e' } } });
+      const credentialsPath = writeTempConfig('list-root-credentials', { actual: { init: { password: TEST_CREDENTIAL } } });
       temp.track(configPath);
       temp.track(credentialsPath);
 
