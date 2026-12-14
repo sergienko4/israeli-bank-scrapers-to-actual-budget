@@ -33,6 +33,8 @@ export interface DockerRunOptions {
   env?: Record<string, string>;
   volumes?: string[];
   networkHost?: boolean;
+  /** Docker network to join, so the container reaches other containers on it by name. */
+  network?: string;
   /** Script the container runs: `dist/Index.js` (the importer, default) or `dist/Portal.js`. */
   entry?: string;
   /** Extra args appended after the entry script (e.g. ['--validate']) */
@@ -66,6 +68,7 @@ function buildArgs(options: DockerRunOptions): string[] {
   const args: string[] = [];
 
   if (options.networkHost) args.push('--network', 'host');
+  if (options.network !== undefined) args.push('--network', options.network);
 
   args.push('-v', `${options.configPath}:/app/config.json:ro`);
   if (options.mockScraperDir) args.push('-v', `${options.mockScraperDir}:/app/mock-scraper-dir:ro`);
