@@ -1,7 +1,7 @@
 /**
- * E2E: the Docker helpers' diagnostics for a container that crashes on boot.
- * The crash must be reported at once, with what the container wrote to stderr,
- * where a crash trace lands.
+ * E2E: the Docker helpers' diagnostics. A container that crashes on boot must
+ * be reported at once, with what it wrote to stderr, where a crash trace lands;
+ * a running one must not be reported as exited.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -17,7 +17,7 @@ const CRASH_SCRIPT = "console.log('boot output'); console.error('crash trace'); 
 // Nothing listens on the discard port, so a wait there can only end through the crash check.
 const CLOSED_URL = 'http://127.0.0.1:9';
 
-describe.runIf(hasDockerImage())('Docker helper diagnostics for a crashed container', () => {
+describe.runIf(hasDockerImage())('Docker helper diagnostics', () => {
   const container = `e2e-crash-${randomUUID().slice(0, 8)}`;
 
   beforeAll(() => {
@@ -37,6 +37,20 @@ describe.runIf(hasDockerImage())('Docker helper diagnostics for a crashed contai
 
   it('reports a container Docker has no record of as exited', () => {
     expect(hasExited(`${container}-missing`)).toBe(true);
+  });
+
+  it('reports a running container as not exited', () => {
+    const running = `${container}-running`;
+    const args = ['run', '-d', '--name', running, ...LEAST_PRIVILEGE_ARGS, '--entrypoint', 'node', DOCKER_IMAGE];
+    const run = spawnSync('docker', [...args, '-e', 'setTimeout(() => {}, 60_000)'], {
+      encoding: 'utf8', timeout: 30_000,
+    });
+    try {
+      expect(run.status, run.stderr).toBe(0);
+      expect(hasExited(running)).toBe(false);
+    } finally {
+      spawnSync('docker', ['rm', '-f', running], { timeout: 30_000 });
+    }
   });
 
   it('keeps what the container wrote to stdout and stderr', () => {
