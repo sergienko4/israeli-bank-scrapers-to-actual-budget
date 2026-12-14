@@ -19,6 +19,7 @@ interface IUrlRule {
   readonly badPrefix: string;
 }
 
+/** The rule for `actual.init.serverURL`. */
 const SERVER_URL_RULE: IUrlRule = {
   missing: 'ACTUAL_SERVER_URL is required (set via environment variable or config.json)',
   scope: 'actual.init',
@@ -26,6 +27,7 @@ const SERVER_URL_RULE: IUrlRule = {
   badPrefix: 'Invalid serverURL format. Must start with http:// or https://',
 };
 
+/** The rule for `notifications.webhook.url`. */
 const WEBHOOK_URL_RULE: IUrlRule = {
   missing: 'Webhook url is required when webhook notifications are configured',
   scope: 'notifications.webhook',

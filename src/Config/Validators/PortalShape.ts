@@ -14,6 +14,7 @@ import { isJsonObject, valueKind } from './ValueKind.js';
 /** The portal settings read as text. */
 const TEXT_SETTINGS = ['host', 'sessionSecret', 'passwordHash'] as const;
 
+/** The allowed-emails setting as its refusals name it. */
 const ALLOWED_EMAILS = 'portal.google: "allowedEmails"';
 
 /**
