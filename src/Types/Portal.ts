@@ -21,7 +21,7 @@ export interface IPortalGoogleConfig {
 
 /** Mobile-app sign-in settings; see PortalAppConfig for resolution + defaults. */
 export interface IPortalAppConfig {
-  enabled?: boolean;              // Default: false
+  enabled?: boolean | null;       // Default: false (also for null)
   redirectUris?: string[];        // Exact-match allow-list, e.g. ['bankimporter://auth']
   accessTokenTtlMinutes?: number; // 1-60. Default: 15
   refreshTokenTtlDays?: number;   // 1-365. Default: 60
@@ -29,11 +29,12 @@ export interface IPortalAppConfig {
 
 /** Root portal configuration; merged from config.json + credentials.json. */
 export interface IPortalConfig {
-  enabled: boolean;
+  enabled: boolean | null;   // Default: false (also for null)
   host?: string;             // Bind address. Default: 127.0.0.1
   port?: number;             // Listen port. Default: 8080
   authMode?: PortalAuthMode; // Default: 'password'
-  secureCookies?: boolean;   // Mark cookies Secure (enable behind HTTPS). Default: false
+  /** Mark cookies Secure (enable behind HTTPS). Default: false (also for null) */
+  secureCookies?: boolean | null;
   passwordHash?: string;     // scrypt hash for password auth (secret)
   sessionSecret?: string;    // signing key for session cookies (secret)
   google?: IPortalGoogleConfig;

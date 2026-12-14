@@ -1,10 +1,10 @@
 /**
- * Offline checks for the bank settings that the boot validator also checks.
- * Each setting uses the boot validator's own rule, so both refuse the same
- * values with the same message, which lets the portal show a refusal once.
+ * The bank settings whose rule importer startup and the offline checks
+ * share. Both read the same rule list, so both refuse the same values with
+ * the same message, which lets the portal show a refusal once.
  */
 import type { IBankConfig } from '../../Types/Index.js';
-import { twoFactorAuthProblem } from './TwoFactorAuth.js';
+import twoFactorAuthProblem from './TwoFactorAuth.js';
 import { twoFactorTimeoutProblem } from './TwoFactorTimeout.js';
 import { fail, type IValidationResult, pass } from './ValidationResult.js';
 
@@ -37,6 +37,21 @@ function checkBankSetting(
   const problem = rule.problem(name, value);
   if (problem === false) return [pass(tag, `${name}: ${rule.key} valid`)];
   return [fail(tag, problem)];
+}
+
+/**
+ * Finds the first refused shared-rule setting, in boot order, for importer
+ * startup, which stops at the first refusal.
+ * @param name - Bank key used in the message.
+ * @param cfg - The IBankConfig whose settings to check.
+ * @returns The first problem, or false when every setting is unset, null or allowed.
+ */
+export function firstBankSettingProblem(name: string, cfg: IBankConfig): string | false {
+  for (const rule of SETTING_RULES) {
+    const problem = rule.problem(name, cfg[rule.key]);
+    if (problem !== false) return problem;
+  }
+  return false;
 }
 
 /**

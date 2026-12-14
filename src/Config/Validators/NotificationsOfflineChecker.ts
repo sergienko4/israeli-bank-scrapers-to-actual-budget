@@ -2,12 +2,14 @@
  * Offline checks for the notifications configuration section.
  *
  * Extracted from `ConfigValidator.ts` (PR 3 of the decoupling plan).
- * Skips the channel checks when notifications are disabled — caller does not
- * need to guard against that case — but still checks Telegram's
+ * Checks the on/off settings first, also in a disabled block. Skips the
+ * channel checks unless notifications are enabled with `true` — caller does
+ * not need to guard against that case — but still checks Telegram's
  * `allowedUserIds`, which a bank's 2FA prompt can use either way.
  */
 import type { IImporterConfig, INotificationConfig } from '../../Types/Index.js';
 import { hasNotificationChannel, NO_NOTIFICATION_CHANNEL_MESSAGE } from './NotificationChannel.js';
+import { notificationOnOffResults } from './OnOffSettings.js';
 import { allowedUserIdsProblem } from './TelegramAllowlist.js';
 import { fail, type IValidationResult,pass } from './ValidationResult.js';
 
@@ -103,19 +105,31 @@ function disabledAllowlistResults(tg?: INotificationConfig['telegram']): IValida
 }
 
 /**
- * Runs offline notification checks when notifications are enabled. Requires at
- * least one channel (Telegram or webhook) once enabled, so an enabled block with
- * no configured channel is reported as misconfigured rather than silently no-op.
- * When disabled, only a malformed Telegram `allowedUserIds` is reported.
+ * Runs the channel checks when notifications are enabled with `true`.
+ * Requires at least one channel (Telegram or webhook) once enabled, so an
+ * enabled block with no configured channel is reported as misconfigured
+ * rather than silently no-op. Otherwise only a malformed Telegram
+ * `allowedUserIds` is reported; a refused `enabled` is reported by the
+ * on/off checks, and importer startup stops there.
  * @param notifications - Optional notifications config block to check.
  * @returns Array of IValidationResult objects for Telegram and webhook.
  */
-export function checkNotificationsOffline(
-  notifications?: IImporterConfig['notifications']
-): IValidationResult[] {
-  if (!notifications?.enabled) return disabledAllowlistResults(notifications?.telegram);
+function channelResults(notifications?: IImporterConfig['notifications']): IValidationResult[] {
+  if (notifications?.enabled !== true) return disabledAllowlistResults(notifications?.telegram);
   if (!hasNotificationChannel(notifications)) {
     return [fail('notifications', NO_NOTIFICATION_CHANNEL_MESSAGE)];
   }
   return aggregateChannelResults(notifications);
+}
+
+/**
+ * Runs the offline notification checks: the on/off settings, then the
+ * channel checks.
+ * @param notifications - Optional notifications config block to check.
+ * @returns The on/off failures, then the Telegram and webhook results.
+ */
+export function checkNotificationsOffline(
+  notifications?: IImporterConfig['notifications']
+): IValidationResult[] {
+  return [...notificationOnOffResults(notifications), ...channelResults(notifications)];
 }

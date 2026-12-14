@@ -83,7 +83,9 @@ export function bootConfigAndLogger(): IImporterConfig {
   const config = result.data;
   applyConfiguredLogLevel(config);
   const telegram = config.notifications?.telegram;
-  const derivedFormat = deriveLogFormat(telegram?.messageFormat, telegram?.listenForCommands);
+  const derivedFormat = deriveLogFormat(
+    telegram?.messageFormat, telegram?.listenForCommands === true,
+  );
   createLogger({
     ...config.logConfig,
     format: config.logConfig?.format ?? derivedFormat,

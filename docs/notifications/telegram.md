@@ -37,8 +37,8 @@ Get import summaries and error alerts via Telegram after each run. Optionally co
 | `maxTransactions` | `1`–`25` | `5` | Max transactions per account in notifications (set at `notifications` level, not inside `telegram`) |
 | `messageFormat` | `summary`, `compact`, `ledger`, `emoji` | `summary` | See [Message formats](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/notifications/message-formats.md) |
 | `showTransactions` | `new`, `all`, `none` | `new` | Transaction detail level |
-| `listenForCommands` | `true`, `false` | `false` | Enable bot commands (long-polling) |
-| `enableReceiptImport` | `true`, `false` | `false` | Enable `/import_receipt` for OCR receipt import |
+| `listenForCommands` | `true` or `false`, without quotes | `false` | Enable bot commands (long-polling) |
+| `enableReceiptImport` | `true` or `false`, without quotes | `false` | Enable `/import_receipt` for OCR receipt import |
 | `allowedUserIds` | numeric Telegram user IDs | none | Who may control the bot in a group chat. See [Who can control the bot](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/notifications/telegram.md#who-can-control-the-bot) |
 
 ## Bot commands

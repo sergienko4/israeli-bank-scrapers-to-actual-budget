@@ -5,11 +5,34 @@
 
 import { ConfigLoader } from '../Config/ConfigLoader.js';
 import { resolveConfigPath } from '../Config/ConfigPath.js';
+import { portalOnOffResults } from '../Config/Validators/OnOffSettings.js';
 import { getLogger } from '../Logger/Index.js';
+import type { IImporterConfig } from '../Types/Index.js';
 import { isFail } from '../Types/Index.js';
 import { errorMessage } from '../Utils/Index.js';
 import { isPortalEnabled, portalBootBlocker, resolvePortalRuntime } from './PortalRuntime.js';
 import { startPortal } from './PortalServer.js';
+
+/**
+ * Loads the config and refuses it when a portal on/off setting is not `true`
+ * or `false`. Runs before `PORTAL_ENABLED` can override `enabled`, so a
+ * malformed value stops the portal even when the environment turns it on.
+ * @param configPath - Path of the config file.
+ * @returns The config, or false after logging why the portal cannot start.
+ */
+function loadPortalConfig(configPath: string): IImporterConfig | false {
+  const loaded = new ConfigLoader(configPath).loadRaw();
+  if (isFail(loaded)) {
+    getLogger().error(`Portal: cannot load config: ${loaded.message}`);
+    return false;
+  }
+  const refusal = portalOnOffResults(loaded.data.portal).at(0);
+  if (refusal) {
+    getLogger().error(`Portal: cannot start: ${refusal.message}`);
+    return false;
+  }
+  return loaded.data;
+}
 
 /**
  * Boots the portal when enabled; logs and returns false otherwise. The config
@@ -19,14 +42,11 @@ import { startPortal } from './PortalServer.js';
  */
 export default async function bootPortal(): Promise<boolean> {
   const configPath = process.env.PORTAL_CONFIG_PATH?.trim() || resolveConfigPath();
-  const loaded = new ConfigLoader(configPath).loadRaw();
-  if (isFail(loaded)) {
-    getLogger().error(`Portal: cannot load config: ${loaded.message}`);
-    return false;
-  }
-  if (!isPortalEnabled(loaded.data)) { getLogger().info('🖥️  Config portal disabled'); return false; }
+  const config = loadPortalConfig(configPath);
+  if (config === false) return false;
+  if (!isPortalEnabled(config)) { getLogger().info('🖥️  Config portal disabled'); return false; }
   try {
-    const runtime = resolvePortalRuntime(loaded.data);
+    const runtime = resolvePortalRuntime(config);
     const blocker = portalBootBlocker(runtime);
     if (blocker) { getLogger().error(`Portal: ${blocker}`); return false; }
     await startPortal(runtime, configPath);

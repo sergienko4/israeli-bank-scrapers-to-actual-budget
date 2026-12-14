@@ -129,4 +129,18 @@ describe('groupChatWarning', () => {
 
     expect(groupChatWarning(config)).toBe(false);
   });
+
+  it('stays quiet when listenForCommands is the text "false", which config checks refuse', () => {
+    const listenForCommands = 'false' as unknown as boolean;
+    const config = configWith({ listenForCommands });
+
+    expect(groupChatWarning(config)).toBe(false);
+  });
+
+  it('stays quiet when enabled is the text "false", which config checks refuse', () => {
+    const enabled = 'false' as unknown as boolean;
+    const config = configWith({ listenForCommands: true }, { enabled });
+
+    expect(groupChatWarning(config)).toBe(false);
+  });
 });

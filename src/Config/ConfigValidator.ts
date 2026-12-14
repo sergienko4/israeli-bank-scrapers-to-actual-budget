@@ -11,15 +11,13 @@ import type { IImporterConfig } from '../Types/Index.js';
 import { isFail } from '../Types/Index.js';
 import { ConfigLoader } from './ConfigLoader.js';
 import { resolveConfigPath } from './ConfigPath.js';
-import { checkActualOffline } from './Validators/ActualOfflineChecker.js';
-import { checkBanksOffline } from './Validators/BanksOfflineChecker.js';
 import {
   checkActualBudget,
   checkActualServer,
   checkTelegramToken,
   checkWebhookUrl,
 } from './Validators/ConfigOnlineChecker.js';
-import { checkNotificationsOffline } from './Validators/NotificationsOfflineChecker.js';
+import OFFLINE_SECTION_CHECKERS from './Validators/OfflineSectionCheckers.js';
 import { formatReport } from './Validators/ReportFormatter.js';
 import type { IValidationResult } from './Validators/ValidationResult.js';
 
@@ -28,7 +26,8 @@ export type { IValidationResult } from './Validators/ValidationResult.js';
 /**
  * Validates importer configuration without throwing — collects all issues at once.
  *
- * Offline checks: bank names (with typo suggestions), UUIDs, date config, enum values.
+ * Offline checks: bank names (with typo suggestions), UUIDs, date config, enum values,
+ * on/off settings.
  * Online checks: Actual server reachability, Telegram token, webhook URL.
  */
 export class ConfigValidator {
@@ -37,19 +36,16 @@ export class ConfigValidator {
 
   /**
    * Runs all offline validation checks (no network calls): the required
-   * actual/banks/notifications sections, surfacing every issue at once with
-   * bank-name typo suggestions. This is a human-readable report, not the boot
-   * gate — the portal write-gate additionally runs
-   * {@link ConfigLoader.validateBootable} for full importer-boot parity.
+   * actual/banks/notifications sections and the portal's on/off settings,
+   * surfacing every issue at once with bank-name typo suggestions. This is a
+   * human-readable report, not the boot gate — the portal write-gate
+   * additionally runs {@link ConfigLoader.validateBootable} for full
+   * importer-boot parity.
    * @param config - The IImporterConfig to validate.
    * @returns Array of IValidationResult objects for each check.
    */
   public static validateOffline(config: IImporterConfig): IValidationResult[] {
-    return [
-      ...checkActualOffline(config),
-      ...checkBanksOffline(config.banks),
-      ...checkNotificationsOffline(config.notifications),
-    ];
+    return OFFLINE_SECTION_CHECKERS.flatMap((check) => check(config));
   }
 
   /**

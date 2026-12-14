@@ -91,7 +91,8 @@ function usesTwoFactor(bank: unknown): boolean {
  */
 function chatDrivesTheBot(config: IImporterConfig): boolean {
   const notifications = config.notifications;
-  if (notifications?.enabled && notifications.telegram?.listenForCommands) return true;
+  const isListening = notifications?.telegram?.listenForCommands === true;
+  if (notifications?.enabled === true && isListening) return true;
   const banks: unknown = config.banks;
   if (typeof banks !== 'object' || banks === null) return false;
   return Object.values(banks).some(usesTwoFactor);

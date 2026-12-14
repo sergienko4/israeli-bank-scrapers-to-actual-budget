@@ -12,8 +12,7 @@ import { fail, isFail, succeed } from '../Types/Index.js';
 import normalisePhoneNumber from '../Utils/PhoneNumberNormaliser.js';
 import { CREDENTIAL_SPECS } from './BankCredentialSpecs.js';
 import { validateBankDates } from './Validators/BankDateValidators.js';
-import { validateTwoFactorAuth } from './Validators/TwoFactorAuth.js';
-import { validateTwoFactorTimeout } from './Validators/TwoFactorTimeout.js';
+import { firstBankSettingProblem } from './Validators/BankSettingsChecker.js';
 import { bankEntryProblem, isValidUUID } from './Validators/ValidationResult.js';
 
 // Email format: non-empty local part, "@", domain, and a dotted TLD, no spaces.
@@ -36,9 +35,8 @@ export default function validateBank(
   if (isFail(targetsResult)) return targetsResult;
   const credResult = validateBankCredentials(bankName, config);
   if (isFail(credResult)) return credResult;
-  const timeoutResult = validateTwoFactorTimeout(bankName, config.twoFactorTimeout);
-  if (isFail(timeoutResult)) return timeoutResult;
-  return validateTwoFactorAuth(bankName, config.twoFactorAuth);
+  const settingProblem = firstBankSettingProblem(bankName, config);
+  return settingProblem === false ? succeed({ valid: true as const }) : fail(settingProblem);
 }
 
 /**

@@ -62,8 +62,8 @@ export async function startTelegramCommands(): Promise<Procedure<ImportMediator>
   if (isFail(configResult)) return fail('Config not loaded');
   const config = configResult.data;
   warnIfNoGroupAllowlist(config);
-  const tg = config.notifications?.enabled ? config.notifications.telegram : void 0;
-  if (!tg?.listenForCommands) return fail('Telegram commands not enabled');
+  const tg = config.notifications?.enabled === true ? config.notifications.telegram : void 0;
+  if (tg?.listenForCommands !== true) return fail('Telegram commands not enabled');
   try {
     const mediator = await createHandlerAndPoller(tg, config);
     return succeed(mediator);

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { IImporterConfig } from '../../src/Types/Index.js';
 import { fail, succeed } from '../../src/Types/Index.js';
 import { hashPassword } from '../../src/Portal/PortalPassword.js';
 import { fakeImporterConfig } from '../helpers/factories.js';
@@ -71,5 +72,35 @@ describe('bootPortal', () => {
     loadRaw.mockReturnValue(succeed(fakeImporterConfig({ portal: { enabled: true, port: 0, sessionSecret: 'a-strong-session-secret', passwordHash: PASSWORD_HASH } })));
     startPortal.mockRejectedValue(new Error('bind failed'));
     expect(await bootPortal()).toBe(false);
+  });
+
+  it('refuses to start, and says why, when an on/off setting is not true or false', async () => {
+    const portal = {
+      enabled: true, port: 0, sessionSecret: 'a-strong-session-secret', passwordHash: PASSWORD_HASH,
+      secureCookies: 'true',
+    };
+    loadRaw.mockReturnValue(succeed(fakeImporterConfig({ portal } as unknown as Partial<IImporterConfig>)));
+    startPortal.mockResolvedValue({});
+
+    expect(await bootPortal()).toBe(false);
+    expect(startPortal).not.toHaveBeenCalled();
+    expect(mockLogger.error).toHaveBeenCalledWith(
+      'Portal: cannot start: portal: "secureCookies" must be true or false. Got: string',
+    );
+  });
+
+  it('refuses a malformed enabled even when PORTAL_ENABLED turns the portal on', async () => {
+    vi.stubEnv('PORTAL_ENABLED', 'true');
+    const portal = {
+      enabled: 'true', port: 0, sessionSecret: 'a-strong-session-secret', passwordHash: PASSWORD_HASH,
+    };
+    loadRaw.mockReturnValue(succeed(fakeImporterConfig({ portal } as unknown as Partial<IImporterConfig>)));
+    startPortal.mockResolvedValue({});
+
+    expect(await bootPortal()).toBe(false);
+    expect(startPortal).not.toHaveBeenCalled();
+    expect(mockLogger.error).toHaveBeenCalledWith(
+      'Portal: cannot start: portal: "enabled" must be true or false. Got: string',
+    );
   });
 });
