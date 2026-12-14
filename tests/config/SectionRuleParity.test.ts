@@ -132,7 +132,7 @@ const REFUSED_CASES: readonly ISectionCase[] = [
   ...refusals(SYNC_ID, UNSET, SYNC_ID_REQUIRED),
   ...refusals(SYNC_ID, ['not-a-uuid', 5, [fakeUuid()]], BAD_SYNC_ID),
   ...refusals(BOT_TOKEN, UNSET, TOKEN_REQUIRED),
-  ...refusals(BOT_TOKEN, ['bad-token', ':no-bot-id', 5], BAD_TOKEN),
+  ...refusals(BOT_TOKEN, ['bad-token', ':no-bot-id', 5, { toString: null }, [{ toString: null }]], BAD_TOKEN),
   ...refusals(CHAT_ID, UNSET, CHAT_REQUIRED),
   ...refusals(MESSAGE_FORMAT, ['bogus', 'Summary', 5, true, ['summary']], BAD_MESSAGE_FORMAT),
   ...refusals(SHOW_TRANSACTIONS, ['bogus', 5, true], BAD_SHOW_TRANSACTIONS),

@@ -218,6 +218,12 @@ describe('PortalRuntime', () => {
       expect(resolvePortalRuntime(config).port).toBe(8080);
     });
 
+    it('falls back to the default port when the configured port has no number form', () => {
+      const port = JSON.parse('{"toString": null}') as number;
+      const config = fakeImporterConfig({ portal: { enabled: true, port } });
+      expect(resolvePortalRuntime(config).port).toBe(8080);
+    });
+
     it('coerces an unknown auth mode to password', () => {
       const config = fakeImporterConfig({ portal: { enabled: true, authMode: 'bogus' as PortalAuthMode } });
       expect(resolvePortalRuntime(config).authMode).toBe('password');

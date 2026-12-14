@@ -11,6 +11,23 @@ import { MESSAGE_FORMATS, SHOW_TRANSACTIONS_OPTIONS, WEBHOOK_FORMATS } from '../
 const BOT_TOKEN_FORMAT = /^\d+:.+$/;
 
 /**
+ * Tells whether a botToken has the bot token's form. JSON can hold a value
+ * with no text form, such as an object whose `toString` is not a function;
+ * reading it as text throws, so such a value does not match, and no gate
+ * throws on it.
+ * @param token - The configured `telegram.botToken`; not always a string in
+ *   external JSON.
+ * @returns True when the token reads as a bot token.
+ */
+function matchesTokenFormat(token: string): boolean {
+  try {
+    return BOT_TOKEN_FORMAT.test(token);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Describes what is wrong with Telegram's botToken.
  * @param token - The configured `telegram.botToken`. JSON can hold another
  *   type here; the pattern reads it as text, as before, and so does the bot
@@ -19,7 +36,7 @@ const BOT_TOKEN_FORMAT = /^\d+:.+$/;
  */
 export function botTokenProblem(token: string): string | false {
   if (!token) return 'Telegram botToken is required';
-  if (BOT_TOKEN_FORMAT.test(token)) return false;
+  if (matchesTokenFormat(token)) return false;
   return 'Invalid botToken format. Expected: "123456789:ABCdef..."';
 }
 

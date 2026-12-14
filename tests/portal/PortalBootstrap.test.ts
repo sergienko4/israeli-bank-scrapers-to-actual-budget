@@ -61,6 +61,15 @@ describe('bootPortal', () => {
     expect(startPortal).toHaveBeenCalledOnce();
   });
 
+  it('starts on the default port when the configured port has no number form', async () => {
+    vi.stubEnv('PORTAL_PORT', '');
+    const port = JSON.parse('{"toString": null}') as number;
+    loadRaw.mockReturnValue(succeed(fakeImporterConfig({ portal: { enabled: true, port, sessionSecret: 'a-strong-session-secret', passwordHash: PASSWORD_HASH } })));
+    startPortal.mockResolvedValue({});
+    expect(await bootPortal()).toBe(true);
+    expect(startPortal).toHaveBeenCalledWith(expect.objectContaining({ port: 8080 }), expect.any(String));
+  });
+
   it('returns false when the session secret is weak', async () => {
     loadRaw.mockReturnValue(succeed(fakeImporterConfig({ portal: { enabled: true, port: 0, sessionSecret: 'weak' } })));
     expect(await bootPortal()).toBe(false);

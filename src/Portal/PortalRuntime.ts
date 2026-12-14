@@ -90,6 +90,21 @@ export function isPortalEnabled(config: IImporterConfig): boolean {
 }
 
 /**
+ * Reads a port as a number. JSON can hold a value with no number form, such
+ * as an object whose `toString` is not a function; `Number` throws on it, so
+ * such a value reads as not a number and the port falls back to the default.
+ * @param value - Raw port from env (string) or config (number), possibly unset.
+ * @returns The port as a number; NaN when it has no number form.
+ */
+function portNumber(value?: string | number): number {
+  try {
+    return Number(value);
+  } catch {
+    return Number.NaN;
+  }
+}
+
+/**
  * Coerces an env/config port into a valid listen port in [1, 65535], else the
  * default. An out-of-range value (0, negative, non-integer, or above 65535)
  * would otherwise make `app.listen` throw a RangeError at boot, so it falls
@@ -98,7 +113,7 @@ export function isPortalEnabled(config: IImporterConfig): boolean {
  * @returns A valid listen port, falling back to {@link DEFAULT_PORT}.
  */
 function normalizePort(value?: string | number): number {
-  const port = Number(value);
+  const port = portNumber(value);
   return Number.isInteger(port) && port > 0 && port <= MAX_PORT ? port : DEFAULT_PORT;
 }
 

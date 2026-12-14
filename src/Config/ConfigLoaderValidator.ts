@@ -145,13 +145,29 @@ function validateWatchEntry(rule: ISpendingWatchRule, idx: number): Procedure<{ 
 }
 
 /**
+ * Tells whether an alertFromAmount is zero or below. JSON can hold a value
+ * with no number form, such as an object whose `toString` is not a function;
+ * comparing it throws, so such a value counts as not positive, and no gate
+ * throws on it.
+ * @param amount - The configured amount; not always a number in external JSON.
+ * @returns True when the amount compares as zero or below, or cannot be compared.
+ */
+function isNotPositive(amount: number): boolean {
+  try {
+    return amount <= 0;
+  } catch {
+    return true;
+  }
+}
+
+/**
  * Validates a single spending watch rule entry.
  * @param rule - The ISpendingWatchRule to check.
  * @param idx - Zero-based index of the rule, used in error messages.
  * @returns Procedure with valid: true on success, or failure message.
  */
 function validateWatchRule(rule: ISpendingWatchRule, idx: number): Procedure<{ valid: true }> {
-  if (!rule.alertFromAmount || rule.alertFromAmount <= 0) {
+  if (!rule.alertFromAmount || isNotPositive(rule.alertFromAmount)) {
     return fail(
       `spendingWatch[${String(idx)}]: alertFromAmount is required and must be positive`
     );
