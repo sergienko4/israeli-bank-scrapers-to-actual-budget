@@ -96,6 +96,30 @@ export function hasDockerImage(): boolean {
 }
 
 /**
+ * Reports whether a container has already stopped, e.g. crashed on boot.
+ * @param container - Docker container id or name.
+ * @returns True when Docker reports the container as exited or dead.
+ */
+export function hasExited(container: string): boolean {
+  const args = ['container', 'inspect', '-f', '{{.State.Status}}', container];
+  const status = (spawnSync('docker', args, { encoding: 'utf8', timeout: 30_000 }).stdout ?? '').trim();
+  return status === 'exited' || status === 'dead';
+}
+
+/**
+ * Reads a container's recent log. Docker replays what the container wrote to
+ * stderr on its own stderr, where a crash trace lands, so both streams are kept.
+ * @param container - Docker container id or name.
+ * @param tail - Number of log lines to read.
+ * @returns The container's stdout lines, then its stderr lines.
+ */
+export function containerLogs(container: string, tail: number): string {
+  const args = ['logs', '--tail', String(tail), container];
+  const run = spawnSync('docker', args, { encoding: 'utf8', timeout: 30_000 });
+  return (run.stdout ?? '') + (run.stderr ?? '');
+}
+
+/**
  * Reads a file the importer wrote to the e2e data volume, as the image's own
  * user. The runtime files are owner-only, and on CI the runner's user is not
  * the image's, so the host cannot read them directly.

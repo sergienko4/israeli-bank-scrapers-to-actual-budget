@@ -1,0 +1,50 @@
+/**
+ * E2E: the Docker helpers' diagnostics for a container that crashes on boot.
+ * The crash must be reported at once, with what the container wrote to stderr,
+ * where a crash trace lands.
+ */
+
+import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { waitForActualServer } from './helpers/actualServerRunner.js';
+import { containerLogs, hasDockerImage, hasExited, LEAST_PRIVILEGE_ARGS } from './helpers/dockerRunner.js';
+
+const DOCKER_IMAGE = 'israeli-bank-importer:e2e';
+const CRASH_SCRIPT = "console.log('boot output'); console.error('crash trace'); process.exit(3)";
+// Nothing listens on the discard port, so a wait there can only end through the crash check.
+const CLOSED_URL = 'http://127.0.0.1:9';
+
+describe.runIf(hasDockerImage())('Docker helper diagnostics for a crashed container', () => {
+  const container = `e2e-crash-${randomUUID().slice(0, 8)}`;
+
+  beforeAll(() => {
+    const args = ['run', '--name', container, ...LEAST_PRIVILEGE_ARGS, '--entrypoint', 'node', DOCKER_IMAGE];
+    spawnSync('docker', [...args, '-e', CRASH_SCRIPT], { timeout: 30_000 });
+  });
+
+  afterAll(() => {
+    spawnSync('docker', ['rm', '-f', container]);
+  });
+
+  it('reports the container as exited', () => {
+    expect(hasExited(container)).toBe(true);
+  });
+
+  it('keeps what the container wrote to stdout and stderr', () => {
+    const logs = containerLogs(container, 30);
+
+    expect(logs).toContain('boot output');
+    expect(logs).toContain('crash trace');
+  });
+
+  it('stops waiting for the Actual server once its container has exited', async () => {
+    const started = Date.now();
+
+    await expect(waitForActualServer({ container, network: 'unused', hostUrl: CLOSED_URL }))
+      .rejects.toThrow(/exited before answering[\s\S]*crash trace/);
+    expect(Date.now() - started).toBeLessThan(10_000);
+  });
+});

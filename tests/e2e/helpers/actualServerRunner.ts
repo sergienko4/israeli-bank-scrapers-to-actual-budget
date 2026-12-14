@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout } from 'node:timers/promises';
 
 import { errorMessage } from '../../../src/Utils/Index.js';
-import { LEAST_PRIVILEGE_ARGS } from './dockerRunner.js';
+import { containerLogs, hasExited, LEAST_PRIVILEGE_ARGS } from './dockerRunner.js';
 
 /**
  * The Actual server release matching the locked @actual-app/api (26.12.0),
@@ -29,14 +29,23 @@ const SERVER_PORT = '5006';
 const START_TIMEOUT_MS = 180_000;
 const READY_TIMEOUT_MS = 60_000;
 const POLL_INTERVAL_MS = 500;
+const REQUEST_TIMEOUT_MS = 10_000;
+const LOG_TAIL_LINES = 30;
+
+/**
+ * Hook timeout for starting, waiting for and seeding the server: the first
+ * pull, the readiness wait, and a minute for the short Docker calls and the
+ * seed requests, so a slow step normally fails with its own error first.
+ */
+export const ACTUAL_SERVER_SETUP_MS = START_TIMEOUT_MS + READY_TIMEOUT_MS + 60_000;
 
 /** Host name containers on the server's network use to reach it. */
 export const ACTUAL_SERVER_HOST = 'actual-server';
 
-/** A running Actual server. */
+/** A started Actual server. */
 export interface IActualServer {
-  /** Docker container id; empty until the container starts. */
-  id: string;
+  /** Container name, chosen before the container starts so teardown always finds it. */
+  container: string;
   /** Private network; its containers reach the server at {@link ACTUAL_SERVER_HOST}. */
   network: string;
   /** Host URL of the server's published port, for the test process. */
@@ -68,24 +77,24 @@ function dockerQuietly(args: string[]): void {
 
 /**
  * Builds the arguments that start the server with the least privilege it runs with.
- * @param network - The private network to join.
+ * @param server - The server to start; names its container and network.
  * @returns Argument array for {@link docker}.
  */
-function serverRunArgs(network: string): string[] {
+function serverRunArgs(server: IActualServer): string[] {
   return [
-    'run', '-d', ...LEAST_PRIVILEGE_ARGS, '--user', ACTUAL_SERVER_USER,
-    '--network', network, '--network-alias', ACTUAL_SERVER_HOST,
+    'run', '-d', '--name', server.container, ...LEAST_PRIVILEGE_ARGS, '--user', ACTUAL_SERVER_USER,
+    '--network', server.network, '--network-alias', ACTUAL_SERVER_HOST,
     '-p', `127.0.0.1::${SERVER_PORT}`, ACTUAL_SERVER_IMAGE,
   ];
 }
 
 /**
  * Reads the host port Docker assigned to the server's port.
- * @param id - Docker container id.
+ * @param container - Docker container name.
  * @returns The host URL of that port.
  */
-function publishedUrl(id: string): string {
-  const mapping = docker(['port', id, `${SERVER_PORT}/tcp`]).split('\n')[0] ?? '';
+function publishedUrl(container: string): string {
+  const mapping = docker(['port', container, `${SERVER_PORT}/tcp`]).split('\n')[0] ?? '';
   const port = Number(mapping.split(':').pop());
   if (!Number.isInteger(port) || port <= 0) {
     throw new Error(`No host port mapped for the Actual server: ${mapping}`);
@@ -112,19 +121,29 @@ async function serverAnswers(hostUrl: string): Promise<boolean> {
 }
 
 /**
- * Waits until the server's API answers.
+ * Builds the error for a server that never answered, with its recent log.
+ * @param server - The started server.
+ * @param reason - What went wrong.
+ * @returns The error to throw.
+ */
+function notReady(server: IActualServer, reason: string): Error {
+  return new Error(`Actual server ${reason}.\n${containerLogs(server.container, LOG_TAIL_LINES)}`);
+}
+
+/**
+ * Waits until the server's API answers, failing fast if its container stops.
  * @param server - The started server.
  * @returns Resolves when the API answers; rejects with the server's log otherwise.
  */
-async function waitForServer(server: IActualServer): Promise<void> {
+export async function waitForActualServer(server: IActualServer): Promise<void> {
   const deadline = Date.now() + READY_TIMEOUT_MS;
   while (Date.now() < deadline) {
     if (await serverAnswers(server.hostUrl)) return;
+    if (hasExited(server.container)) throw notReady(server, 'exited before answering');
     // The server boots in its own container; this bounded poll is the retry backoff.
     await setTimeout(POLL_INTERVAL_MS);
   }
-  const log = docker(['logs', '--tail', '30', server.id]);
-  throw new Error(`Actual server did not answer at ${server.hostUrl}.\n${log}`);
+  throw notReady(server, `did not answer at ${server.hostUrl}`);
 }
 
 /**
@@ -132,27 +151,40 @@ async function waitForServer(server: IActualServer): Promise<void> {
  * @param server - The server to remove.
  */
 export function stopActualServer(server: IActualServer): void {
-  if (server.id !== '') dockerQuietly(['rm', '-f', server.id]);
+  dockerQuietly(['rm', '-f', server.container]);
   dockerQuietly(['network', 'rm', server.network]);
 }
 
 /**
- * Starts the Actual server on a new private network and waits until it answers.
- * @returns The running server.
+ * Starts the Actual server on a new private network. It is still booting on
+ * return: await {@link waitForActualServer} before using it, and call
+ * {@link stopActualServer} even when that wait fails.
+ * @returns The started server.
  */
-export async function startActualServer(): Promise<IActualServer> {
+export function startActualServer(): IActualServer {
   const network = `actual-e2e-${randomUUID().slice(0, 8)}`;
-  docker(['network', 'create', network]);
-  const server: IActualServer = { id: '', network, hostUrl: '' };
+  const server: IActualServer = { container: `${network}-server`, network, hostUrl: '' };
   try {
-    server.id = docker(serverRunArgs(network), START_TIMEOUT_MS);
-    server.hostUrl = publishedUrl(server.id);
-    await waitForServer(server);
+    docker(['network', 'create', network]);
+    docker(serverRunArgs(server), START_TIMEOUT_MS);
+    server.hostUrl = publishedUrl(server.container);
     return server;
   } catch (error: unknown) {
     stopActualServer(server);
     throw error;
   }
+}
+
+/**
+ * Sends one seed request and reads its JSON reply.
+ * @param url - Host URL of the route.
+ * @param init - The request.
+ * @returns The parsed reply.
+ */
+async function seedRequest<T>(url: string, init: RequestInit): Promise<T> {
+  const resp = await fetch(url, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  if (!resp.ok) throw new Error(`${new URL(url).pathname} failed (HTTP ${String(resp.status)})`);
+  return await resp.json() as T;
 }
 
 /**
@@ -162,13 +194,12 @@ export async function startActualServer(): Promise<IActualServer> {
  * @returns A session token.
  */
 async function bootstrapServer(hostUrl: string, password: string): Promise<string> {
-  const resp = await fetch(`${hostUrl}/account/bootstrap`, {
+  const reply = await seedRequest<{ data?: { token?: string } }>(`${hostUrl}/account/bootstrap`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ password }),
   });
-  const body = await resp.json() as { data?: { token?: string } };
-  const token = body.data?.token;
-  if (!resp.ok || token === undefined) throw new Error(`Bootstrap failed (HTTP ${String(resp.status)})`);
+  const token = reply.data?.token;
+  if (!token) throw new Error('Bootstrap returned no session token');
   return token;
 }
 
@@ -180,7 +211,7 @@ async function bootstrapServer(hostUrl: string, password: string): Promise<strin
  * @returns The sync ID the server assigned to the budget.
  */
 async function uploadBudget(hostUrl: string, token: string): Promise<string> {
-  const resp = await fetch(`${hostUrl}/sync/upload-user-file`, {
+  const reply = await seedRequest<{ groupId?: string }>(`${hostUrl}/sync/upload-user-file`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/encrypted-file', 'X-ACTUAL-TOKEN': token,
@@ -188,9 +219,8 @@ async function uploadBudget(hostUrl: string, token: string): Promise<string> {
     },
     body: 'e2e budget file',
   });
-  const body = await resp.json() as { groupId?: string };
-  if (!resp.ok || body.groupId === undefined) throw new Error(`Upload failed (HTTP ${String(resp.status)})`);
-  return body.groupId;
+  if (!reply.groupId) throw new Error('Upload returned no sync ID');
+  return reply.groupId;
 }
 
 /**

@@ -13,7 +13,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { runConfigValidation } from '../../src/Scheduler/Telegram/ConfigHelpers.js';
 import { TEST_CREDENTIAL } from '../helpers/testCredentials.js';
 import {
-  ACTUAL_SERVER_HOST, type IActualServer, seedBudget, startActualServer, stopActualServer,
+  ACTUAL_SERVER_HOST, ACTUAL_SERVER_SETUP_MS, type IActualServer, seedBudget, startActualServer,
+  stopActualServer, waitForActualServer,
 } from './helpers/actualServerRunner.js';
 import {
   createTempFileTracker, type DockerRunResult, hasDockerImage, runImporterDocker, writeTempConfig,
@@ -56,10 +57,13 @@ describe.runIf(hasDockerImage())('budget check against a real Actual server', ()
   let server: IActualServer | undefined;
   let syncId = '';
 
+  // The handle is kept before the first wait, so afterAll removes the server even
+  // when the wait or the seeding fails.
   beforeAll(async () => {
-    server = await startActualServer();
+    server = startActualServer();
+    await waitForActualServer(server);
     syncId = await seedBudget(server, TEST_CREDENTIAL);
-  }, 240_000);
+  }, ACTUAL_SERVER_SETUP_MS);
 
   afterAll(() => {
     if (server !== undefined) stopActualServer(server);

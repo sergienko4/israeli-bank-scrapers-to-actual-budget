@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { setTimeout } from 'node:timers/promises';
 
 import { errorMessage } from '../../../src/Utils/Index.js';
-import { LEAST_PRIVILEGE_ARGS } from './dockerRunner.js';
+import { containerLogs, hasExited, LEAST_PRIVILEGE_ARGS } from './dockerRunner.js';
 
 const DOCKER_IMAGE = 'israeli-bank-importer:e2e';
 const CONTAINER_CONFIG_PATH = '/app/config/config.json';
@@ -137,30 +137,9 @@ function portalDiagnostics(id: string): string {
     const state = execFileSync(
       'docker', ['inspect', '-f', fmt, id], { encoding: 'utf8', env, stdio: 'pipe' },
     ).trim();
-    const logs = execFileSync(
-      'docker', ['logs', '--tail', '50', id], { encoding: 'utf8', env, stdio: 'pipe' },
-    );
-    return `container ${state}\n--- docker logs (tail) ---\n${logs}`;
+    return `container ${state}\n--- docker logs (tail) ---\n${containerLogs(id, 50)}`;
   } catch (error: unknown) {
     return `diagnostics unavailable: ${errorMessage(error)}`;
-  }
-}
-
-/**
- * Reports whether the container has already exited (e.g. crashed on boot).
- * @param id - Docker container id.
- * @returns True when Docker reports the container as exited or dead.
- */
-function hasExited(id: string): boolean {
-  const env = dockerEnv();
-  try {
-    const status = execFileSync(
-      'docker', ['inspect', '-f', '{{.State.Status}}', id], { encoding: 'utf8', env, stdio: 'pipe' },
-    ).trim();
-    return status === 'exited' || status === 'dead';
-  } catch (error: unknown) {
-    void errorMessage(error);
-    return false;
   }
 }
 
