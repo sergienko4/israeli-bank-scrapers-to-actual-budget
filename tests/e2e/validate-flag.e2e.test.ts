@@ -66,7 +66,7 @@ describe.runIf(hasDockerImage())('--validate flag E2E', () => {
     expect(result.exitCode).toBe(1);
   });
 
-  it('exits 1 and reports invalid syncId UUID', () => {
+  it('exits 1 and reports invalid syncId UUID without showing it', () => {
     const config = makeValidateConfig({
       discount: {
         id: '123', password: TEST_CREDENTIAL, num: 'ABC', daysBack: 7,
@@ -79,8 +79,35 @@ describe.runIf(hasDockerImage())('--validate flag E2E', () => {
 
     const result = runImporterDocker({ configPath, nodeArgs: ['--validate'] });
 
-    expect(result.output).toContain('[FAIL]');
-    expect(result.output).toContain('syncId');
+    expect(result.output).toContain(
+      '[FAIL] Invalid ACTUAL_BUDGET_SYNC_ID format. Expected a UUID like "12345678-1234-1234-1234-123456789abc".',
+    );
+    expect(result.output).not.toContain('not-a-uuid');
+    expect(result.exitCode).toBe(1);
+  });
+
+  it('exits 1 and reports a refused messageFormat without showing it', () => {
+    const config = {
+      ...makeValidateConfig({
+        discount: {
+          id: '123', password: TEST_CREDENTIAL, num: 'ABC', daysBack: 7,
+          targets: [{ actualAccountId: VALID_UUID, reconcile: false, accounts: 'all' }],
+        },
+      }),
+      notifications: {
+        enabled: true,
+        telegram: { botToken: '123456789:ABCdefGHI', chatId: '-1001234567890', messageFormat: 'bogus-format' },
+      },
+    };
+    const configPath = writeTempConfig('validate-bad-message-format', config);
+    temp.track(configPath);
+
+    const result = runImporterDocker({ configPath, nodeArgs: ['--validate'] });
+
+    expect(result.output).toContain(
+      '[FAIL] Invalid messageFormat. Must be one of: summary, compact, ledger, emoji',
+    );
+    expect(result.output).not.toContain('bogus-format');
     expect(result.exitCode).toBe(1);
   });
 

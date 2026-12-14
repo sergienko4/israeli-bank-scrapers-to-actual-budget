@@ -222,6 +222,12 @@ describe('validateSpendingWatch', () => {
     expect(isFail(result) && result.message).toContain('alertFromAmount is required and must be positive');
   });
 
+  it('refuses an alertFromAmount with no number form as not positive', () => {
+    const alertFromAmount = JSON.parse('{"toString": null}') as number;
+    const result = validateSpendingWatch([{ alertFromAmount, numOfDayToCount: 7 }]);
+    expect(isFail(result) && result.message).toBe('spendingWatch[0]: alertFromAmount is required and must be positive');
+  });
+
   it('throws when numOfDayToCount is out of range', () => {
     const result = validateSpendingWatch([{ alertFromAmount: 100, numOfDayToCount: 400 }]);
     expect(result.success).toBe(false);

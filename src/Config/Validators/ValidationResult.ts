@@ -52,6 +52,9 @@ export function warn(check: string, message: string): IValidationResult {
 /** Standard UUID text, of any version, in either case. */
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** The UUID shown as an example when a UUID setting is refused. */
+export const EXAMPLE_UUID = '12345678-1234-1234-1234-123456789abc';
+
 /**
  * Checks whether a value is a string in the standard UUID format.
  *

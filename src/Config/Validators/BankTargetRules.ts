@@ -9,11 +9,8 @@
 import type { Procedure } from '../../Types/Index.js';
 import { fail, succeed } from '../../Types/Index.js';
 import { onOffProblem } from './OnOffSettings.js';
-import { isValidUUID } from './ValidationResult.js';
+import { EXAMPLE_UUID, isValidUUID } from './ValidationResult.js';
 import { isJsonObject } from './ValueKind.js';
-
-/** The UUID shown as an example when an actualAccountId is refused. */
-const EXAMPLE_UUID = '12345678-1234-1234-1234-123456789abc';
 
 /**
  * Reads a bank's targets as a non-empty list.

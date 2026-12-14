@@ -9,6 +9,10 @@
  */
 import type { IImporterConfig, INotificationConfig } from '../../Types/Index.js';
 import { hasNotificationChannel, NO_NOTIFICATION_CHANNEL_MESSAGE } from './NotificationChannel.js';
+import {
+  botTokenProblem, chatIdProblem, messageFormatProblem, showTransactionsProblem,
+  webhookFormatProblem,
+} from './NotificationRules.js';
 import { notificationOnOffResults } from './OnOffSettings.js';
 import { allowedUserIdsProblem } from './TelegramAllowlist.js';
 import { webhookUrlProblem } from './UrlRules.js';
@@ -17,27 +21,40 @@ import { fail, type IValidationResult,pass } from './ValidationResult.js';
 export type { IValidationResult } from './ValidationResult.js';
 
 /**
- * Builds the botToken format validation result.
+ * Builds the botToken result with startup's rule and message.
  * @param tg - The Telegram config whose botToken is checked.
- * @returns Pass when the token matches `<id>:<rest>`, else fail.
+ * @returns Pass when the token is set and matches `<id>:<rest>`, else fail.
  */
 function tokenResult(tg: NonNullable<INotificationConfig['telegram']>): IValidationResult {
-  const isTokenValid = /^\d+:.+$/.test(tg.botToken);
-  return isTokenValid
+  const problem = botTokenProblem(tg.botToken);
+  return problem === false
     ? pass('telegram.botToken', 'Telegram botToken format valid')
-    : fail('telegram.botToken',
-      'Invalid botToken format — expected "123456:ABCdef..."');
+    : fail('telegram.botToken', problem);
 }
 
 /**
- * Builds the chatId presence validation result.
+ * Builds the chatId result with startup's rule and message.
  * @param tg - The Telegram config whose chatId is checked.
  * @returns Pass when chatId is set, else fail.
  */
 function chatIdResult(tg: NonNullable<INotificationConfig['telegram']>): IValidationResult {
-  return tg.chatId
+  const problem = chatIdProblem(tg.chatId);
+  return problem === false
     ? pass('telegram.chatId', 'Telegram chatId is set')
-    : fail('telegram.chatId', 'Telegram chatId is missing');
+    : fail('telegram.chatId', problem);
+}
+
+/** A setting that picks one of a few values: its check name and its problem, if any. */
+type ChoiceCheck = readonly [check: string, problem: string | false];
+
+/**
+ * Reports each refused setting that picks one of a few values. An accepted
+ * value adds no line, so the report for a valid config is unchanged.
+ * @param choices - Each setting's check name and problem.
+ * @returns One failing result per refused setting.
+ */
+function refusedChoices(choices: readonly ChoiceCheck[]): IValidationResult[] {
+  return choices.flatMap(([check, problem]) => (problem === false ? [] : [fail(check, problem)]));
 }
 
 /**
@@ -55,31 +72,44 @@ function allowlistResults(tg?: INotificationConfig['telegram']): IValidationResu
 }
 
 /**
- * Validates Telegram bot token format, chat ID presence and the allowlist offline.
+ * Checks the Telegram block offline with startup's rules: botToken, chatId,
+ * messageFormat, showTransactions and the allowlist.
  * @param tg - The Telegram config to check.
- * @returns Array of IValidationResult objects for botToken, chatId and allowedUserIds.
+ * @returns The botToken and chatId results, any refused choice, then the allowlist result.
  */
 function checkTelegramOffline(
   tg: NonNullable<INotificationConfig['telegram']>
 ): IValidationResult[] {
-  const token = tokenResult(tg);
-  const chat = chatIdResult(tg);
-  return [token, chat, ...allowlistResults(tg)];
+  const choices = refusedChoices([
+    ['telegram.messageFormat', messageFormatProblem(tg.messageFormat)],
+    ['telegram.showTransactions', showTransactionsProblem(tg.showTransactions)],
+  ]);
+  return [tokenResult(tg), chatIdResult(tg), ...choices, ...allowlistResults(tg)];
 }
 
 /**
- * Validates the webhook URL offline with startup's rule, so the report
- * refuses every URL startup would refuse, with the same message.
- * @param wh - The webhook config to check.
- * @returns A IValidationResult for the webhook URL.
+ * Builds the webhook URL result with startup's rule, so the report refuses
+ * every URL startup would refuse, with the same message.
+ * @param wh - The webhook config whose URL is checked.
+ * @returns Pass when the URL is valid, else fail.
  */
-function checkWebhookOffline(
-  wh: NonNullable<INotificationConfig['webhook']>
-): IValidationResult {
+function webhookUrlResult(wh: NonNullable<INotificationConfig['webhook']>): IValidationResult {
   const problem = webhookUrlProblem(wh.url);
   return problem === false
     ? pass('webhook.url', 'Webhook URL format valid')
     : fail('webhook.url', problem);
+}
+
+/**
+ * Checks the webhook block offline with startup's rules: its URL and format.
+ * @param wh - The webhook config to check.
+ * @returns The URL result, then a failing result if the format is refused.
+ */
+function checkWebhookOffline(
+  wh: NonNullable<INotificationConfig['webhook']>
+): IValidationResult[] {
+  const choices = refusedChoices([['webhook.format', webhookFormatProblem(wh.format)]]);
+  return [webhookUrlResult(wh), ...choices];
 }
 
 /**
@@ -92,7 +122,7 @@ function aggregateChannelResults(
 ): IValidationResult[] {
   const { telegram, webhook } = notifications;
   const telegramResults = telegram ? checkTelegramOffline(telegram) : [];
-  const webhookResults = webhook ? [checkWebhookOffline(webhook)] : [];
+  const webhookResults = webhook ? checkWebhookOffline(webhook) : [];
   return [...telegramResults, ...webhookResults];
 }
 

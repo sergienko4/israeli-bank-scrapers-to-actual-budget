@@ -11,13 +11,13 @@ import type {
 IImporterConfig, INotificationConfig,
 ISpendingWatchRule, Procedure} from '../Types/Index.js';
 import { fail, isFail, succeed } from '../Types/Index.js';
+import { actualPasswordProblem, syncIdProblem } from './Validators/ActualRules.js';
 import { actualShapeProblem, banksShapeProblem, configObjectProblem } from './Validators/ConfigShape.js';
 import { hasNotificationChannel, NO_NOTIFICATION_CHANNEL_MESSAGE } from './Validators/NotificationChannel.js';
 import NOTIFICATION_CHANNEL_VALIDATORS from './Validators/NotificationChannelValidators.js';
 import { notificationOnOffResults } from './Validators/OnOffSettings.js';
 import { validateAllowedUserIds } from './Validators/TelegramAllowlist.js';
 import { serverUrlProblem } from './Validators/UrlRules.js';
-import { isValidUUID } from './Validators/ValidationResult.js';
 import { isJsonObject, valueKind } from './Validators/ValueKind.js';
 
 export { default as validateBank } from './BankConfigValidators.js';
@@ -56,27 +56,16 @@ export function validateRequiredSections(config: IImporterConfig): Procedure<{ v
 }
 
 /**
- * Validates the Actual Budget section of the config (password, syncId, server URL).
+ * Validates the Actual Budget login settings: the password, then the
+ * budget's syncId. The server URL is checked by `validateServerUrl`.
  * @param config - The config whose actual block is validated.
  * @returns Procedure with valid: true on success, or failure message.
  */
 export function validateActualConfig(config: IImporterConfig): Procedure<{ valid: true }> {
-  if (!config.actual.init.password) {
-    return fail(
-      'ACTUAL_PASSWORD is required (set via environment variable or config.json)'
-    );
-  }
-  if (!config.actual.budget.syncId) {
-    return fail(
-      'ACTUAL_BUDGET_SYNC_ID is required (set via environment variable or config.json)'
-    );
-  }
-  if (!isValidUUID(config.actual.budget.syncId)) {
-    return fail(
-      `Invalid ACTUAL_BUDGET_SYNC_ID format. Expected UUID, got: ${config.actual.budget.syncId}`
-    );
-  }
-  return succeed({ valid: true as const });
+  const passwordProblem = actualPasswordProblem(config.actual.init.password);
+  if (passwordProblem !== false) return fail(passwordProblem);
+  const idProblem = syncIdProblem(config.actual.budget.syncId);
+  return idProblem === false ? succeed({ valid: true as const }) : fail(idProblem);
 }
 
 /**
@@ -156,13 +145,29 @@ function validateWatchEntry(rule: ISpendingWatchRule, idx: number): Procedure<{ 
 }
 
 /**
+ * Tells whether an alertFromAmount is zero or below. JSON can hold a value
+ * with no number form, such as an object whose `toString` is not a function;
+ * comparing it throws, so such a value counts as not positive, and no gate
+ * throws on it.
+ * @param amount - The configured amount; not always a number in external JSON.
+ * @returns True when the amount compares as zero or below, or cannot be compared.
+ */
+function isNotPositive(amount: number): boolean {
+  try {
+    return amount <= 0;
+  } catch {
+    return true;
+  }
+}
+
+/**
  * Validates a single spending watch rule entry.
  * @param rule - The ISpendingWatchRule to check.
  * @param idx - Zero-based index of the rule, used in error messages.
  * @returns Procedure with valid: true on success, or failure message.
  */
 function validateWatchRule(rule: ISpendingWatchRule, idx: number): Procedure<{ valid: true }> {
-  if (!rule.alertFromAmount || rule.alertFromAmount <= 0) {
+  if (!rule.alertFromAmount || isNotPositive(rule.alertFromAmount)) {
     return fail(
       `spendingWatch[${String(idx)}]: alertFromAmount is required and must be positive`
     );
