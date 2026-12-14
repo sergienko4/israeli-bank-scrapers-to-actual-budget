@@ -7,35 +7,38 @@
  * issue at once.
  */
 import type { IImporterConfig } from '../../Types/Index.js';
+import { actualPasswordProblem, syncIdProblem } from './ActualRules.js';
 import { actualShapeProblem } from './ConfigShape.js';
 import { serverUrlProblem } from './UrlRules.js';
-import {
-  fail, isValidUUID, type IValidationResult,
-pass, } from './ValidationResult.js';
+import { fail, type IValidationResult, pass } from './ValidationResult.js';
 
 export type { IValidationResult } from './ValidationResult.js';
 
 /**
- * Checks whether the Actual Budget password is set.
+ * Checks the Actual password with startup's rule, so the offline report
+ * refuses every password startup would refuse, with the same message.
  * @param config - The IImporterConfig to inspect.
- * @returns A pass result if the password is present, otherwise fail.
+ * @returns A pass result if the password is set, otherwise fail.
  */
 function checkActualPassword(config: IImporterConfig): IValidationResult {
-  return config.actual.init.password
+  const problem = actualPasswordProblem(config.actual.init.password);
+  return problem === false
     ? pass('actual.password', 'Actual password is set')
-    : fail('actual.password', 'ACTUAL_PASSWORD is missing');
+    : fail('actual.password', problem);
 }
 
 /**
- * Checks whether the Actual Budget syncId is a valid UUID.
+ * Checks the budget's syncId with startup's rule, so the offline report
+ * refuses every syncId startup would refuse, with the same message. A
+ * refused syncId is never shown.
  * @param config - The IImporterConfig to inspect.
- * @returns A pass result if the syncId is a valid UUID, otherwise fail.
+ * @returns A pass result if the syncId is a UUID, otherwise fail.
  */
 function checkActualSyncId(config: IImporterConfig): IValidationResult {
-  const { syncId } = config.actual.budget;
-  return isValidUUID(syncId)
+  const problem = syncIdProblem(config.actual.budget.syncId);
+  return problem === false
     ? pass('actual.syncId', 'syncId UUID format valid')
-    : fail('actual.syncId', `Invalid syncId: "${syncId}" — expected UUID format`);
+    : fail('actual.syncId', problem);
 }
 
 /**
