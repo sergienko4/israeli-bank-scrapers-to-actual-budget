@@ -19,7 +19,8 @@ configs that set `notifications.enabled`, `listenForCommands`,
 `banks` is a list; setups whose `config.json` or `credentials.json` is not an
 object; configs that set `portal.host`, `portal.sessionSecret`,
 `portal.passwordHash` or `portal.google.allowedEmails` to the wrong type of
-value; and configs whose bank target lists a blank account number. Each
+value; and configs whose bank target lists a blank account number. Setups that
+run `--validate` or the portal's **Validate** see more problems reported. Each
 section below names who it affects.
 
 ### Settings that have no effect are removed
@@ -236,6 +237,25 @@ reconciliation off; the importer used to refuse to start.
 
 **Rollback:** 1.46.0 starts with the same lists. It refuses a target without
 `reconcile`, or with `null`, so add `"reconcile": false` to such a target first.
+
+### `--validate` checks the Actual and notification settings as startup does
+
+**Affects:** setups that run `--validate` or the portal's **Validate**. No
+config needs a change.
+
+`--validate` and **Validate** passed a Telegram `messageFormat` or
+`showTransactions`, or a webhook `format`, that is not one of its listed
+values, although the importer refuses to start with it. They now report it.
+They also report a missing Actual `password` or `syncId`, a malformed
+`syncId`, a missing Telegram `chatId`, and a missing or malformed `botToken`
+with the importer's message instead of their own. No message shows a refused
+`syncId`, `messageFormat`, `showTransactions` or webhook `format` any more.
+
+**What to do:** nothing for a config the importer starts with. A setting that
+`--validate` now reports already stops the importer from starting; fix it as
+the message says.
+
+**Rollback:** 1.46.0 starts with the same configs.
 
 ---
 
