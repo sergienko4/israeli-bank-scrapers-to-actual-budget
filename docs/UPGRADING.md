@@ -16,7 +16,8 @@ variable; configs that set a bank's `twoFactorTimeout` or `twoFactorAuth`;
 configs that set `notifications.enabled`, `listenForCommands`,
 `enableReceiptImport`, `portal.enabled`, `portal.secureCookies` or
 `portal.app.enabled` to something other than `true` or `false`; configs whose
-`banks` is a list; and configs that set `portal.host`, `portal.sessionSecret`,
+`banks` is a list; setups whose `config.json` or `credentials.json` is not an
+object; and configs that set `portal.host`, `portal.sessionSecret`,
 `portal.passwordHash` or `portal.google.allowedEmails` to the wrong type of
 value. Each section below names who it affects.
 
@@ -152,6 +153,29 @@ as `config.json.example` shows.
 
 **Rollback:** 1.46.0 starts with a list but cannot import from it. An object
 keyed by bank name works there unchanged.
+
+### `config.json` and `credentials.json` must each hold an object
+
+**Affects:** setups whose `credentials.json` holds something other than a JSON
+object, such as a list, `[ … ]`, and setups whose `config.json` does, even
+when the `credentials.json` beside it holds every setting.
+
+Such a `credentials.json` used to be skipped without a word, so none of its
+secrets were used; one holding `null` was reported as a `config.json` parse
+error. A `config.json` holding `null` was reported as a parse error too. Any
+other `config.json` that is not an object crashed the importer and
+`--validate` when it stood alone; beside a `credentials.json` it was set
+aside, so a `credentials.json` that held every setting ran without it. Now
+either file stops the importer and the portal from starting and fails
+`--validate`, and the message names the file and the type of its value.
+
+**What to do:** make the file an object, `{ … }`. A `credentials.json` takes
+the same keys `config.json` uses; a `config.json` whose settings all sit in
+`credentials.json` can be `{}`. Or delete a `credentials.json` that holds
+nothing.
+
+**Rollback:** 1.46.0 treats such files as described above. An object works
+there unchanged.
 
 ### Portal text settings must be text
 

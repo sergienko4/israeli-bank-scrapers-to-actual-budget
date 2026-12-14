@@ -98,6 +98,20 @@ describe.runIf(hasDockerImage())('Config Validation E2E', () => {
       expect(result.output).not.toMatch(/^\s+at /m);
     });
 
+    it('rejects a config.json that is a list even with credentials.json beside it — exits 1 naming the file', () => {
+      const configPath = writeTempConfig('list-root', []);
+      const credentialsPath = writeTempConfig('list-root-credentials', { actual: { init: { password: 'e2e' } } });
+      temp.track(configPath);
+      temp.track(credentialsPath);
+
+      const result = runImporterDocker({ configPath, volumes: [`${credentialsPath}:/app/credentials.json:ro`] });
+
+      expect(result.exitCode).toBe(1);
+      expect(result.output).toContain('Fatal: /app/config.json must be a JSON object. Got: array');
+      expect(result.output).not.toContain('TypeError');
+      expect(result.output).not.toMatch(/^\s+at /m);
+    });
+
     it('rejects conflicting date config — exits 1 with "cannot use both"', () => {
       const config = createBaseConfig();
       (config.banks.e2eTestBank as Record<string, unknown>).startDate = '2026-01-01';

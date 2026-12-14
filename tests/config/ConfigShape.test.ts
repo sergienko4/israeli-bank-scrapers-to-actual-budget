@@ -30,6 +30,7 @@ interface IShapeCase {
 
 const BASE: IImporterConfig = fakeImporterConfig({
   notifications: { enabled: true, webhook: { url: 'https://hooks.example.com/x', format: 'slack' } },
+  spendingWatch: [{ alertFromAmount: 5000, numOfDayToCount: 7 }],
 });
 
 const NO_BANKS = 'No bank credentials configured. Please set environment variables or use config.json';
