@@ -338,7 +338,8 @@ describe('validateBank', () => {
     const config = fakeBankConfig({ daysBack: 7, startDate: undefined, targets: [target] });
     const result = validateBank('discount', config);
     expect(result.success).toBe(false);
-    expect(isFail(result) && result.message).toContain('Invalid reconcile for');
+    expect(isFail(result) && result.message)
+      .toBe('discount target 0: "reconcile" must be true or false. Got: string');
   });
 
   it('throws for invalid email format without echoing it', () => {
