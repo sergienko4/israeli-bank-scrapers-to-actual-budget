@@ -121,7 +121,12 @@ function answer(req: IncomingMessage, body: string, res: ServerResponse): void {
   const request = { method: req.method ?? '', path };
   received.push(request);
   const handler = routeFor(request);
-  const reply = handler ? handler({ headers: req.headers, body }) : { status: 404, body: 'Not Found' };
+  // typeof, not truthiness: CodeQL (js/unvalidated-dynamic-method-call) treats
+  // a handler looked up by request data as maybe not a function until a typeof
+  // check proves it is one.
+  const reply = typeof handler === 'function'
+    ? handler({ headers: req.headers, body })
+    : { status: 404, body: 'Not Found' };
   res.writeHead(reply.status, { 'content-type': 'application/json' });
   res.end(JSON.stringify(reply.body));
 }
