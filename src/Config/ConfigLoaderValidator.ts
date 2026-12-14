@@ -13,6 +13,7 @@ ISpendingWatchRule, Procedure} from '../Types/Index.js';
 import { fail, isFail, succeed } from '../Types/Index.js';
 import { hasNotificationChannel, NO_NOTIFICATION_CHANNEL_MESSAGE } from './Validators/NotificationChannel.js';
 import NOTIFICATION_CHANNEL_VALIDATORS from './Validators/NotificationChannelValidators.js';
+import { notificationOnOffResults } from './Validators/OnOffSettings.js';
 import { validateAllowedUserIds } from './Validators/TelegramAllowlist.js';
 import { isValidUUID } from './Validators/ValidationResult.js';
 
@@ -59,8 +60,13 @@ export function validateServerUrl(url: string): Procedure<{ valid: true }> {
 }
 
 /**
- * Validates notification settings: the channels (Telegram and webhook) when
- * notifications are enabled, and Telegram's `allowedUserIds` either way.
+ * Validates notification settings: the on/off settings first, then the
+ * channels (Telegram and webhook) when notifications are enabled, and
+ * Telegram's `allowedUserIds` either way.
+ *
+ * The on/off settings are checked in a disabled block too, because
+ * `listenForCommands` also picks the log format. A refused `enabled` stops
+ * here, before its value can decide which checks run.
  *
  * A disabled block needs no channel, so its channel checks are skipped,
  * mirroring `checkNotificationsOffline` so the two validators agree on the
@@ -72,9 +78,11 @@ export function validateServerUrl(url: string): Procedure<{ valid: true }> {
  * adding a new channel (e.g., Slack) does not modify this dispatcher.
  *
  * @param config - The INotificationConfig block to validate.
- * @returns Procedure with valid: true on success, or first channel failure.
+ * @returns Procedure with valid: true on success, or the first failure.
  */
 export function validateNotifications(config: INotificationConfig): Procedure<{ valid: true }> {
+  const refusal = notificationOnOffResults(config).at(0);
+  if (refusal) return fail(refusal.message);
   if (!config.enabled) return validateAllowedUserIds(config.telegram?.allowedUserIds);
   if (!hasNotificationChannel(config)) {
     return fail(NO_NOTIFICATION_CHANNEL_MESSAGE);

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import NotificationService from '../../src/Services/NotificationService.js';
 import { IImportSummary } from '../../src/Services/MetricsService.js';
+import type { INotificationConfig } from '../../src/Types/Index.js';
 import * as LoggerModule from '../../src/Logger/Index.js';
 import { TEST_CREDENTIAL } from '../helpers/testCredentials.js';
 
@@ -53,6 +54,14 @@ describe('NotificationService', () => {
     const result = await service.sendSummary(mockSummary);
     expect(result.success).toBe(true);
     if (result.success) expect(result.data.sent).toBe(0);
+    expect(mockSendSummary).not.toHaveBeenCalled();
+  });
+
+  it('builds no notifier when enabled is the text "false", which config checks refuse', async () => {
+    const config = { enabled: 'false', telegram: { botToken: '123:ABC', chatId: '-100' } };
+    const service = new NotificationService(config as unknown as INotificationConfig);
+    const result = await service.sendSummary(mockSummary);
+    expect(result.success && result.data.sent).toBe(0);
     expect(mockSendSummary).not.toHaveBeenCalled();
   });
 

@@ -117,6 +117,30 @@ describe('PortalConfigStore', () => {
     expect(isFail(prepared) && prepared.details).toEqual([message]);
   });
 
+  it.each([
+    {
+      name: 'a listenForCommands of "false"',
+      section: { notifications: { enabled: true, telegram: { ...fakeTelegramConfig(), listenForCommands: 'false' } } },
+      check: 'notifications.telegram.listenForCommands',
+      message: 'notifications.telegram: "listenForCommands" must be true or false. Got: string',
+    },
+    {
+      name: 'a secureCookies of 1',
+      section: { portal: { ...fakePortalConfig(), secureCookies: 1 } },
+      check: 'portal.secureCookies',
+      message: 'portal: "secureCookies" must be true or false. Got: number',
+    },
+  ])('refuses $name on Validate and Save with one message', async ({ section, check, message }) => {
+    const { store } = makeStore();
+    const next = { ...store.masked(), ...section } as unknown as IImporterConfig;
+
+    const report = store.validate(next);
+    const prepared = await store.prepare(next);
+
+    expect(report).toContainEqual({ status: 'fail', check, message });
+    expect(isFail(prepared) && prepared.details).toEqual([message]);
+  });
+
   it('rejects enabled notifications with no channel instead of silently passing', async () => {
     const { store } = makeStore();
     const next = {

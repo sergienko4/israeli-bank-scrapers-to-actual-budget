@@ -9,11 +9,14 @@ the new image.
 
 ---
 
-## 1.46.1 — Removed settings and checked 2FA settings
+## 1.46.1 — Removed settings and stricter setting checks
 
 **Affects:** configs that set `proxy` or the `PROXY_SERVER` environment
-variable, and configs that set a bank's `twoFactorTimeout` or `twoFactorAuth`.
-Each section below names who it affects.
+variable; configs that set a bank's `twoFactorTimeout` or `twoFactorAuth`; and
+configs that set `notifications.enabled`, `listenForCommands`,
+`enableReceiptImport`, `portal.enabled`, `portal.secureCookies` or
+`portal.app.enabled` to something other than `true` or `false`. Each section
+below names who it affects.
 
 ### Settings that have no effect are removed
 
@@ -83,6 +86,50 @@ names the bank and shows only the type of the value.
 turn 2FA off. In the portal, the **Two-factor auth** box writes `true` or
 `false` only when you click it, so click it, set it the way you want, and
 save.
+
+**Rollback:** 1.46.0 accepts any value. `true` and `false` work there
+unchanged.
+
+### On/off settings must be `true` or `false`
+
+**Affects:** configs that set one of these to anything other than `true` or
+`false`, such as `"false"` in quotes: `notifications.enabled`,
+`notifications.telegram.listenForCommands`,
+`notifications.telegram.enableReceiptImport`, `portal.enabled`,
+`portal.secureCookies` and `portal.app.enabled`. Leaving one out, or setting it
+to `null`, means off.
+
+Any value used to be accepted, and some were read the wrong way:
+
+- `notifications.enabled`: `"false"` turned notifications on.
+- `listenForCommands`: `"false"` made the bot listen for commands.
+- `enableReceiptImport`: `"false"` listed `/import_receipt` in the bot's
+  command menu, but the command stayed off.
+- `portal.enabled`: `"true"` left the portal off.
+- `portal.secureCookies`: `"true"` left the session cookies without the
+  `Secure` mark, so a browser could send them over plain HTTP.
+- `portal.app.enabled`: `"true"` left sign-in from the mobile app off.
+
+Now any value other than `true`, `false` or `null` is refused. The message
+names the setting and shows only the type of the value.
+
+- The three notification settings stop the importer from starting, fail
+  `--validate`, and cannot be saved in the portal. They are checked even when
+  `notifications.enabled` is `false`.
+- The three portal settings stop the portal from starting, fail `--validate`,
+  and cannot be saved in the portal. They never stop an import. They are
+  refused even when `PORTAL_ENABLED`, `PORTAL_SECURE_COOKIES` or
+  `PORTAL_APP_ENABLED` is set, so a portal that ran because one of these
+  overrode a quoted value now logs `Portal: cannot start:` with the message,
+  and exits.
+
+**What to do:** write `true` or `false` without quotes, or delete the line to
+turn the setting off. Fix a portal setting in `config.json` itself, because
+the portal will not start until you do. A notification setting can also be
+fixed in the portal: under **Alerts**, the **Enabled**, **Listen for
+commands** and **Receipt import** boxes show `"false"` as ticked and write
+`true` or `false` only when you click them, so click each one, set it the way
+you want, and save.
 
 **Rollback:** 1.46.0 accepts any value. `true` and `false` work there
 unchanged.

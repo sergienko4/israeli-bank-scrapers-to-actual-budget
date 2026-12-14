@@ -54,7 +54,7 @@ const RECEIPT_COMMAND: IBotCommand = {
 export function buildExtraCommands(config: IImporterConfig): IBotCommand[] {
   const extras: IBotCommand[] = [...BASE_EXTRA_COMMANDS];
   if ((config.spendingWatch?.length ?? 0) > 0) extras.push(WATCH_COMMAND);
-  if (config.notifications?.telegram?.enableReceiptImport) extras.push(RECEIPT_COMMAND);
+  if (config.notifications?.telegram?.enableReceiptImport === true) extras.push(RECEIPT_COMMAND);
   return extras;
 }
 

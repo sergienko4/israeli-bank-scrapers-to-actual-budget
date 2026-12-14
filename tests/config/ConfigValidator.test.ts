@@ -695,6 +695,21 @@ describe('ConfigValidator', () => {
       const results = await ConfigValidator.validateOnline(cfg);
       expectCheck(results, 'webhook.url', 'fail');
     });
+
+    it('skips the Telegram and webhook checks when enabled is the text "false"', async () => {
+      const cfg = makeConfig({
+        notifications: {
+          enabled: 'false',
+          telegram: { botToken: '123456789:ABCdef', chatId: '12345' },
+          webhook: { url: 'https://hooks.example.com/x' },
+        },
+      });
+      const fetchMock = setupOnlineMocks(cfg);
+      const results = await ConfigValidator.validateOnline(cfg);
+      expect(results.map(r => r.check)).toEqual(['actual.server', 'actual.budget']);
+      const urls = fetchMock.mock.calls.map(([url]) => String(url));
+      expect(urls.filter(url => /telegram|hooks\.example/.test(url))).toEqual([]);
+    });
   });
 
   // ─── Budget existence check ───

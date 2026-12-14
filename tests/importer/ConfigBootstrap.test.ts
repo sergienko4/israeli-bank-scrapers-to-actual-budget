@@ -210,7 +210,7 @@ describe('ConfigBootstrap', () => {
 
       bootConfigAndLogger();
 
-      expect(mockDeriveLogFormat).toHaveBeenCalledWith(undefined, undefined);
+      expect(mockDeriveLogFormat).toHaveBeenCalledWith(undefined, false);
     });
   });
 });

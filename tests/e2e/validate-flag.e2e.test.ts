@@ -120,6 +120,27 @@ describe.runIf(hasDockerImage())('--validate flag E2E', () => {
     expect(result.exitCode).toBe(1);
   });
 
+  it('exits 1 and reports a portal secureCookies of 1', () => {
+    const config = {
+      ...makeValidateConfig({
+        discount: {
+          id: '123', password: TEST_CREDENTIAL, num: 'ABC', daysBack: 7,
+          targets: [{ actualAccountId: VALID_UUID, reconcile: false, accounts: 'all' }],
+        },
+      }),
+      portal: { enabled: false, secureCookies: 1 },
+    };
+    const configPath = writeTempConfig('validate-bad-secure-cookies', config);
+    temp.track(configPath);
+
+    const result = runImporterDocker({ configPath, nodeArgs: ['--validate'] });
+
+    expect(result.output).toContain(
+      '[FAIL] portal: "secureCookies" must be true or false. Got: number',
+    );
+    expect(result.exitCode).toBe(1);
+  });
+
   it('exits 1 and reports a daysBack of 50', () => {
     const config = makeValidateConfig({
       discount: {

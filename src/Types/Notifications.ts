@@ -19,8 +19,8 @@ export interface ITelegramConfig {
   chatId: string;
   messageFormat?: MessageFormat;       // Default: 'summary'
   showTransactions?: ShowTransactions;  // Default: 'new'
-  listenForCommands?: boolean;         // Default: false
-  enableReceiptImport?: boolean;       // Default: false
+  listenForCommands?: boolean | null;   // Default: false (also for null)
+  enableReceiptImport?: boolean | null; // Default: false (also for null)
   /**
    * Telegram user ids whose commands, button presses, receipt photos and 2FA
    * replies the bot accepts. Needed in a group chat, unless the group only
@@ -41,7 +41,7 @@ export interface IWebhookConfig {
 }
 
 export interface INotificationConfig {
-  enabled: boolean;
+  enabled: boolean | null;          // Default: false (also for null)
   maxTransactions?: number | null;  // Default: 5 (also for null). Max transactions per account in notifications (1-25)
   telegram?: ITelegramConfig;
   webhook?: IWebhookConfig;

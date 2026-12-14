@@ -33,13 +33,16 @@ export interface DockerRunOptions {
   env?: Record<string, string>;
   volumes?: string[];
   networkHost?: boolean;
-  /** Extra args appended after dist/Index.js (e.g. ['--validate']) */
+  /** Script the container runs: `dist/Index.js` (the importer, default) or `dist/Portal.js`. */
+  entry?: string;
+  /** Extra args appended after the entry script (e.g. ['--validate']) */
   nodeArgs?: string[];
 }
 
 export function runImporterDocker(options: DockerRunOptions): DockerRunResult {
   const nodeArgs = options.nodeArgs ?? [];
-  const args = ['run', '--rm', ...LEAST_PRIVILEGE_ARGS, ...buildArgs(options), DOCKER_IMAGE, 'node', 'dist/Index.js', ...nodeArgs];
+  const entry = options.entry ?? 'dist/Index.js';
+  const args = ['run', '--rm', ...LEAST_PRIVILEGE_ARGS, ...buildArgs(options), DOCKER_IMAGE, 'node', entry, ...nodeArgs];
   const run = spawnSync('docker', args, { encoding: 'utf8', timeout: 60_000 });
   return { exitCode: run.status ?? 1, output: (run.stdout ?? '') + (run.stderr ?? '') };
 }

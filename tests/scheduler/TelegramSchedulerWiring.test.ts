@@ -137,6 +137,15 @@ describe('TelegramSchedulerWiring.buildExtraCommands', () => {
     const extras = buildExtraCommands(cfg);
     expect(extras.map(c => c.command)).toContain('import_receipt');
   });
+
+  it('leaves out import_receipt when enableReceiptImport is the text "false"', () => {
+    const cfg = {
+      banks: {},
+      notifications: { telegram: { enableReceiptImport: 'false' } },
+    } as unknown as IImporterConfig;
+    const extras = buildExtraCommands(cfg);
+    expect(extras.map(c => c.command)).not.toContain('import_receipt');
+  });
 });
 
 describe('TelegramSchedulerWiring.logCommandCount', () => {
@@ -190,6 +199,19 @@ describe('TelegramSchedulerWiring.startTelegramCommands', () => {
     expect(result.success).toBe(false);
     if (!isFail(result)) return;
     expect(result.message).toContain('Telegram commands not enabled');
+  });
+
+  it.each([
+    { name: 'enabled', notifications: { enabled: 'false', telegram: { botToken: 'x', chatId: '1', listenForCommands: true } } },
+    { name: 'listenForCommands', notifications: { enabled: true, telegram: { botToken: 'x', chatId: '1', listenForCommands: 'false' } } },
+  ])('does not start when $name is the text "false", which config checks refuse', async ({ notifications }) => {
+    mockLoadRaw.mockReturnValue(succeed({ banks: {}, notifications }));
+    mockRegisterCommands.mockResolvedValue(succeed({ status: 'registered' }));
+
+    const result = await startTelegramCommands();
+
+    expect(isFail(result) && result.message).toBe('Telegram commands not enabled');
+    expect(mockPollerStart).not.toHaveBeenCalled();
   });
 
   it('succeeds and returns a mediator when listenForCommands is enabled', async () => {

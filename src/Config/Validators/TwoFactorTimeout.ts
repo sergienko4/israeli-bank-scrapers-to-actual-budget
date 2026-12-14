@@ -6,8 +6,7 @@
  * The cap is one scrape attempt: the attempt stops after `scrapingTimeoutMs`,
  * so a longer wait for the code would never take effect.
  */
-import type { Procedure } from '../../Types/Index.js';
-import { DEFAULT_RESILIENCE_CONFIG, fail, succeed } from '../../Types/Index.js';
+import { DEFAULT_RESILIENCE_CONFIG } from '../../Types/Index.js';
 import shownValue from './ShownValue.js';
 
 /** Shortest allowed wait for the one-time code, in seconds. */
@@ -39,17 +38,4 @@ export function twoFactorTimeoutProblem(bankName: string, value: unknown): strin
   const range = `${String(MIN_TWO_FACTOR_TIMEOUT)} and ${String(MAX_TWO_FACTOR_TIMEOUT)}`;
   const rule = `"twoFactorTimeout" must be an integer between ${range}`;
   return `${bankName}: ${rule}. Got: ${shownValue(value)}`;
-}
-
-/**
- * Validates a bank's `twoFactorTimeout` for the boot validators.
- * @param bankName - Bank name used in the message.
- * @param value - The configured value, if any.
- * @returns Procedure success when the value is unset, null or allowed.
- */
-export function validateTwoFactorTimeout(
-  bankName: string, value: unknown,
-): Procedure<{ valid: true }> {
-  const problem = twoFactorTimeoutProblem(bankName, value);
-  return problem === false ? succeed({ valid: true as const }) : fail(problem);
 }

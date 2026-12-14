@@ -17,6 +17,7 @@ import {
   fakeBankConfigMissingField,
   BANK_SPEC_CASES,
 } from '../helpers/factories.js';
+import { fakePortalConfig } from '../helpers/portalFactories.js';
 
 const FIXTURES = getFixturesDir();
 const E2E_TARGET = { actualAccountId: 'e2e00000-0000-0000-0000-000000000001', reconcile: false, accounts: 'all' as const };
@@ -194,6 +195,54 @@ describe.runIf(hasDockerImage())('Config Validation E2E', () => {
           'e2eTestBank: "twoFactorAuth" must be true or false. Got: string',
         );
         expect(result.output).not.toContain('Starting Israeli Bank Importer');
+      },
+    );
+
+    it(
+      'rejects a listenForCommands written as text before startup',
+      /**
+       * Verifies Docker config validation refuses a quoted command switch,
+       * which used to start the bot.
+       * @returns Nothing.
+       */
+      () => {
+        const config = createBaseConfig({
+          notifications: {
+            enabled: true,
+            telegram: { botToken: '123456789:ABCdefGHI', chatId: '111111', listenForCommands: 'false' },
+          },
+        });
+        const configPath = writeTempConfig('bad-listen-for-commands', config);
+        temp.track(configPath);
+
+        const result = runImporterDocker({ configPath });
+
+        expect(result.exitCode).toBeGreaterThan(0);
+        expect(result.output).toContain(
+          'notifications.telegram: "listenForCommands" must be true or false. Got: string',
+        );
+        expect(result.output).not.toContain('Starting Israeli Bank Importer');
+      },
+    );
+
+    it(
+      'keeps the portal from starting when secureCookies is written as text',
+      /**
+       * Verifies the portal refuses a quoted cookie switch, which used to
+       * serve session cookies without the Secure flag.
+       * @returns Nothing.
+       */
+      () => {
+        const config = createBaseConfig({ portal: { ...fakePortalConfig(), secureCookies: 'true' } });
+        const configPath = writeTempConfig('bad-secure-cookies', config);
+        temp.track(configPath);
+
+        const result = runImporterDocker({ configPath, entry: 'dist/Portal.js' });
+
+        expect(result.output).toContain(
+          'Portal: cannot start: portal: "secureCookies" must be true or false. Got: string',
+        );
+        expect(result.output).not.toContain('Config portal on');
       },
     );
   });

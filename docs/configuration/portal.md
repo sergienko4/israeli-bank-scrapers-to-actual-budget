@@ -61,11 +61,11 @@ Then start the portal entry point: `node dist/Portal.js`. Open
 
 | Setting / env | Default | Purpose |
 | --- | --- | --- |
-| `enabled` / `PORTAL_ENABLED` | `false` | Opt-in switch; one of them must be set to start. |
+| `enabled` / `PORTAL_ENABLED` | `false` | Opt-in switch; one of them must be set to start. In `config.json`: `true` or `false`, without quotes. |
 | `host` / `PORTAL_HOST` | `127.0.0.1` | Bind address. `0.0.0.0` exposes it on the network over plain HTTP — see [Expose over HTTPS](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/configuration/portal.md#expose-over-https). |
 | `port` / `PORTAL_PORT` | `8080` | Listen port. |
 | `authMode` | `password` | `password`, `google`, or `both`. |
-| `secureCookies` / `PORTAL_SECURE_COOKIES` | `false` | Mark cookies `Secure` (enable behind HTTPS). |
+| `secureCookies` / `PORTAL_SECURE_COOKIES` | `false` | Mark cookies `Secure` (enable behind HTTPS). In `config.json`: `true` or `false`, without quotes. |
 | `PORTAL_TRUST_PROXY` | `false` | Address the reverse proxy connects from, allowed to set `X-Forwarded-For`; `loopback` behind `tailscale serve`, or the proxy container's IP/network CIDR when the proxy runs in Docker, so rate limits count the caller. A hop count such as `1` was accepted before 1.42.12 and is now refused — see [Upgrading](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/UPGRADING.md). |
 
 > **Boot requirement:** the snippet above is not enough to start. Every mode
