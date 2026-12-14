@@ -1,7 +1,8 @@
 /**
  * E2E: the budget check of --validate and /check_config against a real Actual
  * server. The check must reach the routes the server serves for each server
- * URL form, and tell a budget the server holds from one it does not.
+ * URL form, tell a budget the server holds from one it does not, and fail for
+ * a URL the import cannot use.
  */
 
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -139,6 +140,16 @@ describe.runIf(hasDockerImage())('budget check against a real Actual server', ()
       const report = await runConfigValidation();
 
       expect(report).toContain(`[FAIL] Budget "${UNKNOWN_SYNC_ID}" not found`);
+    });
+
+    // The import cannot log in through such a URL either: @actual-app/api
+    // appends `/login` after the query, so it posts to `/account`.
+    it('fails at login, as the import does, when the server URL has a query', async () => {
+      writeConfig('/?x=1', syncId);
+
+      const report = await runConfigValidation();
+
+      expect(report).toContain('[FAIL] Cannot verify budget: login failed (HTTP 404)');
     });
   });
 });

@@ -193,6 +193,14 @@ const SERVER_URL_FORMS = [
   { form: 'a sub-path with a trailing slash', mount: '/actual', suffix: '/actual/' },
 ];
 
+// @actual-app/api appends each endpoint to the server URL as text, after any
+// query or fragment, so its login reaches `/account` and fails. The check must
+// fail the same way instead of passing a config the import cannot use.
+const UNUSABLE_URL_FORMS = [
+  { form: 'a query', suffix: '/?x=1' },
+  { form: 'a fragment', suffix: '/#top' },
+];
+
 describe('online budget check against the Actual server routes', () => {
   it.each(SERVER_URL_FORMS)('sends every request to a served route at $form', async form => {
     mountPath = form.mount;
@@ -200,6 +208,15 @@ describe('online budget check against the Actual server routes', () => {
     const results = await ConfigValidator.validateOnline(config);
     expect(unservedRequests()).toEqual([]);
     expect(results.map(r => r.status)).toEqual(['pass', 'pass']);
+  });
+
+  it.each(UNUSABLE_URL_FORMS)('fails at login, as the import does, for a URL with $form', async form => {
+    const config = makeConfig(SEEDED_SYNC_ID, `${serverURL}${form.suffix}`);
+    const results = await ConfigValidator.validateOnline(config);
+    expect(received).toEqual([{ method: 'GET', path: '/' }, { method: 'POST', path: '/account' }]);
+    expect(results.find(r => r.check === 'actual.budget')).toEqual({
+      check: 'actual.budget', status: 'fail', message: 'Cannot verify budget: login failed (HTTP 404)',
+    });
   });
 
   it('finds a budget the server holds', async () => {
