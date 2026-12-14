@@ -22,7 +22,9 @@ describe.runIf(hasDockerImage())('Docker helper diagnostics for a crashed contai
 
   beforeAll(() => {
     const args = ['run', '--name', container, ...LEAST_PRIVILEGE_ARGS, '--entrypoint', 'node', DOCKER_IMAGE];
-    spawnSync('docker', [...args, '-e', CRASH_SCRIPT], { timeout: 30_000 });
+    const run = spawnSync('docker', [...args, '-e', CRASH_SCRIPT], { encoding: 'utf8', timeout: 30_000 });
+    // The script exits 3; any other status means Docker never ran it, so no case below would be valid.
+    expect(run.status, run.stderr).toBe(3);
   });
 
   afterAll(() => {
@@ -31,6 +33,10 @@ describe.runIf(hasDockerImage())('Docker helper diagnostics for a crashed contai
 
   it('reports the container as exited', () => {
     expect(hasExited(container)).toBe(true);
+  });
+
+  it('reports a container Docker has no record of as exited', () => {
+    expect(hasExited(`${container}-missing`)).toBe(true);
   });
 
   it('keeps what the container wrote to stdout and stderr', () => {

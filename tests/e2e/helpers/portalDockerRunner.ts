@@ -120,8 +120,12 @@ export function startPortalContainer(opts: IStartPortalContainerOptions): IPorta
     const baseUrl = `http://127.0.0.1:${String(hostPort)}`;
     return { id, baseUrl };
   } catch (error: unknown) {
+    // Removing the container discards its log, so the error reads it first.
+    const failure = new Error(
+      `Portal container did not start: ${errorMessage(error).trim()}\n${portalDiagnostics(id)}`,
+    );
     stopPortalContainer(id);
-    throw error;
+    throw failure;
   }
 }
 

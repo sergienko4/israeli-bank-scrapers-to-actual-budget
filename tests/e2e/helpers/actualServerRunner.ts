@@ -121,7 +121,7 @@ async function serverAnswers(hostUrl: string): Promise<boolean> {
 }
 
 /**
- * Builds the error for a server that never answered, with its recent log.
+ * Builds the error for a server that did not start or answer, with its recent log.
  * @param server - The started server.
  * @param reason - What went wrong.
  * @returns The error to throw.
@@ -170,8 +170,10 @@ export function startActualServer(): IActualServer {
     server.hostUrl = publishedUrl(server.container);
     return server;
   } catch (error: unknown) {
+    // Removing the container discards its log, so the error reads it first.
+    const failure = notReady(server, `did not start: ${errorMessage(error).trim()}`);
     stopActualServer(server);
-    throw error;
+    throw failure;
   }
 }
 

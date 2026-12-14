@@ -96,13 +96,16 @@ export function hasDockerImage(): boolean {
 }
 
 /**
- * Reports whether a container has already stopped, e.g. crashed on boot.
+ * Reports whether a container has stopped, e.g. crashed on boot, or is gone,
+ * e.g. removed by a teardown that ran first. Either way, waiting on it is over.
  * @param container - Docker container id or name.
- * @returns True when Docker reports the container as exited or dead.
+ * @returns True when Docker reports the container as exited or dead, or has no such container.
  */
 export function hasExited(container: string): boolean {
   const args = ['container', 'inspect', '-f', '{{.State.Status}}', container];
-  const status = (spawnSync('docker', args, { encoding: 'utf8', timeout: 30_000 }).stdout ?? '').trim();
+  const run = spawnSync('docker', args, { encoding: 'utf8', timeout: 30_000 });
+  if (/no such container/i.test(run.stderr ?? '')) return true;
+  const status = (run.stdout ?? '').trim();
   return status === 'exited' || status === 'dead';
 }
 
