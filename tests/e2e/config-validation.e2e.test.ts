@@ -91,7 +91,7 @@ describe.runIf(hasDockerImage())('Config Validation E2E', () => {
   });
 
   describe('error handling — cross-cutting', () => {
-    it('rejects invalid syncId — exits 1 with UUID format error', () => {
+    it('rejects invalid syncId — exits 1 with UUID format error, without showing it', () => {
       const config = createBaseConfig();
       config.actual.budget.syncId = 'not-a-uuid';
       const configPath = writeTempConfig('bad-uuid', config);
@@ -100,8 +100,10 @@ describe.runIf(hasDockerImage())('Config Validation E2E', () => {
       const result = runImporterDocker({ configPath });
 
       expect(result.exitCode).toBeGreaterThan(0);
-      expect(result.output).toContain('Invalid ACTUAL_BUDGET_SYNC_ID');
-      expect(result.output).toContain('not-a-uuid');
+      expect(result.output).toContain(
+        'Invalid ACTUAL_BUDGET_SYNC_ID format. Expected a UUID like "12345678-1234-1234-1234-123456789abc".',
+      );
+      expect(result.output).not.toContain('not-a-uuid');
     });
 
     it('rejects a config with no actual block — exits 1 with the reason and no stack trace', () => {
