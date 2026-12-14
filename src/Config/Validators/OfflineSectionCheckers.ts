@@ -11,7 +11,7 @@ import { portalOnOffResults } from './OnOffSettings.js';
 import type { IValidationResult } from './ValidationResult.js';
 
 /** Checks one config section offline and returns every result at once. */
-type SectionChecker = (config: IImporterConfig) => IValidationResult[];
+export type SectionChecker = (config: IImporterConfig) => IValidationResult[];
 
 /** The offline section checks, in report order: actual, banks, notifications, portal. */
 const OFFLINE_SECTION_CHECKERS: readonly SectionChecker[] = [
