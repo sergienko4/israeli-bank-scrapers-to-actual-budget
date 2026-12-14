@@ -142,7 +142,7 @@
     "CREDENTIALS_ENCRYPTION_PASSWORD": "Env var to decrypt encrypted files. Supports old name CONFIG_PASSWORD too",
     "delayBetweenBanks": "Milliseconds between bank imports. Default: 0 (no delay). Prevents API throttling",
     "daysBack": "1-30. Import last N days. Cannot use with startDate",
-    "startDate": "YYYY-MM-DD. Fixed date, max 1 year back. Cannot use with daysBack",
+    "startDate": "YYYY-MM-DD. Fixed date, max 1 year back, not in the future. Cannot use with daysBack",
     "id (Max)": "Optional. Israeli ID (ת.ז.) for Max second-login verification (Flow B). Omit if not prompted",
     "accountName": "Optional. Friendly label shown in logs and Telegram instead of the bank account number",
     "reconcile": "false (default). true = auto-adjust balance to match bank",

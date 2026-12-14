@@ -11,37 +11,26 @@ import type { IBankConfig, Procedure } from '../Types/Index.js';
 import { fail, isFail, succeed } from '../Types/Index.js';
 import normalisePhoneNumber from '../Utils/PhoneNumberNormaliser.js';
 import { CREDENTIAL_SPECS } from './BankCredentialSpecs.js';
-import { BANK_DATE_VALIDATORS } from './Validators/BankDateValidators.js';
+import { validateBankDates } from './Validators/BankDateValidators.js';
 import { validateTwoFactorAuth } from './Validators/TwoFactorAuth.js';
 import { validateTwoFactorTimeout } from './Validators/TwoFactorTimeout.js';
-import { isValidUUID } from './Validators/ValidationResult.js';
+import { bankEntryProblem, isValidUUID } from './Validators/ValidationResult.js';
 
 // Email format: non-empty local part, "@", domain, and a dotted TLD, no spaces.
 const EMAIL_RE = /^[^\s@]+@[^\s@][^\s.@]*\.[^\s@]+$/;
 
 /**
- * Type guard: validates config is a non-null object at runtime.
- * Defensive check despite IBankConfig typing - external JSON may be malformed.
- * @param config - The value to check.
- * @returns True if config is a non-null object.
- */
-function isValidConfigObject(config: unknown): config is Record<string, unknown> {
-  return config !== null && typeof config === 'object';
-}
-
-/**
  * Validates all settings for a single bank entry.
  * @param bankName - The key used for this bank in the banks map.
- * @param config - The IBankConfig object to validate.
+ * @param config - The IBankConfig object to validate; external JSON, so it may not be an object.
  * @returns Procedure with valid: true on success, or failure message.
  */
 export default function validateBank(
   bankName: string, config: IBankConfig
 ): Procedure<{ valid: true }> {
-  if (!isValidConfigObject(config)) {
-    return fail(`${bankName}: config must be a non-null object`);
-  }
-  const dateResult = validateDateConfig(bankName, config);
+  const entryProblem = bankEntryProblem(bankName, config);
+  if (entryProblem !== false) return fail(entryProblem);
+  const dateResult = validateBankDates(bankName, config);
   if (isFail(dateResult)) return dateResult;
   const targetsResult = validateTargets(bankName, config.targets);
   if (isFail(targetsResult)) return targetsResult;
@@ -50,27 +39,6 @@ export default function validateBank(
   const timeoutResult = validateTwoFactorTimeout(bankName, config.twoFactorTimeout);
   if (isFail(timeoutResult)) return timeoutResult;
   return validateTwoFactorAuth(bankName, config.twoFactorAuth);
-}
-
-/**
- * Validates that only one of startDate or daysBack is set, and their values are in range.
- * @param bankName - Bank name used in error messages.
- * @param config - The bank config containing the date settings.
- * @returns Procedure with valid: true on success, or failure message.
- */
-function validateDateConfig(bankName: string, config: IBankConfig): Procedure<{ valid: true }> {
-  if (config.startDate && config.daysBack) {
-    return fail(
-      `${bankName}: cannot use both "startDate" and "daysBack". Choose one.`
-    );
-  }
-  const ctx = { bankName, config };
-  for (const validator of BANK_DATE_VALIDATORS) {
-    if (!validator.applies(ctx)) continue;
-    const result = validator.validate(ctx);
-    if (isFail(result)) return result;
-  }
-  return succeed({ valid: true as const });
 }
 
 /**

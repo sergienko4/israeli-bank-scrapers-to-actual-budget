@@ -27,7 +27,7 @@ Recalculated on each run. Range: `1`–`30`.
 "startDate": "2026-02-01"
 ```
 
-Fixed `YYYY-MM-DD`. Maximum one year back.
+Fixed `YYYY-MM-DD`. Maximum one year back, and not in the future.
 
 Some API-direct scrapers can verify whether they reached the requested start
 date. If a provider reports an incomplete or unproven window, the importer logs

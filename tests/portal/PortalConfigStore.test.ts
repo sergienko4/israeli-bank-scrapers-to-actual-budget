@@ -103,6 +103,20 @@ describe('PortalConfigStore', () => {
     },
   );
 
+  it('refuses an out-of-range daysBack on Validate and Save with one message', async () => {
+    const { store } = makeStore();
+    const masked = store.masked();
+    const discount = { ...masked.banks.discount, daysBack: 50 };
+    const next = { ...masked, banks: { ...masked.banks, discount } };
+    const message = 'discount: "daysBack" must be an integer between 1 and 30. Got: 50';
+
+    const report = store.validate(next);
+    const prepared = await store.prepare(next);
+
+    expect(report).toContainEqual({ status: 'fail', check: 'bank.discount.dates', message });
+    expect(isFail(prepared) && prepared.details).toEqual([message]);
+  });
+
   it('rejects enabled notifications with no channel instead of silently passing', async () => {
     const { store } = makeStore();
     const next = {

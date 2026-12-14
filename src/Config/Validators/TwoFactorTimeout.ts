@@ -8,6 +8,7 @@
  */
 import type { Procedure } from '../../Types/Index.js';
 import { DEFAULT_RESILIENCE_CONFIG, fail, succeed } from '../../Types/Index.js';
+import shownValue from './ShownValue.js';
 
 /** Shortest allowed wait for the one-time code, in seconds. */
 export const MIN_TWO_FACTOR_TIMEOUT = 1;
@@ -23,16 +24,6 @@ export const MAX_TWO_FACTOR_TIMEOUT = DEFAULT_RESILIENCE_CONFIG.scrapingTimeoutM
 function isAllowedTimeout(value: unknown): boolean {
   return typeof value === 'number' && Number.isInteger(value)
     && value >= MIN_TWO_FACTOR_TIMEOUT && value <= MAX_TWO_FACTOR_TIMEOUT;
-}
-
-/**
- * Shows a refused value without echoing text from the config: a number as
- * it is, anything else by its type only.
- * @param value - The refused value.
- * @returns The text shown after "Got:".
- */
-function shownValue(value: unknown): string {
-  return typeof value === 'number' ? String(value) : typeof value;
 }
 
 /**
