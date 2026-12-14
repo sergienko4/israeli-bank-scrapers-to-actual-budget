@@ -28,7 +28,7 @@ describe.runIf(hasDockerImage())('Docker helper diagnostics', () => {
   });
 
   afterAll(() => {
-    spawnSync('docker', ['rm', '-f', container]);
+    spawnSync('docker', ['rm', '-f', container], { timeout: 30_000 });
   });
 
   it('reports the container as exited', () => {

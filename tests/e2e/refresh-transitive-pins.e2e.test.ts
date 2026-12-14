@@ -76,7 +76,9 @@ let repo = '';
  * @returns Its standard output.
  */
 function git(args: string[], env: Record<string, string> = {}): string {
-  return execFileSync('git', args, { cwd: repo, encoding: 'utf8', env: { ...process.env, ...env } });
+  return execFileSync('git', args, {
+    cwd: repo, encoding: 'utf8', env: { ...process.env, ...env }, timeout: 30_000,
+  });
 }
 
 /**

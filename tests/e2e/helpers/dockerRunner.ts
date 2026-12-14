@@ -88,11 +88,20 @@ export function getFixturesDir(): string {
   return FIXTURES_DIR;
 }
 
+/**
+ * Reports whether the E2E image is present, so Docker suites can skip without it.
+ * A Docker CLI that does not answer in time fails the run instead: returning
+ * false would skip every Docker suite and hide the stall.
+ * @returns True when the image exists; false when it, the CLI, or the daemon is missing.
+ */
 export function hasDockerImage(): boolean {
   try {
-    execFileSync('docker', ['image', 'inspect', DOCKER_IMAGE], { stdio: 'pipe' });
+    execFileSync('docker', ['image', 'inspect', DOCKER_IMAGE], { stdio: 'pipe', timeout: 30_000 });
     return true;
-  } catch { return false; }
+  } catch (error: unknown) {
+    if (error instanceof Error && 'code' in error && error.code === 'ETIMEDOUT') throw error;
+    return false;
+  }
 }
 
 /**
@@ -135,7 +144,7 @@ export function readDataFileAsImageUser(name: string): string {
     'run', '--rm', ...LEAST_PRIVILEGE_ARGS, '-v', `${dataDir}:/app/data:ro`,
     DOCKER_IMAGE, 'cat', `/app/data/${name}`,
   ];
-  return execFileSync('docker', args, { encoding: 'utf8', stdio: 'pipe' });
+  return execFileSync('docker', args, { encoding: 'utf8', stdio: 'pipe', timeout: 30_000 });
 }
 
 export function findBudgetId(): string | null {

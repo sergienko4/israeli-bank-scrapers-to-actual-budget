@@ -96,7 +96,7 @@ function dockerEnv(): NodeJS.ProcessEnv {
  */
 function mappedHostPort(id: string): number {
   const env = dockerEnv();
-  const output = execFileSync('docker', ['port', id, '8080/tcp'], { encoding: 'utf8', env });
+  const output = execFileSync('docker', ['port', id, '8080/tcp'], { encoding: 'utf8', env, timeout: 30_000 });
   const mapping = output.split('\n').map((line) => line.trim()).find((line) => line.length > 0);
   const port = Number(mapping?.split(':').pop());
   if (!Number.isInteger(port) || port <= 0) {
@@ -113,7 +113,7 @@ function mappedHostPort(id: string): number {
 export function startPortalContainer(opts: IStartPortalContainerOptions): IPortalContainer {
   const args = dockerArgs(opts);
   const env = dockerEnv();
-  const output = execFileSync('docker', args, { encoding: 'utf8', env });
+  const output = execFileSync('docker', args, { encoding: 'utf8', env, timeout: 30_000 });
   const id = output.trim();
   try {
     const hostPort = mappedHostPort(id);
@@ -139,7 +139,7 @@ function portalDiagnostics(id: string): string {
   try {
     const fmt = '{{.State.Status}} exitCode={{.State.ExitCode}}';
     const state = execFileSync(
-      'docker', ['inspect', '-f', fmt, id], { encoding: 'utf8', env, stdio: 'pipe' },
+      'docker', ['inspect', '-f', fmt, id], { encoding: 'utf8', env, stdio: 'pipe', timeout: 30_000 },
     ).trim();
     return `container ${state}\n--- docker logs (tail) ---\n${containerLogs(id, 50)}`;
   } catch (error: unknown) {
@@ -194,7 +194,7 @@ export async function waitForPortal(
 export function stopPortalContainer(id: string): void {
   try {
     const env = dockerEnv();
-    execFileSync('docker', ['rm', '-f', id], { encoding: 'utf8', env, stdio: 'pipe' });
+    execFileSync('docker', ['rm', '-f', id], { encoding: 'utf8', env, stdio: 'pipe', timeout: 30_000 });
   } catch (error: unknown) {
     void errorMessage(error);
   }
