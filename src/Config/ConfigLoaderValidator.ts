@@ -11,15 +11,49 @@ import type {
 IImporterConfig, INotificationConfig,
 ISpendingWatchRule, Procedure} from '../Types/Index.js';
 import { fail, isFail, succeed } from '../Types/Index.js';
+import { actualShapeProblem, banksShapeProblem, configObjectProblem } from './Validators/ConfigShape.js';
 import { hasNotificationChannel, NO_NOTIFICATION_CHANNEL_MESSAGE } from './Validators/NotificationChannel.js';
 import NOTIFICATION_CHANNEL_VALIDATORS from './Validators/NotificationChannelValidators.js';
 import { notificationOnOffResults } from './Validators/OnOffSettings.js';
 import { validateAllowedUserIds } from './Validators/TelegramAllowlist.js';
+import { serverUrlProblem } from './Validators/UrlRules.js';
 import { isValidUUID } from './Validators/ValidationResult.js';
+import { isJsonObject, valueKind } from './Validators/ValueKind.js';
 
 export { default as validateBank } from './BankConfigValidators.js';
 export { CREDENTIAL_SPECS, type ICredentialSpec } from './BankCredentialSpecs.js';
 export { isValidUUID } from './Validators/ValidationResult.js';
+
+/**
+ * Describes what is wrong with the shape of the config or its actual
+ * section, so no setting is read from a value that is not an object.
+ * @param config - The merged config, possibly malformed.
+ * @returns The first problem, or false when both are the right shape.
+ */
+function requiredShapeProblem(config: IImporterConfig): string | false {
+  const objectProblem = configObjectProblem(config);
+  if (objectProblem !== false) return objectProblem;
+  return actualShapeProblem(config.actual);
+}
+
+/**
+ * Validates the required parts of the config in startup's order: the shape
+ * of the config and its actual section, the actual settings, the server URL,
+ * then the shape of the banks section. Each bank's own settings are checked
+ * by `validateBank`.
+ * @param config - The merged config, possibly malformed.
+ * @returns Procedure with valid: true on success, or the first failure.
+ */
+export function validateRequiredSections(config: IImporterConfig): Procedure<{ valid: true }> {
+  const shapeProblem = requiredShapeProblem(config);
+  if (shapeProblem !== false) return fail(shapeProblem);
+  const actualResult = validateActualConfig(config);
+  if (isFail(actualResult)) return actualResult;
+  const urlResult = validateServerUrl(config.actual.init.serverURL);
+  if (isFail(urlResult)) return urlResult;
+  const banksProblem = banksShapeProblem(config.banks);
+  return banksProblem === false ? succeed({ valid: true as const }) : fail(banksProblem);
+}
 
 /**
  * Validates the Actual Budget section of the config (password, syncId, server URL).
@@ -46,17 +80,15 @@ export function validateActualConfig(config: IImporterConfig): Procedure<{ valid
 }
 
 /**
- * Validates that the Actual server URL starts with http:// or https://.
- * @param url - The server URL string to check.
+ * Validates that the Actual server URL is set, is text, and starts with
+ * http:// or https://. A refused URL is never shown: it can hold a user name
+ * and password.
+ * @param url - The configured server URL, possibly malformed.
  * @returns Procedure with valid: true on success, or failure message.
  */
-export function validateServerUrl(url: string): Procedure<{ valid: true }> {
-  if (!url.startsWith('http://') && !url.startsWith('https://')) {
-    return fail(
-      `Invalid serverURL format. Must start with http:// or https://, got: ${url}`
-    );
-  }
-  return succeed({ valid: true as const });
+export function validateServerUrl(url: unknown): Procedure<{ valid: true }> {
+  const problem = serverUrlProblem(url);
+  return problem === false ? succeed({ valid: true as const }) : fail(problem);
 }
 
 /**
@@ -105,10 +137,22 @@ export function validateSpendingWatch(rules: ISpendingWatchRule[]): Procedure<{ 
     return fail('spendingWatch must be an array of rules');
   }
   for (let idx = 0; idx < rules.length; idx++) {
-    const ruleResult = validateWatchRule(rules[idx], idx);
+    const ruleResult = validateWatchEntry(rules[idx], idx);
     if (isFail(ruleResult)) return ruleResult;
   }
   return succeed({ valid: true as const });
+}
+
+/**
+ * Refuses a spending watch entry that is not an object before any of its
+ * settings is read, then validates the rule.
+ * @param rule - The entry; external JSON, so it may not be an object.
+ * @param idx - Zero-based index of the rule, used in error messages.
+ * @returns Procedure with valid: true on success, or failure message.
+ */
+function validateWatchEntry(rule: ISpendingWatchRule, idx: number): Procedure<{ valid: true }> {
+  if (isJsonObject(rule)) return validateWatchRule(rule, idx);
+  return fail(`spendingWatch[${String(idx)}] must be an object. Got: ${valueKind(rule)}`);
 }
 
 /**

@@ -38,6 +38,9 @@ describe('isValidUUID', () => {
   it('returns false for UUID with wrong segment lengths', () => {
     expect(isValidUUID('1234-1234-1234-1234-1234')).toBe(false);
   });
+  it('returns false for a UUID inside a list, which a regex test would read as its text', () => {
+    expect(isValidUUID([VALID_UUID])).toBe(false);
+  });
 });
 
 // ─── validateActualConfig ─────────────────────────────────────────────────────

@@ -14,6 +14,7 @@ import type { INotificationConfig, Procedure } from '../../Types/Index.js';
 import { fail, isFail, succeed } from '../../Types/Index.js';
 import type { IBlockValidator } from './IBlockValidator.js';
 import { validateAllowedUserIds } from './TelegramAllowlist.js';
+import { webhookUrlProblem } from './UrlRules.js';
 
 /**
  * Validates that an enum-style string field is one of the allowed values.
@@ -90,17 +91,14 @@ function validateTelegramConfig(
 const WEBHOOK_FORMATS = ['slack', 'discord', 'plain'];
 
 /**
- * Validates that a webhook URL is present and uses an http(s) scheme.
- * @param url - The webhook URL to validate (may be undefined).
+ * Validates that a webhook URL is set, is text, and uses an http(s) scheme.
+ * A refused URL is never shown: it can hold a user name and password.
+ * @param url - The configured webhook URL; external JSON, so it may be malformed.
  * @returns Procedure success when the URL is present and well-formed.
  */
-function validateWebhookUrl(url?: string): Procedure<{ valid: true }> {
-  if (!url) return fail('Webhook url is required when webhook notifications are configured');
-  const hasScheme = url.startsWith('http://') || url.startsWith('https://');
-  if (!hasScheme) {
-    return fail('Invalid webhook url format. Must start with http:// or https://');
-  }
-  return succeed({ valid: true as const });
+function validateWebhookUrl(url: unknown): Procedure<{ valid: true }> {
+  const problem = webhookUrlProblem(url);
+  return problem === false ? succeed({ valid: true as const }) : fail(problem);
 }
 
 /**

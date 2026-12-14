@@ -21,7 +21,7 @@ describe('SEC-01 webhook URL masking in offline results', () => {
       webhook: { url: bad, format: 'slack' },
     });
     const message = results.map(r => r.message).join('\n');
-    expect(message).toContain('Invalid webhook URL');
+    expect(message).toContain('Invalid webhook url format');
     expect(message).not.toContain(bad);
     expect(message).not.toContain('SECRETVALUE');
   });

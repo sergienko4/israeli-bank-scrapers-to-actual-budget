@@ -12,11 +12,14 @@ the new image.
 ## 1.46.1 — Removed settings and stricter setting checks
 
 **Affects:** configs that set `proxy` or the `PROXY_SERVER` environment
-variable; configs that set a bank's `twoFactorTimeout` or `twoFactorAuth`; and
+variable; configs that set a bank's `twoFactorTimeout` or `twoFactorAuth`;
 configs that set `notifications.enabled`, `listenForCommands`,
 `enableReceiptImport`, `portal.enabled`, `portal.secureCookies` or
-`portal.app.enabled` to something other than `true` or `false`. Each section
-below names who it affects.
+`portal.app.enabled` to something other than `true` or `false`; configs whose
+`banks` is a list; setups whose `config.json` or `credentials.json` is not an
+object; and configs that set `portal.host`, `portal.sessionSecret`,
+`portal.passwordHash` or `portal.google.allowedEmails` to the wrong type of
+value. Each section below names who it affects.
 
 ### Settings that have no effect are removed
 
@@ -133,6 +136,78 @@ you want, and save.
 
 **Rollback:** 1.46.0 accepts any value. `true` and `false` work there
 unchanged.
+
+### `banks` must be an object keyed by bank name
+
+**Affects:** configs whose `banks` is a list, `[ … ]`, instead of an object
+keyed by bank name, `{ "discount": { … } }`.
+
+A list used to pass the startup check, but the importer finds each bank by its
+key, and the keys of a list are `0`, `1` and so on, so none of its banks could
+be imported. Now a list stops the importer from starting, fails `--validate`,
+and cannot be saved in the portal. The message shows only the type of the
+value.
+
+**What to do:** turn the list into an object and put each bank under its name,
+as `config.json.example` shows.
+
+**Rollback:** 1.46.0 starts with a list but cannot import from it. An object
+keyed by bank name works there unchanged.
+
+### `config.json` and `credentials.json` must each hold an object
+
+**Affects:** setups whose `credentials.json` holds something other than a JSON
+object, such as a list, `[ … ]`, and setups whose `config.json` does, even
+when the `credentials.json` beside it holds every setting.
+
+Such a `credentials.json` used to be skipped without a word, so none of its
+secrets were used; one holding `null` was reported as a `config.json` parse
+error. A `config.json` holding `null` was reported as a parse error too. Any
+other `config.json` that is not an object crashed the importer and
+`--validate` when it stood alone; beside a `credentials.json` it was set
+aside, so a `credentials.json` that held every setting ran without it. Now
+either file stops the importer and the portal from starting and fails
+`--validate`, and the message names the file and the type of its value.
+
+**What to do:** make the file an object, `{ … }`. A `credentials.json` takes
+the same keys `config.json` uses; a `config.json` whose settings all sit in
+`credentials.json` can be `{}`. Or delete a `credentials.json` that holds
+nothing.
+
+**Rollback:** 1.46.0 treats such files as described above. An object works
+there unchanged.
+
+### Portal text settings must be text
+
+**Affects:** configs that set `portal.host`, `portal.sessionSecret` or
+`portal.passwordHash` to something other than text, such as a number, or
+`portal.google.allowedEmails` to something other than a list of text, such as
+one address without the brackets. Leaving one out, or setting it to `null`, is
+still allowed.
+
+Before, the portal could not start with a `host` or `sessionSecret` that is
+not text: it logged a JavaScript error, such as
+`Portal failed to start: configHost?.trim is not a function`. These cases went
+unnoticed, so a portal that runs with one of them today stops starting after
+the upgrade:
+
+- `portal.host` that is not text, when `PORTAL_HOST` is set;
+- `portal.passwordHash` that is not text, when `portal.authMode` is `google`;
+- `allowedEmails` written as one address without the brackets, when
+  `portal.authMode` is `password` or not set.
+
+Now any such value stops the portal from starting, and cannot be saved in the
+portal. `--validate` reports it even when the portal is off. It never stops an
+import. The message names the setting and shows only the type of the value.
+
+**What to do:** write `host`, `sessionSecret` and `passwordHash` as text, in
+quotes, and `allowedEmails` as a list, such as `["you@example.com"]`. A
+setting the portal does not use, such as `passwordHash` when `authMode` is
+`google`, can be deleted instead. Fix it in `config.json` or
+`credentials.json` itself, because the portal will not start until you do.
+
+**Rollback:** 1.46.0 accepts any value, with the results described above.
+Text, and a list of text for `allowedEmails`, work there unchanged.
 
 ---
 

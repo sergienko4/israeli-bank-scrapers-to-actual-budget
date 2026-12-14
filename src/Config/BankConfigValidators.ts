@@ -13,6 +13,7 @@ import normalisePhoneNumber from '../Utils/PhoneNumberNormaliser.js';
 import { CREDENTIAL_SPECS } from './BankCredentialSpecs.js';
 import { validateBankDates } from './Validators/BankDateValidators.js';
 import { firstBankSettingProblem } from './Validators/BankSettingsChecker.js';
+import { readTargetList, targetEntryProblem } from './Validators/BankTargetRules.js';
 import { bankEntryProblem, isValidUUID } from './Validators/ValidationResult.js';
 
 // Email format: non-empty local part, "@", domain, and a dotted TLD, no spaces.
@@ -42,22 +43,16 @@ export default function validateBank(
 /**
  * Validates that at least one target is configured and each target is valid.
  * @param bankName - Bank name used in error messages.
- * @param targets - The array of IBankTarget objects to validate.
+ * @param targets - The bank's targets setting; external JSON, so it may not be a list.
  * @returns Procedure with valid: true on success, or failure message.
  */
-function validateTargets(
-  bankName: string, targets: IBankConfig['targets']
-): Procedure<{ valid: true }> {
-  if (!Array.isArray(targets) || targets.length === 0) {
-    return fail(
-      `No targets configured for ${bankName}. At least one target is required.`
-    );
-  }
-  for (let idx = 0; idx < targets.length; idx++) {
-    const target: unknown = targets[idx];
-    if (target === null || typeof target !== 'object' || Array.isArray(target)) {
-      return fail(`Invalid target for ${bankName} target ${String(idx)}. Must be an object.`);
-    }
+function validateTargets(bankName: string, targets: unknown): Procedure<{ valid: true }> {
+  const list = readTargetList(bankName, targets);
+  if (isFail(list)) return list;
+  for (let idx = 0; idx < list.data.length; idx++) {
+    const target = list.data[idx];
+    const entryProblem = targetEntryProblem(bankName, target, idx);
+    if (entryProblem !== false) return fail(entryProblem);
     const targetResult = validateTarget(
       bankName, target as Parameters<typeof validateTarget>[1], idx
     );

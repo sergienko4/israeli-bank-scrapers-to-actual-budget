@@ -4,6 +4,8 @@ import type { IImporterConfig } from '../../src/Types/Index.js';
 import { fail, succeed } from '../../src/Types/Index.js';
 import { hashPassword } from '../../src/Portal/PortalPassword.js';
 import { fakeImporterConfig } from '../helpers/factories.js';
+import { fakeGoogleConfig, fakePortalConfig } from '../helpers/portalFactories.js';
+import { PORTAL_SHAPE_CASES, portalWith } from '../helpers/portalShapeCases.js';
 
 const { loadRaw, startPortal, mockLogger } = vi.hoisted(() => ({
   loadRaw: vi.fn(),
@@ -20,6 +22,11 @@ vi.mock('../../src/Logger/Index.js', () => ({ getLogger: () => mockLogger }));
 const { default: bootPortal } = await import('../../src/Portal/PortalBootstrap.js');
 
 const PASSWORD_HASH = hashPassword('boot-test-pass');
+
+const GOOGLE_PORTAL = fakePortalConfig({
+  port: 0, sessionSecret: 'a-strong-session-secret', authMode: 'google',
+  google: fakeGoogleConfig(), app: { enabled: false },
+});
 
 describe('bootPortal', () => {
   // PORTAL_ENABLED is a full override that wins over config in both directions,
@@ -101,6 +108,35 @@ describe('bootPortal', () => {
     expect(startPortal).not.toHaveBeenCalled();
     expect(mockLogger.error).toHaveBeenCalledWith(
       'Portal: cannot start: portal: "enabled" must be true or false. Got: string',
+    );
+  });
+
+  it('starts with the google sign-in portal the malformed-setting cases break', async () => {
+    loadRaw.mockReturnValue(succeed(fakeImporterConfig({ portal: GOOGLE_PORTAL })));
+    startPortal.mockResolvedValue({});
+    expect(await bootPortal()).toBe(true);
+  });
+
+  it.each(PORTAL_SHAPE_CASES)(
+    'refuses to start, and says why, when portal.$path = $value',
+    async ({ path, value, message }) => {
+      const portal = portalWith(GOOGLE_PORTAL, path, value);
+      loadRaw.mockReturnValue(succeed(fakeImporterConfig({ portal })));
+      startPortal.mockResolvedValue({});
+
+      expect(await bootPortal()).toBe(false);
+      expect(startPortal).not.toHaveBeenCalled();
+      expect(mockLogger.error).toHaveBeenCalledWith(`Portal: cannot start: ${message}`);
+    },
+  );
+
+  it('refuses a malformed portal setting even when the portal is off', async () => {
+    const portal = portalWith({ ...GOOGLE_PORTAL, enabled: false }, 'host', 5);
+    loadRaw.mockReturnValue(succeed(fakeImporterConfig({ portal })));
+
+    expect(await bootPortal()).toBe(false);
+    expect(mockLogger.error).toHaveBeenCalledWith(
+      'Portal: cannot start: portal: "host" must be a string. Got: number',
     );
   });
 });

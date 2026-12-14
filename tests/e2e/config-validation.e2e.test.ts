@@ -18,6 +18,7 @@ import {
   BANK_SPEC_CASES,
 } from '../helpers/factories.js';
 import { fakePortalConfig } from '../helpers/portalFactories.js';
+import { TEST_CREDENTIAL } from '../helpers/testCredentials.js';
 
 const FIXTURES = getFixturesDir();
 const E2E_TARGET = { actualAccountId: 'e2e00000-0000-0000-0000-000000000001', reconcile: false, accounts: 'all' as const };
@@ -82,6 +83,34 @@ describe.runIf(hasDockerImage())('Config Validation E2E', () => {
       expect(result.exitCode).toBeGreaterThan(0);
       expect(result.output).toContain('Invalid ACTUAL_BUDGET_SYNC_ID');
       expect(result.output).toContain('not-a-uuid');
+    });
+
+    it('rejects a config with no actual block — exits 1 with the reason and no stack trace', () => {
+      const config: Record<string, unknown> = createBaseConfig();
+      delete config.actual;
+      const configPath = writeTempConfig('no-actual', config);
+      temp.track(configPath);
+
+      const result = runImporterDocker({ configPath });
+
+      expect(result.exitCode).toBe(1);
+      expect(result.output).toContain('Fatal: "actual" must be an object. Got: missing');
+      expect(result.output).not.toContain('TypeError');
+      expect(result.output).not.toMatch(/^\s+at /m);
+    });
+
+    it('rejects a config.json that is a list even with credentials.json beside it — exits 1 naming the file', () => {
+      const configPath = writeTempConfig('list-root', []);
+      const credentialsPath = writeTempConfig('list-root-credentials', { actual: { init: { password: TEST_CREDENTIAL } } });
+      temp.track(configPath);
+      temp.track(credentialsPath);
+
+      const result = runImporterDocker({ configPath, volumes: [`${credentialsPath}:/app/credentials.json:ro`] });
+
+      expect(result.exitCode).toBe(1);
+      expect(result.output).toContain('Fatal: /app/config.json must be a JSON object. Got: array');
+      expect(result.output).not.toContain('TypeError');
+      expect(result.output).not.toMatch(/^\s+at /m);
     });
 
     it('rejects conflicting date config — exits 1 with "cannot use both"', () => {

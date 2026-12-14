@@ -165,4 +165,21 @@ describe('JsonFileReader.readJsonFile', () => {
     expect(() => readJsonFile(path)).toThrow(ConfigurationError);
     expect(() => readJsonFile(path)).toThrow(`${path} is not a regular file`);
   });
+
+  it.each([
+    ['[]', 'array'], ['"x"', 'string'], ['5', 'number'], ['true', 'boolean'], ['null', 'null'],
+  ])('throws ConfigurationError naming the file when it holds %s instead of an object', (text, kind) => {
+    const path = join(tmpDir, 'credentials.json');
+    writeFileSync(path, text, 'utf8');
+    expect(() => readJsonFile(path)).toThrow(ConfigurationError);
+    expect(() => readJsonFile(path)).toThrow(`${path} must be a JSON object. Got: ${kind}`);
+  });
+
+  it('throws ConfigurationError when an encrypted file decrypts to something other than an object', () => {
+    const path = join(tmpDir, 'config.json');
+    writeFileSync(path, encryptConfig('[]', 'test-passphrase'), 'utf8');
+    process.env.CREDENTIALS_ENCRYPTION_PASSWORD = 'test-passphrase';
+    expect(() => readJsonFile(path)).toThrow(ConfigurationError);
+    expect(() => readJsonFile(path)).toThrow(`${path} must be a JSON object. Got: array`);
+  });
 });

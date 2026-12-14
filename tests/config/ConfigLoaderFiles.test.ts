@@ -140,4 +140,20 @@ describe('ConfigLoader on real files', () => {
     const failure = loadFailure();
     expect(failure.message).toBe(`${credPath} is not valid UTF-8`);
   });
+
+  it('refuses a config.json that is a list, naming it, even when credentials.json would fill in the gaps', () => {
+    writeFileSync(configPath, '[]');
+    writeFileSync(credPath, '{"actual":{"init":{"password":"pw"}}}');
+    const failure = loadFailure();
+    expect(failure.status).toBe('config-error');
+    expect(failure.message).toBe(`${configPath} must be a JSON object. Got: array`);
+  });
+
+  it('refuses a credentials.json that is a list, instead of loading without it', () => {
+    writeFileSync(configPath, '{"delayBetweenBanks":7}');
+    writeFileSync(credPath, '[]');
+    const failure = loadFailure();
+    expect(failure.status).toBe('config-error');
+    expect(failure.message).toBe(`${credPath} must be a JSON object. Got: array`);
+  });
 });

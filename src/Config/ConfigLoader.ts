@@ -10,7 +10,7 @@ import { getLogger } from '../Logger/Index.js';
 import type {
   IImporterConfig, Procedure} from '../Types/Index.js';
 import { fail, isFail, isSuccess, succeed } from '../Types/Index.js';
-import { validateActualConfig, validateBank, validateServerUrl } from './ConfigLoaderValidator.js';
+import { validateBank, validateRequiredSections } from './ConfigLoaderValidator.js';
 import { DEFAULT_CONFIG_PATH } from './ConfigPath.js';
 import registerConfigSecrets from './ConfigSecretValues.js';
 import applyContainedDataDir from './ContainedDataDir.js';
@@ -179,16 +179,8 @@ export class ConfigLoader implements IConfigLoader {
    * @returns Procedure containing the validated config on success, or failure message.
    */
   private static validate(config: IImporterConfig): Procedure<IImporterConfig> {
-    const actualResult = validateActualConfig(config);
-    if (isFail(actualResult)) return fail(actualResult.message, { status: 'config-error' });
-    const urlResult = validateServerUrl(config.actual.init.serverURL);
-    if (isFail(urlResult)) return fail(urlResult.message, { status: 'config-error' });
-    if (Object.keys(config.banks).length === 0) {
-      return fail(
-        'No bank credentials configured. Please set environment variables or use config.json',
-        { status: 'config-error' }
-      );
-    }
+    const requiredResult = validateRequiredSections(config);
+    if (isFail(requiredResult)) return fail(requiredResult.message, { status: 'config-error' });
     const bankValidation = ConfigLoader.validateAllBanks(config);
     if (isFail(bankValidation)) return bankValidation;
     const optionalResult = ConfigLoader.validateOptionalSections(config);

@@ -1,6 +1,6 @@
 import { rmSync } from 'node:fs';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 
 import { AppTokenStore } from '../../src/Portal/AppTokenStore.js';
@@ -34,7 +34,11 @@ describe('PortalServer routes (password mode)', () => {
     dir = seed.dir;
     app = await buildPortal(fakePortalRuntime(), new PortalConfigStore(seed.path));
   });
-  afterEach(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await app.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
 
   it('reports auth status with no factors when there is no session', async () => {
     const res = await app.inject({ method: 'GET', url: '/auth/status' });
@@ -267,13 +271,27 @@ describe('PortalServer routes (password mode)', () => {
     expect(put.json().error).toBeTruthy();
   });
 
-  it('returns 400 (not 500) when /api/validate receives a body that throws', async () => {
+  it('reports a body with no actual section on /api/validate instead of failing the request', async () => {
+    const cookie = await loginCookie();
+    const res = await app.inject({
+      method: 'POST', url: '/api/validate', cookies: { portal_session: cookie }, payload: { banks: {} },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toContainEqual(expect.objectContaining({
+      check: 'actual', status: 'fail', message: '"actual" must be an object. Got: missing',
+    }));
+  });
+
+  it('returns 400 (not 500) when validating the body throws', async () => {
+    vi.spyOn(PortalConfigStore.prototype, 'validate').mockImplementation(() => {
+      throw new Error('validation crashed');
+    });
     const cookie = await loginCookie();
     const res = await app.inject({
       method: 'POST', url: '/api/validate', cookies: { portal_session: cookie }, payload: { banks: {} },
     });
     expect(res.statusCode).toBe(400);
-    expect(res.json().error).toBeTruthy();
+    expect(res.json()).toEqual({ error: 'validation crashed' });
   });
 
   it('returns 500 when persisting fails because the config dir is gone', async () => {

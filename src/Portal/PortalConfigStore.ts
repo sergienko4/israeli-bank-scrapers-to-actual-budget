@@ -8,6 +8,7 @@ import { ConfigLoader } from '../Config/ConfigLoader.js';
 import { ConfigValidator, type IValidationResult } from '../Config/ConfigValidator.js';
 import type ConfigWriter from '../Config/ConfigWriter.js';
 import openConfigWriter from '../Config/ConfigWriterWiring.js';
+import { portalShapeResults } from '../Config/Validators/PortalShape.js';
 import ConfigurationError from '../Errors/ConfigurationError.js';
 import type { ISweepReport } from '../Storage/StoreTypes.js';
 import type { IImporterConfig, Procedure } from '../Types/Index.js';
@@ -21,12 +22,15 @@ import { isPortalEnabled, portalBootBlocker, resolvePortalRuntime } from './Port
  * saved config would actually start a portal ({@link isPortalEnabled}) — exactly
  * mirroring {@link bootPortal}, so a save is blocked iff the next portal boot
  * would refuse. A disabled or absent portal block can lock nobody out, so it is
- * skipped (and a config with no portal block stays writable).
+ * skipped (and a config with no portal block stays writable). So is a block
+ * with a refused text setting: the offline report already names it, and the
+ * auth check would read it.
  * @param merged - Shaped candidate config.
  * @returns A one-element array with the boot-blocking reason, or empty.
  */
 function portalAuthGateErrors(merged: IImporterConfig): string[] {
   if (!isPortalEnabled(merged)) return [];
+  if (portalShapeResults(merged.portal).length > 0) return [];
   const runtime = resolvePortalRuntime(merged);
   const authError = portalBootBlocker(runtime);
   return authError ? [authError] : [];

@@ -6,7 +6,9 @@
 
 import { deriveChannelListKeys } from '../Config/ConfigManifest.js';
 import SECRET_KEYS from '../Config/SecretKeys.js';
+import { actualShapeProblem } from '../Config/Validators/ConfigShape.js';
 import { fail, type IValidationResult } from '../Config/Validators/ValidationResult.js';
+import { isJsonObject } from '../Config/Validators/ValueKind.js';
 import type { IBankConfig, IBankTarget, IImporterConfig } from '../Types/Index.js';
 import { hashPasswordAsync, isEncodedHash } from './PortalPassword.js';
 
@@ -102,15 +104,12 @@ function clearTelegramMask(
 }
 
 /**
- * Binds masked Actual/budget/Telegram secrets to their destination.
- * @param next - Incoming config with possible MASK values.
- * @param prev - Stored config that supplied the mask.
- * @returns The config with changed-destination masks cleared and any errors.
+ * Clears the Actual and budget password masks whose destination changed.
+ * @param config - Mutable config copy whose actual block holds `init` and `budget` objects.
+ * @param prev - Stored config that supplied the masks.
+ * @returns Destination-change validation errors.
  */
-export function bindMaskedDestinations(
-  next: IImporterConfig, prev: IImporterConfig,
-): { config: IImporterConfig; errors: IValidationResult[] } {
-  const config = structuredClone(next);
+function clearActualMasks(config: IImporterConfig, prev: IImporterConfig): IValidationResult[] {
   const prevActual = prev.actual as {
     init?: { serverURL?: unknown };
     budget?: { syncId?: unknown };
@@ -119,7 +118,23 @@ export function bindMaskedDestinations(
   const nextUrl = destinationOf(config.actual.init.serverURL);
   const prevSync = destinationOf(prevActual?.budget?.syncId);
   const nextSync = destinationOf(config.actual.budget.syncId);
-  const errors = clearDestinationMasks(config, prevUrl !== nextUrl, prevSync !== nextSync);
+  return clearDestinationMasks(config, prevUrl !== nextUrl, prevSync !== nextSync);
+}
+
+/**
+ * Binds masked Actual/budget/Telegram secrets to their destination. An
+ * incoming actual block of the wrong shape is left for the validators to
+ * refuse; the Telegram mask is still checked.
+ * @param next - Incoming config with possible MASK values.
+ * @param prev - Stored config that supplied the mask.
+ * @returns The config with changed-destination masks cleared and any errors.
+ */
+export function bindMaskedDestinations(
+  next: IImporterConfig, prev: IImporterConfig,
+): { config: IImporterConfig; errors: IValidationResult[] } {
+  const config = structuredClone(next);
+  const isActualReadable = actualShapeProblem(config.actual) === false;
+  const errors = isActualReadable ? clearActualMasks(config, prev) : [];
   const telegramError = clearTelegramMask(config, prev);
   if (telegramError) errors.push(telegramError);
   return { config, errors };
@@ -132,14 +147,15 @@ export function bindMaskedDestinations(
  * works without the user pre-computing a hash. A blank or whitespace-only entry
  * is left untouched so the auth gate rejects it instead of minting a valid hash
  * for an effectively empty password. An untouched field arrives as the MASK and
- * has already been restored to the stored hash by {@link restoreMasked}.
+ * has already been restored to the stored hash by {@link restoreMasked}. A
+ * value that is not text is left for the validators to refuse.
  * @param config - Config whose `portal.passwordHash` may be plaintext.
  * @returns A new config with `portal.passwordHash` encoded when applicable.
  */
 export async function hashPlainPortalPassword(config: IImporterConfig): Promise<IImporterConfig> {
   const { portal } = config;
-  const value = portal?.passwordHash;
-  if (!portal || !value?.trim() || isEncodedHash(value)) return config;
+  const value: unknown = portal?.passwordHash;
+  if (!portal || typeof value !== 'string' || !value.trim() || isEncodedHash(value)) return config;
   return { ...config, portal: { ...portal, passwordHash: await hashPasswordAsync(value) } };
 }
 
@@ -204,25 +220,38 @@ export function coerceAccounts(value: unknown): string[] | 'all' {
 }
 
 /**
- * Normalizes every target's `accounts` field within a single bank.
- * @param bank - Bank config whose targets to normalize.
+ * Normalizes one target's `accounts` field. A target that is not an object is
+ * left for the validators to refuse.
+ * @param target - The target; external JSON, so it may not be an object.
+ * @returns A new target with coerced accounts, or the value as it was.
+ */
+function coerceTarget(target: unknown): unknown {
+  if (!isJsonObject(target)) return target;
+  return { ...target, accounts: coerceAccounts(target.accounts) };
+}
+
+/**
+ * Normalizes every target's `accounts` field within a single bank. A bank
+ * entry that is not an object, or targets that are not a list, are left for
+ * the validators to refuse.
+ * @param bank - Bank config whose targets to normalize; external JSON, so it may be malformed.
  * @returns A new bank config with coerced target accounts.
  */
 function coerceBankTargets(bank: IBankConfig): IBankConfig {
-  if (!bank.targets) return bank;
-  const targets: IBankTarget[] = bank.targets.map(
-    target => ({ ...target, accounts: coerceAccounts(target.accounts) }),
-  );
+  if (!isJsonObject(bank) || !Array.isArray(bank.targets)) return bank;
+  const targets = bank.targets.map((target: unknown) => coerceTarget(target)) as IBankTarget[];
   return { ...bank, targets };
 }
 
 /**
  * Normalizes every bank target's `accounts` field to `string[] | 'all'` before
- * validation/persistence, so a UI string never reaches the strict loader.
+ * validation/persistence, so a UI string never reaches the strict loader. A
+ * banks value that is not an object is left for the validators to refuse.
  * @param config - Config whose bank targets to normalize.
  * @returns A new config with coerced target accounts.
  */
 export function coerceTargetAccounts(config: IImporterConfig): IImporterConfig {
+  if (!isJsonObject(config.banks)) return config;
   const entries = Object.entries(config.banks).map(
     ([name, bank]) => [name, coerceBankTargets(bank)] as const,
   );
@@ -332,12 +361,14 @@ export function addBank(config: IImporterConfig, name: string, bank: IBankConfig
 }
 
 /**
- * Removes a bank entry, returning a new config.
+ * Removes a bank entry, returning a new config. A banks value that is not an
+ * object is left for the validators to refuse.
  * @param config - Current config.
  * @param name - Bank id key to remove.
  * @returns New config without the bank.
  */
 export function removeBank(config: IImporterConfig, name: string): IImporterConfig {
+  if (!isJsonObject(config.banks)) return config;
   const kept = Object.entries(config.banks).filter(([key]) => key !== name);
   const banks = Object.fromEntries(kept);
   return { ...config, banks };

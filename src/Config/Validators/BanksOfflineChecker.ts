@@ -10,8 +10,11 @@
 import { CompanyTypes } from '@sergienko4/israeli-bank-scrapers';
 
 import type { IBankConfig, IBankTarget } from '../../Types/Index.js';
+import { isFail } from '../../Types/Index.js';
 import { bankDatesProblem } from './BankDateValidators.js';
 import checkBankSettings from './BankSettingsChecker.js';
+import { readTargetList, targetEntryProblem } from './BankTargetRules.js';
+import { banksShapeProblem } from './ConfigShape.js';
 import {
   bankEntryProblem, fail, isValidUUID, type IValidationResult,
 pass, warn, } from './ValidationResult.js';
@@ -176,16 +179,30 @@ function checkBankTarget(
 }
 
 /**
- * Validates that at least one target is configured and each target is valid.
+ * Validates one entry of a bank's targets list. An entry that is not an
+ * object is refused with startup's message, and nothing in it is read.
+ * @param name - Bank key used in result messages.
+ * @param target - The entry; external JSON, so it may not be an object.
+ * @param idx - Zero-based target index used in result labels.
+ * @returns A IValidationResult for this entry.
+ */
+function checkTargetEntry(name: string, target: unknown, idx: number): IValidationResult {
+  const problem = targetEntryProblem(name, target, idx);
+  if (problem !== false) return fail(`bank.${name}.target[${String(idx)}]`, problem);
+  return checkBankTarget(name, target as IBankTarget, idx);
+}
+
+/**
+ * Validates that the targets form a non-empty list and each target is valid,
+ * with startup's messages.
  * @param name - Bank key used in result messages.
  * @param cfg - The IBankConfig whose targets to check.
  * @returns Array of IValidationResult objects, one per target.
  */
 function checkBankTargets(name: string, cfg: IBankConfig): IValidationResult[] {
-  if (!cfg.targets || cfg.targets.length === 0) {
-    return [fail(`bank.${name}.targets`, `${name}: no targets configured`)];
-  }
-  return cfg.targets.map((t, i) => checkBankTarget(name, t, i));
+  const list = readTargetList(name, cfg.targets);
+  if (isFail(list)) return [fail(`bank.${name}.targets`, list.message)];
+  return list.data.map((target, idx) => checkTargetEntry(name, target, idx));
 }
 
 /**
@@ -208,14 +225,14 @@ function checkBankOffline(name: string, cfg: IBankConfig): IValidationResult[] {
 }
 
 /**
- * Checks that at least one bank is configured and validates each one offline.
- * @param banks - The banks map from the IImporterConfig.
+ * Checks that the banks section is an object keyed by bank name, holding at
+ * least one bank, and validates each one offline.
+ * @param banks - The banks map from the IImporterConfig; external JSON, so it may not be an object.
  * @returns Array of IValidationResult objects for all configured banks.
  */
 export function checkBanksOffline(banks: Record<string, IBankConfig>): IValidationResult[] {
-  if (Object.keys(banks).length === 0) {
-    return [fail('banks', 'No banks configured')];
-  }
+  const shapeProblem = banksShapeProblem(banks);
+  if (shapeProblem !== false) return [fail('banks', shapeProblem)];
   return Object.entries(banks)
     .flatMap(([name, cfg]) => checkBankOffline(name, cfg));
 }

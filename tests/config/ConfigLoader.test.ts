@@ -270,6 +270,10 @@ describe('ConfigLoader', () => {
       expectConfigToFail({ budget: { syncId: 'invalid-uuid', password: null } }, 'Invalid ACTUAL_BUDGET_SYNC_ID format');
     });
 
+    it('fails on a syncId inside a list', () => {
+      expectConfigToFail({ budget: { syncId: [VALID_UUID], password: null } }, 'Invalid ACTUAL_BUDGET_SYNC_ID format');
+    });
+
     it('fails on invalid serverURL format', () => {
       expectConfigToFail({ init: { serverURL: 'ftp://invalid' } }, 'Invalid serverURL format');
     });
@@ -828,14 +832,14 @@ describe('ConfigLoader', () => {
       expect(vi.mocked(fs.readFileSync)).toHaveBeenCalledTimes(4);
     });
 
-    it('leaves a config.json that holds no object to the checks that follow', () => {
+    it('refuses a config.json that holds no object by name, before comparing save ids', () => {
       vi.mocked(fs.existsSync).mockReturnValue(true);
       vi.mocked(fs.readFileSync).mockImplementation((p) => (String(p).includes('credentials')
         ? JSON.stringify({ banks: {}, saveId: SAVE_A }) : '5'));
       const result = new ConfigLoader('/test/config.json').loadRaw();
       expect(isFail(result)).toBe(true);
       if (!isFail(result)) return;
-      expect(result.message).toBe(MIXED_PAIR);
+      expect(result.message).toBe('/test/config.json must be a JSON object. Got: number');
     });
 
     it('reads a matching pair only once', () => {
