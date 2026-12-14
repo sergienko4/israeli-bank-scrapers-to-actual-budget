@@ -12,6 +12,8 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { runConfigValidation } from '../../src/Scheduler/Telegram/ConfigHelpers.js';
+import type { IImporterConfig } from '../../src/Types/Index.js';
+import { fakeImporterConfig } from '../helpers/factories.js';
 import { TEST_CREDENTIAL } from '../helpers/testCredentials.js';
 import {
   ACTUAL_SERVER_HOST, ACTUAL_SERVER_SETUP_MS, type IActualServer, seedBudget, startActualServer,
@@ -21,7 +23,6 @@ import {
   createTempFileTracker, type DockerRunResult, hasDockerImage, runImporterDocker, writeTempConfig,
 } from './helpers/dockerRunner.js';
 
-const TARGET_ACCOUNT_ID = 'e2e00000-0000-0000-0000-000000000001';
 const UNKNOWN_SYNC_ID = 'e2e00000-0000-0000-0000-0000000000ff';
 const NETWORK_URL = `http://${ACTUAL_SERVER_HOST}:5006`;
 
@@ -37,20 +38,14 @@ const URL_FORMS = [
  * @param syncId - The budget sync ID to look up.
  * @returns The config object.
  */
-function onlineConfig(serverURL: string, syncId: string): object {
-  return {
+function onlineConfig(serverURL: string, syncId: string): IImporterConfig {
+  return fakeImporterConfig({
     actual: {
       init: { serverURL, password: TEST_CREDENTIAL, dataDir: '/app/data' },
       budget: { syncId, password: null },
     },
-    banks: {
-      discount: {
-        id: '123', password: TEST_CREDENTIAL, num: 'ABC', daysBack: 7,
-        targets: [{ actualAccountId: TARGET_ACCOUNT_ID, reconcile: false, accounts: 'all' }],
-      },
-    },
     notifications: { enabled: false },
-  };
+  });
 }
 
 describe.runIf(hasDockerImage())('budget check against a real Actual server', () => {

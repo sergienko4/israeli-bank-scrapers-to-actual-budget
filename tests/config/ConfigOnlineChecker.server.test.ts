@@ -11,8 +11,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { ConfigValidator, runValidateMode } from '../../src/Config/ConfigValidator.js';
 import { runConfigValidation } from '../../src/Scheduler/Telegram/ConfigHelpers.js';
 import type { IImporterConfig } from '../../src/Types/Index.js';
-import { fakeUuid } from '../helpers/factories.js';
-import { TEST_CREDENTIAL, TEST_CREDENTIAL_SHORT } from '../helpers/testCredentials.js';
+import { fakeImporterConfig, fakeUuid } from '../helpers/factories.js';
+import { TEST_CREDENTIAL } from '../helpers/testCredentials.js';
 
 const { mockLogger } = vi.hoisted(() => ({
   mockLogger: { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -159,18 +159,12 @@ function unservedRequests(): string[] {
  * @returns The importer config.
  */
 function makeConfig(syncId: string, url = serverURL): IImporterConfig {
-  return {
+  return fakeImporterConfig({
     actual: {
       init: { dataDir: './data', password: TEST_CREDENTIAL, serverURL: url },
       budget: { syncId, password: null },
     },
-    banks: {
-      discount: {
-        id: '123', password: TEST_CREDENTIAL_SHORT, num: 'ABC', daysBack: 7,
-        targets: [{ actualAccountId: fakeUuid(), reconcile: true, accounts: 'all' }],
-      },
-    },
-  } as IImporterConfig;
+  });
 }
 
 beforeAll(async () => {
