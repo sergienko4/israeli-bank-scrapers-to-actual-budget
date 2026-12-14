@@ -50,6 +50,7 @@ export class ConfigValidator {
 
   /**
    * Runs online checks (server reachability, budget existence, Telegram token, webhook URL).
+   * The Telegram and webhook checks run only when notifications are enabled with `true`.
    * @param config - The IImporterConfig to validate.
    * @returns Array of IValidationResult objects from the online checks.
    */
@@ -57,9 +58,9 @@ export class ConfigValidator {
     const serverResult = await checkActualServer(config);
     const results = [serverResult];
     if (serverResult.status === 'pass') results.push(await checkActualBudget(config));
-    const tg = config.notifications?.enabled ? config.notifications.telegram : undefined;
+    const tg = config.notifications?.enabled === true ? config.notifications.telegram : undefined;
     if (tg) results.push(await checkTelegramToken(tg));
-    const wh = config.notifications?.enabled ? config.notifications.webhook : undefined;
+    const wh = config.notifications?.enabled === true ? config.notifications.webhook : undefined;
     if (wh) results.push(await checkWebhookUrl(wh.url));
     return results;
   }
