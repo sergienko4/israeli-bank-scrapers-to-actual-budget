@@ -41,13 +41,15 @@ function targetIdProblem(label: string, id: unknown): string | false {
 /**
  * Tells whether a target's accounts setting is "all" or a non-empty list of
  * account numbers. A blank entry matches no account, so it is refused.
+ * Spreading the list makes a hole in it an entry that is refused too.
  * @param accounts - The configured accounts setting, possibly malformed.
  * @returns True for "all" or a non-empty list of non-blank strings.
  */
 function isAccountFilter(accounts: unknown): boolean {
   if (accounts === 'all') return true;
-  return Array.isArray(accounts) && accounts.length > 0
-    && accounts.every((account: unknown) => typeof account === 'string' && account.trim() !== '');
+  if (!Array.isArray(accounts) || accounts.length === 0) return false;
+  const entries: readonly unknown[] = accounts;
+  return [...entries].every((entry) => typeof entry === 'string' && entry.trim() !== '');
 }
 
 /**

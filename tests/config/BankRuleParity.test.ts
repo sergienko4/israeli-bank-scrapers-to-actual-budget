@@ -122,6 +122,17 @@ const ACCOUNTS_CASES: readonly IBankCase[] = [
   MISSING, null, [], ['  '], ['1234', ''], 'x', [5],
 ].map((value) => targetCase('accounts', value, BAD_ACCOUNTS));
 
+// JSON cannot hold a hole, but a config built in code can.
+const HOLE_CASES: readonly IBankCase[] = [
+  { ...targetCase('accounts', ['1234', , '5678'], BAD_ACCOUNTS), name: 'target accounts with a hole' },
+  {
+    name: 'targets with a hole',
+    config: configWith('banks.discount.targets', [, BASE.banks.discount.targets?.[0]]),
+    check: TARGET_CHECK,
+    message: 'Invalid target for discount target 0. Must be an object.',
+  },
+];
+
 const CREDENTIAL_CASES: readonly IBankCase[] = Object.entries(CREDENTIAL_SPECS).flatMap(
   ([bankId, spec]) => spec.required.map((field) => ({
     name: `${bankId} without ${field}`,
@@ -140,7 +151,9 @@ const FORMAT_CASES: readonly IBankCase[] = [
   formatCase('card6Digits', 123456, BAD_CARD),
 ];
 
-const REFUSED_CASES = [...TARGET_CASES, ...ACCOUNTS_CASES, ...CREDENTIAL_CASES, ...FORMAT_CASES];
+const REFUSED_CASES = [
+  ...TARGET_CASES, ...ACCOUNTS_CASES, ...HOLE_CASES, ...CREDENTIAL_CASES, ...FORMAT_CASES,
+];
 const PORTAL_CASES = [...TARGET_CASES, ...CREDENTIAL_CASES, ...FORMAT_CASES];
 
 const UNSET_RECONCILE = [MISSING, null].map((value) => ({

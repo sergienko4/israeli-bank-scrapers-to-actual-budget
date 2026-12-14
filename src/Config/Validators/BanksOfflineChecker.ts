@@ -137,7 +137,8 @@ function checkTargetEntry(name: string, target: unknown, idx: number): IValidati
 
 /**
  * Validates that the targets form a non-empty list and each target is valid,
- * with startup's messages.
+ * with startup's messages. Spreading the list makes a hole in it a target
+ * that is checked, as startup does, instead of one that is skipped.
  * @param name - Bank key used in result messages.
  * @param cfg - The IBankConfig whose targets to check.
  * @returns Array of IValidationResult objects, one per target.
@@ -145,7 +146,7 @@ function checkTargetEntry(name: string, target: unknown, idx: number): IValidati
 function checkBankTargets(name: string, cfg: IBankConfig): IValidationResult[] {
   const list = readTargetList(name, cfg.targets);
   if (isFail(list)) return [fail(`bank.${name}.targets`, list.message)];
-  return list.data.map((target, idx) => checkTargetEntry(name, target, idx));
+  return [...list.data].map((target, idx) => checkTargetEntry(name, target, idx));
 }
 
 /**
