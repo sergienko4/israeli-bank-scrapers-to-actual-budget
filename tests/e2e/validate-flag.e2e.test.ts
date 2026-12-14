@@ -120,6 +120,24 @@ describe.runIf(hasDockerImage())('--validate flag E2E', () => {
     expect(result.exitCode).toBe(1);
   });
 
+  it('exits 1 and reports a daysBack of 50', () => {
+    const config = makeValidateConfig({
+      discount: {
+        id: '123', password: TEST_CREDENTIAL, num: 'ABC', daysBack: 50,
+        targets: [{ actualAccountId: VALID_UUID, reconcile: false, accounts: 'all' }],
+      },
+    });
+    const configPath = writeTempConfig('validate-bad-days-back', config);
+    temp.track(configPath);
+
+    const result = runImporterDocker({ configPath, nodeArgs: ['--validate'] });
+
+    expect(result.output).toContain(
+      '[FAIL] discount: "daysBack" must be an integer between 1 and 30. Got: 50',
+    );
+    expect(result.exitCode).toBe(1);
+  });
+
   it('shows warning when no daysBack/startDate set', () => {
     const config = makeValidateConfig({
       leumi: {

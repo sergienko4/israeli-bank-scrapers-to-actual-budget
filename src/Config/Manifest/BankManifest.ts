@@ -8,8 +8,12 @@ import { type CompanyTypes, SCRAPERS } from '@sergienko4/israeli-bank-scrapers';
 
 import { BANK_CATALOG } from '../../Types/BankCatalog.js';
 import type { IBankConfig } from '../../Types/Index.js';
+import { MAX_DAYS_BACK, MIN_DAYS_BACK } from '../Validators/BankDateValidators.js';
 import { MAX_TWO_FACTOR_TIMEOUT, MIN_TWO_FACTOR_TIMEOUT } from '../Validators/TwoFactorTimeout.js';
 import type { IBankRequirement, IManifestField, IManifestSection } from './ManifestTypes.js';
+
+/** The allowed number of days back, as the field help shows it. */
+const DAYS_BACK_RANGE = `${String(MIN_DAYS_BACK)}-${String(MAX_DAYS_BACK)}`;
 
 /** The allowed wait for the one-time code, as the field help shows it. */
 const TWO_FACTOR_TIMEOUT_RANGE =
@@ -24,12 +28,13 @@ const TWO_FACTOR_TIMEOUT_RANGE =
  */
 const BANK_FIELDS: readonly IManifestField[] = [
   {
-    key: 'daysBack', label: 'Days back', kind: 'number', min: 1, max: 30,
-    help: 'Import the last N days (1-30). Cannot combine with start date.',
+    key: 'daysBack', label: 'Days back', kind: 'number',
+    min: MIN_DAYS_BACK, max: MAX_DAYS_BACK,
+    help: `Import the last N days (${DAYS_BACK_RANGE}). Cannot combine with start date.`,
   },
   {
     key: 'startDate', label: 'Start date', kind: 'date',
-    help: 'Fixed YYYY-MM-DD (max 1 year back). Cannot combine with days back.',
+    help: 'Fixed YYYY-MM-DD (max 1 year back, not in the future). Cannot combine with days back.',
   },
   { key: 'id', label: 'ID', kind: 'secret', help: 'Bank user/account id.' },
   { key: 'password', label: 'Password', kind: 'secret', help: 'Bank password.' },

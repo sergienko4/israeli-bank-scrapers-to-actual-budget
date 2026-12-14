@@ -4,7 +4,8 @@
  * Extracted from `ConfigValidator.ts` (PR 3 of the decoupling plan) so the
  * top-level validator class stays a thin orchestrator. Every offline /
  * online checker module imports the factories from here, keeping the
- * result shape and labels in one place.
+ * result shape and labels in one place. Also holds the small rules the boot
+ * validator shares with the offline checkers.
  */
 
 /** A single check result from config validation. */
@@ -59,4 +60,18 @@ export function warn(check: string, message: string): IValidationResult {
  */
 export function isValidUUID(s: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
+}
+
+/**
+ * Describes what is wrong with a bank's entry in the banks map. The entry
+ * comes from external JSON, so it must be checked to be a non-null object
+ * before any of its settings is read. Shared by the boot validator and the
+ * offline checker, so both refuse it with the same message.
+ * @param bankName - Bank key used in the message.
+ * @param entry - The bank's entry, possibly malformed.
+ * @returns The problem, or false when the entry is an object.
+ */
+export function bankEntryProblem(bankName: string, entry: unknown): string | false {
+  if (entry !== null && typeof entry === 'object') return false;
+  return `${bankName}: config must be a non-null object`;
 }

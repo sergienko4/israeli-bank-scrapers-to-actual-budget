@@ -231,7 +231,7 @@ exports[`portal payload identity > serves the manifest unchanged, to full nestin
           "min": 1,
         },
         {
-          "help": "Fixed YYYY-MM-DD (max 1 year back). Cannot combine with days back.",
+          "help": "Fixed YYYY-MM-DD (max 1 year back, not in the future). Cannot combine with days back.",
           "key": "startDate",
           "kind": "date",
           "label": "Start date",

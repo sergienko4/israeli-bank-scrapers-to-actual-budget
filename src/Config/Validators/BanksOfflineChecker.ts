@@ -10,9 +10,10 @@
 import { CompanyTypes } from '@sergienko4/israeli-bank-scrapers';
 
 import type { IBankConfig, IBankTarget } from '../../Types/Index.js';
+import { bankDatesProblem } from './BankDateValidators.js';
 import checkBankSettings from './BankSettingsChecker.js';
 import {
-  fail, isValidUUID, type IValidationResult,
+  bankEntryProblem, fail, isValidUUID, type IValidationResult,
 pass, warn, } from './ValidationResult.js';
 
 export type { IValidationResult } from './ValidationResult.js';
@@ -78,16 +79,6 @@ function checkBankName(name: string): IValidationResult {
 }
 
 /**
- * Builds the "both startDate and daysBack set" failure result.
- * @param name - Bank key used in the result message.
- * @returns A fail IValidationResult.
- */
-function bothDatesSet(name: string): IValidationResult {
-  return fail(`bank.${name}.dates`,
-    `${name}: cannot use both "startDate" and "daysBack" — choose one`);
-}
-
-/**
  * Builds the "neither startDate nor daysBack set" warning result.
  * @param name - Bank key used in the result message.
  * @returns A warn IValidationResult.
@@ -98,16 +89,16 @@ function noDatesSet(name: string): IValidationResult {
 }
 
 /**
- * Validates that startDate and daysBack are not both set for a bank.
+ * Checks a bank's date settings with the boot validator's rule, so both
+ * refuse the same values with the same message. Neither set only warns.
  * @param name - Bank key used in result messages.
  * @param cfg - The IBankConfig whose date fields to check.
  * @returns Array containing a single IValidationResult for the date config.
  */
 function checkBankDates(name: string, cfg: IBankConfig): IValidationResult[] {
-  const hasStart = typeof cfg.startDate === 'string' && cfg.startDate.length > 0;
-  const hasDays = typeof cfg.daysBack === 'number';
-  if (hasStart && hasDays) return [bothDatesSet(name)];
-  if (!hasStart && !hasDays) return [noDatesSet(name)];
+  const problem = bankDatesProblem(name, cfg);
+  if (problem !== false) return [fail(`bank.${name}.dates`, problem)];
+  if (cfg.daysBack === undefined && !cfg.startDate) return [noDatesSet(name)];
   return [pass(`bank.${name}.dates`, `${name}: date config valid`)];
 }
 
@@ -198,12 +189,16 @@ function checkBankTargets(name: string, cfg: IBankConfig): IValidationResult[] {
 }
 
 /**
- * Runs all offline checks for a single bank entry.
+ * Runs all offline checks for a single bank entry. An entry that is not an
+ * object is refused with the boot validator's message and nothing else in it
+ * is read.
  * @param name - The bank key from the banks map.
- * @param cfg - The IBankConfig to validate.
+ * @param cfg - The IBankConfig to validate; external JSON, so it may not be an object.
  * @returns Array of IValidationResult objects for name, dates, targets and the 2FA settings.
  */
 function checkBankOffline(name: string, cfg: IBankConfig): IValidationResult[] {
+  const entryProblem = bankEntryProblem(name, cfg);
+  if (entryProblem !== false) return [checkBankName(name), fail(`bank.${name}`, entryProblem)];
   return [
     checkBankName(name),
     ...checkBankDates(name, cfg),

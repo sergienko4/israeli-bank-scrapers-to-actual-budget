@@ -12,8 +12,8 @@ export interface IBankTarget {
 
 export interface IBankConfig {
   // Common fields
-  startDate?: string;   // Fixed date: "2026-02-15"
-  daysBack?: number;    // Relative: 14 = last 14 days (overrides startDate)
+  startDate?: string;   // Fixed date: "2026-02-15" (max 1 year back, not in the future)
+  daysBack?: number;    // Relative: 14 = last 14 days (1-30; cannot combine with startDate)
   targets?: IBankTarget[];
 
   // Bank-specific credentials (different per bank)

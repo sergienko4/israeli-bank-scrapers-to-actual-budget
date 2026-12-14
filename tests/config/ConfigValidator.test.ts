@@ -341,19 +341,6 @@ describe('ConfigValidator', () => {
       const results = ConfigValidator.validateOffline(makeConfig());
       expectCheck(results, 'bank.discount.dates', 'pass');
     });
-
-    it('treats daysBack 0 as an explicit date setting (not unset)', () => {
-      const cfg = makeConfig({
-        banks: {
-          leumi: {
-            username: 'u', password: TEST_CREDENTIAL_SHORT, daysBack: 0,
-            targets: [{ actualAccountId: fakeUuid(), reconcile: true, accounts: 'all' }],
-          },
-        },
-      });
-      const results = ConfigValidator.validateOffline(cfg);
-      expectCheck(results, 'bank.leumi.dates', 'pass');
-    });
   });
 
   // ─── Bank targets ───
