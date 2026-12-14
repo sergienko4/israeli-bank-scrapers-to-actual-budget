@@ -5,7 +5,7 @@
 
 import { ConfigLoader } from '../Config/ConfigLoader.js';
 import { resolveConfigPath } from '../Config/ConfigPath.js';
-import { portalOnOffResults } from '../Config/Validators/OnOffSettings.js';
+import { portalBlockResults } from '../Config/Validators/PortalShape.js';
 import { getLogger } from '../Logger/Index.js';
 import type { IImporterConfig } from '../Types/Index.js';
 import { isFail } from '../Types/Index.js';
@@ -14,9 +14,11 @@ import { isPortalEnabled, portalBootBlocker, resolvePortalRuntime } from './Port
 import { startPortal } from './PortalServer.js';
 
 /**
- * Loads the config and refuses it when a portal on/off setting is not `true`
- * or `false`. Runs before `PORTAL_ENABLED` can override `enabled`, so a
- * malformed value stops the portal even when the environment turns it on.
+ * Loads the config and refuses it when a portal setting cannot be read: an
+ * on/off setting that is not `true` or `false`, a text setting that is not
+ * text, or a Google allowed-emails list that is not a list of text. Runs
+ * before `PORTAL_ENABLED` can override `enabled`, so a malformed value stops
+ * the portal even when the environment turns it on.
  * @param configPath - Path of the config file.
  * @returns The config, or false after logging why the portal cannot start.
  */
@@ -26,7 +28,7 @@ function loadPortalConfig(configPath: string): IImporterConfig | false {
     getLogger().error(`Portal: cannot load config: ${loaded.message}`);
     return false;
   }
-  const refusal = portalOnOffResults(loaded.data.portal).at(0);
+  const refusal = portalBlockResults(loaded.data.portal).at(0);
   if (refusal) {
     getLogger().error(`Portal: cannot start: ${refusal.message}`);
     return false;

@@ -7,6 +7,8 @@
  * issue at once.
  */
 import type { IImporterConfig } from '../../Types/Index.js';
+import { actualShapeProblem } from './ConfigShape.js';
+import { serverUrlProblem } from './UrlRules.js';
 import {
   fail, isValidUUID, type IValidationResult,
 pass, } from './ValidationResult.js';
@@ -37,27 +39,28 @@ function checkActualSyncId(config: IImporterConfig): IValidationResult {
 }
 
 /**
- * Checks whether the Actual server URL is present and starts with http:// or
- * https:// — the same prefixes the importer's boot validator requires, so the
- * portal's offline report never green-lights a URL boot would reject.
+ * Checks the Actual server URL with startup's rule, so the offline report
+ * refuses every URL startup would refuse, with the same message.
  * @param config - The IImporterConfig to inspect.
  * @returns A pass result if the URL is valid, otherwise fail.
  */
 function checkActualServerUrl(config: IImporterConfig): IValidationResult {
-  const { serverURL } = config.actual.init;
-  if (!serverURL) return fail('actual.serverURL', 'serverURL is missing');
-  return (serverURL.startsWith('http://') || serverURL.startsWith('https://'))
+  const problem = serverUrlProblem(config.actual.init.serverURL);
+  return problem === false
     ? pass('actual.serverURL', 'Server URL format valid')
-    : fail('actual.serverURL',
-      'Invalid serverURL — must start with http:// or https://');
+    : fail('actual.serverURL', problem);
 }
 
 /**
- * Runs offline checks for the Actual Budget configuration section.
+ * Runs offline checks for the Actual Budget configuration section. A section
+ * that is not an object holding `init` and `budget` objects gets one result,
+ * and none of its settings is read.
  * @param config - The IImporterConfig whose actual block to check.
  * @returns Array of IValidationResult objects for password, syncId, and serverURL.
  */
 export function checkActualOffline(config: IImporterConfig): IValidationResult[] {
+  const shapeProblem = actualShapeProblem(config.actual);
+  if (shapeProblem !== false) return [fail('actual', shapeProblem)];
   return [
     checkActualPassword(config),
     checkActualSyncId(config),

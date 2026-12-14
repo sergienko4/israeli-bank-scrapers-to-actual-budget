@@ -37,7 +37,7 @@ const NOTIFICATIONS_BLOCK_VALIDATOR: IBlockValidator<IImporterConfig> = {
   },
 };
 
-const SPENDING_WATCH_BLOCK_VALIDATOR: IBlockValidator<IImporterConfig> = {
+export const SPENDING_WATCH_BLOCK_VALIDATOR: IBlockValidator<IImporterConfig> = {
   name: 'spendingWatch',
   /**
    * Decides whether the spendingWatch block should be validated.

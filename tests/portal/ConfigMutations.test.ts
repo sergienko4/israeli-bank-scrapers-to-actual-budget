@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { NOTIFICATIONS_SECTION } from '../../src/Config/Manifest/AlertManifest.js';
-import type { IImporterConfig } from '../../src/Types/Index.js';
+import type { IBankConfig, IBankTarget, IImporterConfig } from '../../src/Types/Index.js';
 import {
   addBank, bindMaskedDestinations, coerceAccounts, coerceTargetAccounts, hashPlainPortalPassword,
   maskSecrets, pruneEmptyNotificationChannels, pruneEmptyOptionalSections, removeBank, restoreMasked,
@@ -156,6 +156,21 @@ describe('ConfigMutations', () => {
       expect(errors.some(e => e.check === 'actual.init.password')).toBe(true);
     });
 
+    it.each([null, 'x', { init: null, budget: null }])(
+      'leaves a malformed incoming actual block %j for the validators and still checks the Telegram mask',
+      (actual) => {
+        const prevTg = fakeImporterConfig({
+          notifications: { enabled: true, telegram: fakeTelegramConfig({ botToken: 'old-token', chatId: '-1001' }) },
+        });
+        const next = { ...structuredClone(prevTg), actual } as unknown as IImporterConfig;
+        next.notifications!.telegram!.botToken = MASK;
+        next.notifications!.telegram!.chatId = '-1002';
+        const { config, errors } = bindMaskedDestinations(next, prevTg);
+        expect(config.actual).toEqual(actual);
+        expect(errors.map((error) => error.check)).toEqual(['telegram.botToken']);
+      },
+    );
+
     it('restores a masked Telegram bot token when chatId is unchanged', () => {
       const prevTg = fakeImporterConfig({
         notifications: { enabled: true, telegram: fakeTelegramConfig({ botToken: 'old-token', chatId: '-1001' }) },
@@ -210,6 +225,13 @@ describe('ConfigMutations', () => {
       expect(isEncodedHash(out.portal?.passwordHash ?? '')).toBe(false);
     });
 
+    it('leaves a password that is not text for the validators to refuse', async () => {
+      const config = fakeImporterConfig({
+        portal: { enabled: true, passwordHash: 5 },
+      } as unknown as Partial<IImporterConfig>);
+      expect(await hashPlainPortalPassword(config)).toBe(config);
+    });
+
     it('returns the same config when there is no portal block', async () => {
       const config = fakeImporterConfig();
       expect(await hashPlainPortalPassword(config)).toBe(config);
@@ -228,6 +250,11 @@ describe('ConfigMutations', () => {
     it('removes a bank', () => {
       const next = removeBank(addBank(base, 'leumi', fakeBankConfig()), 'discount');
       expect(Object.keys(next.banks)).toEqual(['leumi']);
+    });
+
+    it.each([[undefined], [null], ['x'], [[]]])('leaves a malformed banks value %j for the validators to refuse', (banks) => {
+      const config = { ...fakeImporterConfig(), banks } as unknown as IImporterConfig;
+      expect(removeBank(config, 'discount')).toBe(config);
     });
   });
 
@@ -279,6 +306,31 @@ describe('ConfigMutations', () => {
       const config = fakeImporterConfig({ banks: { discount: fakeBankConfig({ targets: undefined }) } });
       const out = coerceTargetAccounts(config);
       expect(out.banks.discount.targets).toBeUndefined();
+    });
+
+    it.each([[undefined], [null], ['x'], [[]]])('leaves a malformed banks value %j for the validators to refuse', (banks) => {
+      const config = { ...fakeImporterConfig(), banks } as unknown as IImporterConfig;
+      expect(coerceTargetAccounts(config)).toBe(config);
+    });
+
+    it.each([[null], ['x'], [[]]])('leaves a malformed bank entry %j as it is', (entry) => {
+      const config = { ...fakeImporterConfig(), banks: { discount: entry } } as unknown as IImporterConfig;
+      expect(coerceTargetAccounts(config).banks.discount).toEqual(entry);
+    });
+
+    it.each([{}, 'x', 5])('leaves targets that are not a list (%j) as they are', (targets) => {
+      const bank = { ...fakeBankConfig(), targets } as unknown as IBankConfig;
+      const config = fakeImporterConfig({ banks: { discount: bank } });
+      expect(coerceTargetAccounts(config).banks.discount.targets).toEqual(targets);
+    });
+
+    it('leaves targets that are not objects as they are and still coerces the rest', () => {
+      const targets = [null, 'x', [], fakeBankTarget({ accounts: '1,2' as unknown as string[] })];
+      const bank = { ...fakeBankConfig(), targets } as unknown as IBankConfig;
+      const out = coerceTargetAccounts(fakeImporterConfig({ banks: { discount: bank } }));
+      const coerced = out.banks.discount.targets as unknown[];
+      expect(coerced.slice(0, 3)).toEqual([null, 'x', []]);
+      expect((coerced[3] as IBankTarget).accounts).toEqual(['1', '2']);
     });
   });
 

@@ -11,6 +11,7 @@ import type { IImporterConfig, INotificationConfig } from '../../Types/Index.js'
 import { hasNotificationChannel, NO_NOTIFICATION_CHANNEL_MESSAGE } from './NotificationChannel.js';
 import { notificationOnOffResults } from './OnOffSettings.js';
 import { allowedUserIdsProblem } from './TelegramAllowlist.js';
+import { webhookUrlProblem } from './UrlRules.js';
 import { fail, type IValidationResult,pass } from './ValidationResult.js';
 
 export type { IValidationResult } from './ValidationResult.js';
@@ -67,17 +68,18 @@ function checkTelegramOffline(
 }
 
 /**
- * Validates webhook URL presence and format offline.
+ * Validates the webhook URL offline with startup's rule, so the report
+ * refuses every URL startup would refuse, with the same message.
  * @param wh - The webhook config to check.
  * @returns A IValidationResult for the webhook URL.
  */
 function checkWebhookOffline(
   wh: NonNullable<INotificationConfig['webhook']>
 ): IValidationResult {
-  if (!wh.url) return fail('webhook.url', 'Webhook URL is missing');
-  return wh.url.startsWith('http')
+  const problem = webhookUrlProblem(wh.url);
+  return problem === false
     ? pass('webhook.url', 'Webhook URL format valid')
-    : fail('webhook.url', 'Invalid webhook URL — must start with http://');
+    : fail('webhook.url', problem);
 }
 
 /**

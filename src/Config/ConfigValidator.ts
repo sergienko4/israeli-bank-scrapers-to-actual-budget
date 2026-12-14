@@ -17,7 +17,7 @@ import {
   checkTelegramToken,
   checkWebhookUrl,
 } from './Validators/ConfigOnlineChecker.js';
-import OFFLINE_SECTION_CHECKERS from './Validators/OfflineSectionCheckers.js';
+import checkConfigOffline from './Validators/OfflineSectionCheckers.js';
 import { formatReport } from './Validators/ReportFormatter.js';
 import type { IValidationResult } from './Validators/ValidationResult.js';
 
@@ -36,16 +36,17 @@ export class ConfigValidator {
 
   /**
    * Runs all offline validation checks (no network calls): the required
-   * actual/banks/notifications sections and the portal's on/off settings,
-   * surfacing every issue at once with bank-name typo suggestions. This is a
-   * human-readable report, not the boot gate — the portal write-gate
-   * additionally runs {@link ConfigLoader.validateBootable} for full
-   * importer-boot parity.
+   * actual/banks sections, notifications, the spending watch rules and the
+   * portal's on/off and text settings, surfacing every issue at once with
+   * bank-name typo suggestions. A config that is not an object gets one
+   * result. This is a human-readable report, not the boot gate — the portal
+   * write-gate additionally runs {@link ConfigLoader.validateBootable} for
+   * full importer-boot parity.
    * @param config - The IImporterConfig to validate.
    * @returns Array of IValidationResult objects for each check.
    */
   public static validateOffline(config: IImporterConfig): IValidationResult[] {
-    return OFFLINE_SECTION_CHECKERS.flatMap((check) => check(config));
+    return checkConfigOffline(config);
   }
 
   /**

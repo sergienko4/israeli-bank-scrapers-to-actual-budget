@@ -159,6 +159,40 @@ describe.runIf(hasDockerImage())('--validate flag E2E', () => {
     expect(result.exitCode).toBe(1);
   });
 
+  it('exits 1 and reports targets that are not a list, without a TypeError', () => {
+    const config = makeValidateConfig({
+      discount: { id: '123', password: TEST_CREDENTIAL, num: 'ABC', daysBack: 7, targets: {} },
+    });
+    const configPath = writeTempConfig('validate-targets-object', config);
+    temp.track(configPath);
+
+    const result = runImporterDocker({ configPath, nodeArgs: ['--validate'] });
+
+    expect(result.output).toContain(
+      '[FAIL] No targets configured for discount. At least one target is required.',
+    );
+    expect(result.output).not.toContain('TypeError');
+    expect(result.exitCode).toBe(1);
+  });
+
+  it('exits 1 and reports a serverURL that is not text, without a TypeError', () => {
+    const config = makeValidateConfig({
+      discount: {
+        id: '123', password: TEST_CREDENTIAL, num: 'ABC', daysBack: 7,
+        targets: [{ actualAccountId: VALID_UUID, reconcile: false, accounts: 'all' }],
+      },
+    });
+    (config.actual.init as Record<string, unknown>).serverURL = 5;
+    const configPath = writeTempConfig('validate-server-url-number', config);
+    temp.track(configPath);
+
+    const result = runImporterDocker({ configPath, nodeArgs: ['--validate'] });
+
+    expect(result.output).toContain('[FAIL] actual.init: "serverURL" must be a string. Got: number');
+    expect(result.output).not.toContain('TypeError');
+    expect(result.exitCode).toBe(1);
+  });
+
   it('shows warning when no daysBack/startDate set', () => {
     const config = makeValidateConfig({
       leumi: {

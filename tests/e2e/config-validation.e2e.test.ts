@@ -84,6 +84,20 @@ describe.runIf(hasDockerImage())('Config Validation E2E', () => {
       expect(result.output).toContain('not-a-uuid');
     });
 
+    it('rejects a config with no actual block — exits 1 with the reason and no stack trace', () => {
+      const config: Record<string, unknown> = createBaseConfig();
+      delete config.actual;
+      const configPath = writeTempConfig('no-actual', config);
+      temp.track(configPath);
+
+      const result = runImporterDocker({ configPath });
+
+      expect(result.exitCode).toBe(1);
+      expect(result.output).toContain('Fatal: "actual" must be an object. Got: missing');
+      expect(result.output).not.toContain('TypeError');
+      expect(result.output).not.toMatch(/^\s+at /m);
+    });
+
     it('rejects conflicting date config — exits 1 with "cannot use both"', () => {
       const config = createBaseConfig();
       (config.banks.e2eTestBank as Record<string, unknown>).startDate = '2026-01-01';
