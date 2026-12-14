@@ -155,6 +155,13 @@ describe('ConfigValidator', () => {
       const results = ConfigValidator.validateOffline(cfg);
       expectCheck(results, 'actual.syncId', 'fail');
     });
+
+    it('fails on a syncId inside a list', () => {
+      const cfg = makeConfig();
+      Reflect.set(cfg.actual.budget, 'syncId', [fakeUuid()]);
+      const results = ConfigValidator.validateOffline(cfg);
+      expectCheck(results, 'actual.syncId', 'fail');
+    });
   });
 
   describe('actual.serverURL', () => {

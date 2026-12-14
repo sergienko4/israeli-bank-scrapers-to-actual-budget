@@ -270,6 +270,10 @@ describe('ConfigLoader', () => {
       expectConfigToFail({ budget: { syncId: 'invalid-uuid', password: null } }, 'Invalid ACTUAL_BUDGET_SYNC_ID format');
     });
 
+    it('fails on a syncId inside a list', () => {
+      expectConfigToFail({ budget: { syncId: [VALID_UUID], password: null } }, 'Invalid ACTUAL_BUDGET_SYNC_ID format');
+    });
+
     it('fails on invalid serverURL format', () => {
       expectConfigToFail({ init: { serverURL: 'ftp://invalid' } }, 'Invalid serverURL format');
     });

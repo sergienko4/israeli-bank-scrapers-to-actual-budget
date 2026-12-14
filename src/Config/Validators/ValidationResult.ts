@@ -49,18 +49,22 @@ export function warn(check: string, message: string): IValidationResult {
   return { status: 'warn', check, message };
 }
 
+/** Standard UUID text, of any version, in either case. */
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
- * Checks whether a string matches the standard UUID format.
+ * Checks whether a value is a string in the standard UUID format.
  *
- * Used by both `ActualOfflineChecker` (syncId) and `BanksOfflineChecker`
- * (target.actualAccountId), so it lives next to the result helpers
- * rather than duplicated in each.
+ * Shared by the startup and `--validate` checks of `syncId` and
+ * `actualAccountId`, so it lives next to the result helpers rather than
+ * duplicated in each. Only a string can match: `RegExp.test` would read a
+ * hand-edited `["<uuid>"]` as the UUID text and accept it.
  *
- * @param s - The string to test.
- * @returns True if the string is a valid UUID.
+ * @param value - The config value to test, of any type.
+ * @returns True only for a string in UUID format.
  */
-export function isValidUUID(s: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
+export function isValidUUID(value: unknown): boolean {
+  return typeof value === 'string' && UUID_PATTERN.test(value);
 }
 
 /**
