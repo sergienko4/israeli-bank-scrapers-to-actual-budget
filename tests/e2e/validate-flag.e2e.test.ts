@@ -193,6 +193,56 @@ describe.runIf(hasDockerImage())('--validate flag E2E', () => {
     expect(result.exitCode).toBe(1);
   });
 
+  it('exits 1 and reports a reconcile written as text', () => {
+    const config = makeValidateConfig({
+      discount: {
+        id: '123', password: TEST_CREDENTIAL, num: 'ABC', daysBack: 7,
+        targets: [{ actualAccountId: VALID_UUID, reconcile: 'yes', accounts: 'all' }],
+      },
+    });
+    const configPath = writeTempConfig('validate-reconcile-text', config);
+    temp.track(configPath);
+
+    const result = runImporterDocker({ configPath, nodeArgs: ['--validate'] });
+
+    expect(result.output).toContain(
+      '[FAIL] discount target 0: "reconcile" must be true or false. Got: string',
+    );
+    expect(result.exitCode).toBe(1);
+  });
+
+  it('exits 1 and reports a missing login field', () => {
+    const config = makeValidateConfig({
+      discount: {
+        id: '123', password: TEST_CREDENTIAL, daysBack: 7,
+        targets: [{ actualAccountId: VALID_UUID, reconcile: false, accounts: 'all' }],
+      },
+    });
+    const configPath = writeTempConfig('validate-missing-num', config);
+    temp.track(configPath);
+
+    const result = runImporterDocker({ configPath, nodeArgs: ['--validate'] });
+
+    expect(result.output).toContain('[FAIL] Discount bank requires: id, password, num');
+    expect(result.exitCode).toBe(1);
+  });
+
+  it('shows a target that leaves reconcile out as reconcile=false', () => {
+    const config = makeValidateConfig({
+      discount: {
+        id: '123', password: TEST_CREDENTIAL, num: 'ABC', daysBack: 7,
+        targets: [{ actualAccountId: VALID_UUID, accounts: 'all' }],
+      },
+    });
+    const configPath = writeTempConfig('validate-no-reconcile', config);
+    temp.track(configPath);
+
+    const result = runImporterDocker({ configPath, nodeArgs: ['--validate'] });
+
+    expect(result.output).toContain('accounts=all, reconcile=false');
+    expect(result.output).not.toContain('[FAIL] discount target');
+  });
+
   it('shows warning when no daysBack/startDate set', () => {
     const config = makeValidateConfig({
       leumi: {
