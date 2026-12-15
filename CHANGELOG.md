@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.46.2](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/compare/v1.46.1...v1.46.2) (2026-12-15)
+
+
+### Fixed
+
+* **deps:** bump @sergienko4/israeli-bank-scrapers from 10.1.1 to 10.1.2 ([#1062](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1062)) ([c2db43b](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/c2db43b11358a1523f4f049b7254cb185cc70da6))
+
 ## [1.46.1](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/compare/v1.46.0...v1.46.1) (2026-12-15)
 
 
