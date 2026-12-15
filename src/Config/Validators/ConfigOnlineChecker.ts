@@ -3,23 +3,36 @@
  *
  * Extracted from `ConfigValidator.ts` (PR 3 of the decoupling plan).
  *
- * Each check times out at 5 seconds via `AbortSignal.timeout(5000)` and
- * converts thrown errors to `fail` results so the orchestrator never
- * has to wrap calls in try/catch.
+ * Each request has its own time limit via `AbortSignal.timeout`: 15 seconds
+ * for the Actual server, 5 seconds for Telegram and webhooks. Thrown errors
+ * become `fail` results so the orchestrator never has to wrap calls in
+ * try/catch.
  */
 import NetworkError from '../../Errors/NetworkError.js';
 import type { IImporterConfig, INotificationConfig } from '../../Types/Index.js';
 import { errorMessage } from '../../Utils/Index.js';
 import { fail, type IValidationResult,pass, warn } from './ValidationResult.js';
 
+/** Time limit for each Telegram or webhook request. */
+const NOTIFICATION_TIMEOUT_MS = 5_000;
+
 /**
- * Performs a `fetch` with the shared 5-second abort timeout applied.
+ * Time limit for each Actual server request. The import sets no request
+ * timeout of its own on this server, and the server checks the login
+ * password with a slow, memory-hard hash (argon2), so a small or busy host
+ * can answer slowly. A hung server still fails the check.
+ */
+const ACTUAL_SERVER_TIMEOUT_MS = 15_000;
+
+/**
+ * Performs a `fetch` that aborts after the given time limit.
  * @param url - The request URL.
+ * @param timeoutMs - Milliseconds before the request is aborted.
  * @param init - Optional fetch init; its `signal` is overridden with the timeout.
  * @returns The fetch Response promise.
  */
-function fetchWithTimeout(url: string, init?: RequestInit): Promise<Response> {
-  return fetch(url, { ...init, signal: AbortSignal.timeout(5000) });
+function fetchWithTimeout(url: string, timeoutMs: number, init?: RequestInit): Promise<Response> {
+  return fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
 }
 
 /**
@@ -57,7 +70,7 @@ function serverRouteUrl(serverURL: string, service: string, endpoint: string): s
  */
 async function loginToActualServer(serverURL: string, password: string): Promise<string> {
   const loginUrl = serverRouteUrl(serverURL, '/account', '/login');
-  const resp = await fetchWithTimeout(loginUrl, {
+  const resp = await fetchWithTimeout(loginUrl, ACTUAL_SERVER_TIMEOUT_MS, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ password }),
   });
@@ -76,7 +89,9 @@ async function listUserFiles(
   serverURL: string, token: string
 ): Promise<{ data?: { groupId?: string }[] }> {
   const listUrl = serverRouteUrl(serverURL, '/sync', '/list-user-files');
-  const resp = await fetchWithTimeout(listUrl, { headers: { 'X-ACTUAL-TOKEN': token } });
+  const resp = await fetchWithTimeout(listUrl, ACTUAL_SERVER_TIMEOUT_MS, {
+    headers: { 'X-ACTUAL-TOKEN': token },
+  });
   if (!resp.ok) throw new NetworkError(`list-user-files failed (HTTP ${String(resp.status)})`);
   return await resp.json() as { data?: { groupId?: string }[] };
 }
@@ -135,7 +150,7 @@ function serverReachableResult(serverURL: string, status: number): IValidationRe
 export async function checkActualServer(config: IImporterConfig): Promise<IValidationResult> {
   const { serverURL } = config.actual.init;
   try {
-    const resp = await fetchWithTimeout(serverURL);
+    const resp = await fetchWithTimeout(serverURL, ACTUAL_SERVER_TIMEOUT_MS);
     return serverReachableResult(serverURL, resp.status);
   } catch (e: unknown) {
     return fail('actual.server', `Cannot reach Actual server: ${errorMessage(e)}`);
@@ -180,7 +195,7 @@ interface ITelegramMe {
  */
 async function fetchTelegramMe(botToken: string): Promise<ITelegramMe> {
   const url = `https://api.telegram.org/bot${botToken}/getMe`;
-  const resp = await fetchWithTimeout(url);
+  const resp = await fetchWithTimeout(url, NOTIFICATION_TIMEOUT_MS);
   return await resp.json() as ITelegramMe;
 }
 
@@ -242,7 +257,7 @@ function webhookStatusResult(resp: Response): IValidationResult {
  */
 export async function checkWebhookUrl(url: string): Promise<IValidationResult> {
   try {
-    const resp = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(5000) });
+    const resp = await fetchWithTimeout(url, NOTIFICATION_TIMEOUT_MS, { method: 'HEAD' });
     return webhookStatusResult(resp);
   } catch {
     return fail('webhook.url', 'Cannot reach webhook');
