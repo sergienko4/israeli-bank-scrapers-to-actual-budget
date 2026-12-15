@@ -12,8 +12,6 @@ Make it easy to go from "I installed Docker" to "my transactions are flowing."
 
 | Feature | Description | Status |
 |---------|-------------|--------|
-| **Config validation** | `--validate` flag and `/validate` bot command. Checks JSON syntax, bank name typos (with "did you mean?"), UUID formats, Actual server connectivity, Telegram token validity. Clear PASS/FAIL/WARN report. | Planned |
-| **Dry run / preview** | `DRY_RUN=true` env var and `/preview` bot command. Scrapes banks but doesn't write to Actual Budget. Shows accounts found, transaction counts, balances, and sample transactions. | Planned |
 | **Account discovery** | `/discover` bot command. Scrapes all banks and outputs a clean table of account numbers and balances, with ready-to-paste `targets` config snippets. | Planned |
 
 ## Daily Use
@@ -22,10 +20,8 @@ Turn the Telegram bot from a notification pipe into a proactive financial assist
 
 | Feature | Description | Status |
 |---------|-------------|--------|
-| **Spending watch** | Configurable spending rules with amount thresholds, time windows, and payee filters. Alerts sent to all channels after each import. | Shipped |
 | **On-demand /watch** | Run spending watch rules on-demand via Telegram without triggering a full import. | Planned |
 | **Spending summary** | `/summary` bot command. Monthly income/expenses/net, top 5 categories, account balances. Also `/summary week` and `/summary last` for different time ranges. | Planned |
-| **Selective bank import** | `/scan discount` to import just one bank. `/scan visaCal,leumi` for multiple. Per-bank control instead of all-or-nothing. | Planned |
 | **Balance alerts** | Per-account balance thresholds. Get notified when checking account drops below 5,000 ILS or credit card exceeds -10,000 ILS. | Planned |
 
 ## Data Quality
@@ -44,7 +40,6 @@ Better errors, monitoring, and recovery.
 | Feature | Description | Status |
 |---------|-------------|--------|
 | **Health check endpoint** | HTTP `/health` endpoint for Docker health checks, Uptime Kuma, Kubernetes probes. Returns last run time, next scheduled run, configured banks. | Planned |
-| **Error improvements + /retry** | Map scraper error codes to actionable messages ("Your password may have changed"). `/retry` command re-runs only failed banks. Consecutive failure escalation. | Planned |
 
 ---
 
@@ -52,6 +47,10 @@ Better errors, monitoring, and recovery.
 
 | Feature | Version |
 |---------|---------|
+| Actionable error messages, failure-streak warnings, `/retry` (failed banks only) | v1.34.0 |
+| Selective bank import (`/scan <bank>`, bank menu) | v1.28.0 |
+| Dry run (`DRY_RUN=true`, `/preview`) | v1.25.0 |
+| Config validation (`--validate`, `/check_config`) | v1.24.0 |
 | Spending watch (configurable rules) | v1.13.0 |
 | Auto-register Telegram bot commands | v1.13.0 |
 | Simplified CI/CD pipeline | v1.12.3 |
@@ -83,4 +82,4 @@ These were evaluated and deprioritized:
 
 ---
 
-*Last updated: 2026-02-21*
+*Last updated: 2026-12-15*

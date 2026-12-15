@@ -23,8 +23,10 @@ docker compose logs -f
 
 ### Docker run (single container)
 
+[//]: # (x-release-please-start-version)
+
 ```bash
-docker pull sergienko4/israeli-bank-importer
+docker pull sergienko4/israeli-bank-importer:v1.46.1
 
 docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
   -v $(pwd)/config.json:/app/config.json:ro \
@@ -33,8 +35,10 @@ docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
   -v $(pwd)/logs:/app/logs \
   -e TZ=Asia/Jerusalem \
   -e SCHEDULE="0 */8 * * *" \
-  sergienko4/israeli-bank-importer
+  sergienko4/israeli-bank-importer:v1.46.1
 ```
+
+[//]: # (x-release-please-end)
 
 The container entrypoint is `node dist/Index.js`.
 
@@ -49,8 +53,7 @@ The container entrypoint is `node dist/Index.js`.
 
 | Tag | Description |
 |-----|-------------|
-| `latest` | Most recent stable release (linux/amd64, linux/arm64) |
-| `v1.x.x` | Specific version (see [Releases](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/releases)) |
+| `v1.x.x` | One tag per release (linux/amd64, linux/arm64); see [Releases](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/releases). There is no `latest` tag and no floating major or minor tag. |
 
 Each tagged release ships with a Software Bill of Materials (SBOM) attached to the GitHub release.
 
@@ -64,7 +67,7 @@ To never miss a release, subscribe to the signals that are **independent of any 
 
 - **GitHub Releases** — [Watch → Custom → Releases](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget) (email + UI notifications on every release).
 - **RSS feed** — [`https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/releases.atom`](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/releases.atom).
-- **Auto-updaters (Watchtower, Diun, etc.)** — track `ghcr.io/sergienko4/israeli-bank-importer` for guaranteed updates; Docker Hub backfills on the next successful mirror publish.
+- **Auto-updaters** — watch `ghcr.io/sergienko4/israeli-bank-importer` for new tags (Diun can); Docker Hub backfills on the next successful mirror publish. Each release is published only as a new version tag, so an updater that re-pulls the tag you already run, as Watchtower does, never finds an update.
 
 When the GitHub release exists but `docker pull sergienko4/israeli-bank-importer:<tag>` returns `manifest unknown`, pull the same tag from GHCR:
 

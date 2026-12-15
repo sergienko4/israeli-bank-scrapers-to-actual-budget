@@ -8,7 +8,8 @@
  * parses every page with markdownlint's Markdown parser and fails on a
  * relative or empty link, on a blob/main or tree/main link into this
  * repository whose file does not exist, and on a fragment that names no
- * heading of the Markdown file it points at.
+ * heading of the Markdown file it points at. A `[//]: # (text)` comment
+ * line is not a link: it shows nothing.
  */
 
 import { existsSync } from 'node:fs';
@@ -17,7 +18,7 @@ import { join } from 'node:path';
 import type { MicromarkToken } from 'markdownlint-cli2/markdownlint';
 import { describe, expect, it } from 'vitest';
 
-import { allOf, docsPages, parse, readRepoFile, ROOT } from './helpers/docsMarkdown.js';
+import { allOf, docsPages, isCommentLine, parse, readRepoFile, ROOT } from './helpers/docsMarkdown.js';
 
 const SELF_URL =
   /^https:\/\/github\.com\/sergienko4\/israeli-bank-scrapers-to-actual-budget\/(?:blob|tree)\/main\/([^?#]*)(\?[^#]*)?(?:#(.*))?$/;
@@ -155,14 +156,17 @@ function targetsOf(token: MicromarkToken): IAttribute[] {
 
 /**
  * Lists the link targets among a page's tokens: inline links and images,
- * reference definitions, autolinks and bare URLs, and HTML href and src
- * values.
+ * reference definitions other than `[//]: #` comment lines, autolinks and
+ * bare URLs, and HTML href and src values.
  * @param tokens - Every token of the page.
  * @param page - The page, for failure messages.
  * @returns The links in document order.
  */
 function linksIn(tokens: readonly MicromarkToken[], page: string): ILink[] {
-  return tokens.flatMap((token) => targetsOf(token).map(({ line, value }) => ({ page, line, target: value })));
+  const comments = new Set(tokens.filter(isCommentLine).flatMap((line) => allOf(line.children)));
+  return tokens
+    .filter((token) => !comments.has(token))
+    .flatMap((token) => targetsOf(token).map(({ line, value }) => ({ page, line, target: value })));
 }
 
 /**
@@ -303,6 +307,7 @@ describe('the link scan', () => {
     ['a bare URL', 'See https://example.com/a.', ['https://example.com/a']],
     ['a reference definition', '[upgrading]: ../UPGRADING.md', ['../UPGRADING.md']],
     ['a reference definition over lines', '[upgrading]:\n  ../UPGRADING.md\n  "Upgrading"', ['../UPGRADING.md']],
+    ['a // definition that names a page', '[//]: notes.md', ['notes.md']],
     ['an HTML link', '<a href="#top">Back to top</a>', ['#top']],
     ['an upper-case HTML link', "<A HREF='notes.md'>Notes</A>", ['notes.md']],
     ['an HTML image without quotes', '<img src=logo.png alt="Logo">', ['logo.png']],
@@ -322,6 +327,10 @@ describe('the link scan', () => {
     ['an HTML comment', '<!-- <a href="notes.md">Notes</a> -->'],
   ])('ignores a link inside %s', async (_form, markdown) => {
     expect(await targetsIn(markdown)).toEqual([]);
+  });
+
+  it('skips a [//]: # (text) comment line, which shows nothing', async () => {
+    expect(await targetsIn('1. Pull\n\n    [//]: # (x-release-please-end)')).toEqual([]);
   });
 
   it('gives an HTML attribute the line it is on', async () => {

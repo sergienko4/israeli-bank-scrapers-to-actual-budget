@@ -35,7 +35,7 @@
       "username": "your_username",
       "password": "your_password",
       "twoFactorAuth": false,
-      "startDate": "2026-01-25",
+      "daysBack": 7,
       "targets": [{ "actualAccountId": "uuid", "reconcile": false, "accounts": "all" }]
     },
 

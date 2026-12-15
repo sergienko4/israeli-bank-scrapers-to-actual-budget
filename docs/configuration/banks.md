@@ -24,10 +24,10 @@ Choose **either** `daysBack` (relative) or `startDate` (absolute). You cannot us
 Recalculated on each run. Range: `1`–`30`.
 
 ```json
-"startDate": "2026-02-01"
+"startDate": "YYYY-MM-DD"
 ```
 
-Fixed `YYYY-MM-DD`. Maximum one year back, and not in the future.
+A fixed date in `YYYY-MM-DD` form, at most one year back and not in the future.
 
 Some API-direct scrapers can verify whether they reached the requested start
 date. If a provider reports an incomplete or unproven window, the importer logs

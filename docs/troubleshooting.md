@@ -180,12 +180,16 @@ which shows how to go back to the previous save or keep the new one.
 
 **Fix:** use absolute Windows paths and quote them:
 
+[//]: # (x-release-please-start-version)
+
 ```powershell
 docker run --rm --cap-drop ALL --security-opt no-new-privileges:true `
   -v "C:\path\to\config.json:/app/config.json:ro" `
   -v "C:\path\to\data:/app/data" `
-  sergienko4/israeli-bank-importer
+  sergienko4/israeli-bank-importer:v1.46.1
 ```
+
+[//]: # (x-release-please-end)
 
 ## "Too many transactions" or duplicate imports
 

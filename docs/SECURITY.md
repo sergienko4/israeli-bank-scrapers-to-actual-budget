@@ -194,9 +194,15 @@ If a security vulnerability is discovered in a released version:
 
 1. **Keep Docker Image Updated**
 
+    Images are tagged only by version. Watch the [Releases](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/releases) page and move to each new tag:
+
+    [//]: # (x-release-please-start-version)
+
     ```bash
-    docker pull sergienko4/israeli-bank-importer:latest
+    docker pull sergienko4/israeli-bank-importer:v1.46.1
     ```
+
+    [//]: # (x-release-please-end)
 
 2. **Use Strong Passwords**
     - Use unique passwords for Actual Budget server
@@ -227,7 +233,7 @@ If a security vulnerability is discovered in a released version:
 
     ```bash
     npm run audit
-    docker scan israeli-bank-importer:latest
+    docker scan israeli-bank-importer:test
     ```
 
 2. **Code Review**

@@ -15,7 +15,22 @@
         { "type": "chore", "section": "Miscellaneous", "hidden": true }
       ],
       "bump-minor-pre-major": true,
-      "include-component-in-tag": false
+      "include-component-in-tag": false,
+      "extra-files": [
+        { "type": "generic", "path": "README.md" },
+        { "type": "generic", "path": "README.docker-hub.md" },
+        { "type": "generic", "path": "docker-compose.yml" },
+        { "type": "generic", "path": "docker-compose.vm.yml" },
+        { "type": "generic", "path": "docs/SECURITY.md" },
+        { "type": "generic", "path": "docs/configuration/logging.md" },
+        { "type": "generic", "path": "docs/configuration/portal.md" },
+        { "type": "generic", "path": "docs/deployment/docker-run.md" },
+        { "type": "generic", "path": "docs/deployment/kubernetes.md" },
+        { "type": "generic", "path": "docs/deployment/synology.md" },
+        { "type": "generic", "path": "docs/deployment/vm.md" },
+        { "type": "generic", "path": "docs/getting-started/quick-start.md" },
+        { "type": "generic", "path": "docs/troubleshooting.md" }
+      ]
     }
   }
 }

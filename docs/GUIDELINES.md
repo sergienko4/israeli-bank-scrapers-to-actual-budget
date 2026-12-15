@@ -98,6 +98,7 @@ Releases are managed by [release-please](https://github.com/googleapis/release-p
 2. PR passes CI (build, tests, Trivy container scan, markdownlint, lychee, CodeQL) → you **squash & merge**
 3. release-please runs automatically and creates/updates a **Release PR**
     - The Release PR bumps `package.json` version and updates `CHANGELOG.md`
+    - It also moves the image tag pinned in the compose files and docs. A pinned YAML line ends with release-please's version marker comment. A Markdown example sits in a version block instead, its start and end markers written as hidden `[//]: #` lines, since zsh passes a pasted trailing comment to the command. Each such file is listed under `extra-files` in `config/release-please/config.json`; `tests/deployment/ImageTagPins.test.ts` checks all of this
     - Multiple code PRs accumulate in the same Release PR
 4. When you're ready to ship → **merge the Release PR**
 5. release-please creates a **git tag** (e.g., `v1.9.0`) and a **GitHub Release** with notes

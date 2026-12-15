@@ -176,25 +176,21 @@ function renderDockerImage(config) {
   const image = config.docker.image;
   const ghcrImage = config.docker.ghcr_image;
   const lines = [
-    'Images are published to two registries (multi-arch: `linux/amd64`, `linux/arm64`).',
+    'Images are published to two registries (multi-arch: `linux/amd64`, `linux/arm64`), tagged only with the release version (`vX.Y.Z`). No `latest` or floating `vX` / `vX.Y` tag is published.',
     '',
     '**GHCR (primary, always available):**',
     '',
     '```bash',
-    `docker pull ${ghcrImage}:latest`,
-    '# or pin a specific version',
     `docker pull ${ghcrImage}:v1.x.x`,
     '```',
     '',
     '**Docker Hub (mirror, best-effort):**',
     '',
     '```bash',
-    `docker pull ${image}:latest`,
-    '# or pin a specific version',
     `docker pull ${image}:v1.x.x`,
     '```',
     '',
-    `See available tags on [GHCR](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/pkgs/container/israeli-bank-importer) or [Docker Hub](https://hub.docker.com/r/${image}/tags).`,
+    `Replace \`v1.x.x\` with a release tag from [GHCR](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/pkgs/container/israeli-bank-importer) or [Docker Hub](https://hub.docker.com/r/${image}/tags).`,
   ];
   return lines.join('\n');
 }
@@ -208,9 +204,7 @@ function renderDockerHubTags(config) {
     `**Architectures:** ${archList}`,
     '',
     '**Tags:**',
-    `- \`latest\` — latest stable release (multi-arch)`,
-    `- \`vX.Y.Z\` — pinned semver release`,
-    `- \`vX\` / \`vX.Y\` — major / minor floating tag`,
+    `- \`vX.Y.Z\` — one tag per release (multi-arch); no \`latest\` or floating \`vX\` / \`vX.Y\` tag is published`,
   ].join('\n');
 }
 

@@ -31,7 +31,7 @@ Every bank entry shares the same shape on top of its credentials:
 ```json
 "<bankKey>": {
   "<...credentials...>": "...",
-  "daysBack": 14,                  // or "startDate": "2026-02-01"
+  "daysBack": 14,                  // or "startDate": "YYYY-MM-DD"
   "targets": [
     { "actualAccountId": "uuid", "reconcile": true, "accounts": "all" }
   ],

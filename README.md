@@ -81,17 +81,21 @@ See per-bank pages: [Banks index](https://sergienko4.github.io/israeli-bank-scra
 > a different `imported_id`, so it imports alongside the old wrong row. After
 > your first import on 8.6.7, run the cleanup command to list and remove them:
 >
+> [//]: # (x-release-please-start-version)
+>
 > ```bash
 > # Report only — lists suspected stale rows, changes nothing
 > docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
 >   -v "$PWD/config.json:/app/config.json:ro" \
->   ghcr.io/sergienko4/israeli-bank-importer --cleanup-card-refunds
+>   ghcr.io/sergienko4/israeli-bank-importer:v1.46.1 --cleanup-card-refunds
 >
 > # Delete them once you have reviewed the list
 > docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
 >   -v "$PWD/config.json:/app/config.json:ro" \
->   ghcr.io/sergienko4/israeli-bank-importer --cleanup-card-refunds --confirm
+>   ghcr.io/sergienko4/israeli-bank-importer:v1.46.1 --cleanup-card-refunds --confirm
 > ```
+>
+> [//]: # (x-release-please-end)
 >
 > The command only inspects credit-card accounts, and only ever deletes the
 > wrongly-signed row of a matched pair. A genuine same-day, same-merchant
@@ -213,10 +217,12 @@ Full bot setup, commands, and OCR receipt import: [Telegram docs](https://sergie
 <details>
 <summary><b>Docker run (single container)</b></summary>
 
+[//]: # (x-release-please-start-version)
+
 ```bash
-docker pull ghcr.io/sergienko4/israeli-bank-importer
+docker pull ghcr.io/sergienko4/israeli-bank-importer:v1.46.1
 # or
-docker pull sergienko4/israeli-bank-importer
+docker pull sergienko4/israeli-bank-importer:v1.46.1
 
 docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
   -v $(pwd)/config.json:/app/config.json:ro \
@@ -225,8 +231,10 @@ docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
   -v $(pwd)/logs:/app/logs \
   -e TZ=Asia/Jerusalem \
   -e SCHEDULE="0 */8 * * *" \
-  ghcr.io/sergienko4/israeli-bank-importer
+  ghcr.io/sergienko4/israeli-bank-importer:v1.46.1
 ```
+
+[//]: # (x-release-please-end)
 
 The container entrypoint is `node dist/Index.js`. Full Docker options: [Docker run guide](https://sergienko4.github.io/israeli-bank-scrapers-to-actual-budget/deployment/docker-run/).
 
@@ -249,25 +257,21 @@ The container entrypoint is `node dist/Index.js`. Full Docker options: [Docker r
 <summary><b>Docker image</b></summary>
 
 <!-- meta:docker-image:start -->
-Images are published to two registries (multi-arch: `linux/amd64`, `linux/arm64`).
+Images are published to two registries (multi-arch: `linux/amd64`, `linux/arm64`), tagged only with the release version (`vX.Y.Z`). No `latest` or floating `vX` / `vX.Y` tag is published.
 
 **GHCR (primary, always available):**
 
 ```bash
-docker pull ghcr.io/sergienko4/israeli-bank-importer:latest
-# or pin a specific version
 docker pull ghcr.io/sergienko4/israeli-bank-importer:v1.x.x
 ```
 
 **Docker Hub (mirror, best-effort):**
 
 ```bash
-docker pull sergienko4/israeli-bank-importer:latest
-# or pin a specific version
 docker pull sergienko4/israeli-bank-importer:v1.x.x
 ```
 
-See available tags on [GHCR](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/pkgs/container/israeli-bank-importer) or [Docker Hub](https://hub.docker.com/r/sergienko4/israeli-bank-importer/tags).
+Replace `v1.x.x` with a release tag from [GHCR](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/pkgs/container/israeli-bank-importer) or [Docker Hub](https://hub.docker.com/r/sergienko4/israeli-bank-importer/tags).
 <!-- meta:docker-image:end -->
 
 Multi-arch images (`linux/amd64`, `linux/arm64`) are published per release.
@@ -277,7 +281,7 @@ To never miss a release, subscribe to signals that are independent of any Docker
 
 - **GitHub Releases** — [Watch → Custom → Releases](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget) for email + UI notifications.
 - **RSS feed** — [`releases.atom`](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/releases.atom).
-- **Auto-updaters** (Watchtower, Diun, etc.) — track `ghcr.io/sergienko4/israeli-bank-importer` for guaranteed updates.
+- **Auto-updaters** — watch `ghcr.io/sergienko4/israeli-bank-importer` for new tags (Diun can). Each release is published only as a new version tag, so an updater that re-pulls the tag you already run, as Watchtower does, never finds an update.
 
 </details>
 
@@ -304,7 +308,7 @@ Local verification is split across two git hooks. **Pre-commit** runs 6 gates on
 
 ## Upgrade notes
 
-Most releases need nothing beyond `docker pull`. Releases that require you to change your configuration first are listed in [docs/UPGRADING.md](docs/UPGRADING.md). Currently:
+Most releases need nothing beyond pulling the new version tag. Releases that require you to change your configuration first are listed in [docs/UPGRADING.md](docs/UPGRADING.md). Currently:
 
 - **1.46.0** — the config portal does not start while `portal.sessionSecret` is still the example value. Upgrade the importer and the portal together. After the upgrade every browser signs in to the portal once, and each phone must tap **Disconnect** and sign in again in the app before it gets push notifications. A Telegram group where you send the bot commands or answer 2FA prompts needs `allowedUserIds`. A data or log path that contains `..` or lies outside `ACTUAL_DATA_DIR` or `LOG_DIR` is not used: with a warning, the importer keeps its copy of the budget in `ACTUAL_DATA_DIR` and writes logs only to the container output. Other pages can no longer show the portal in a frame.
 - **1.42.12** — `PORTAL_TRUST_PROXY` no longer accepts a proxy hop count. Deployments running the config portal behind a reverse proxy with `PORTAL_TRUST_PROXY=1` (the value previously recommended for `tailscale serve`) must name the proxy's address instead, e.g. `loopback`. Left unchanged the portal still runs, but it credits every request to the proxy, so all callers share one rate-limit bucket and one busy device can lock everyone out of login.
