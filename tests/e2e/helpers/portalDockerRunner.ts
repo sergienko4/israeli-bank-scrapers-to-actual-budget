@@ -3,10 +3,11 @@
  */
 
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { setTimeout } from 'node:timers/promises';
 
 import { errorMessage } from '../../../src/Utils/Index.js';
-import { LEAST_PRIVILEGE_ARGS } from './dockerRunner.js';
+import { containerLogs, hasExited, LEAST_PRIVILEGE_ARGS } from './dockerRunner.js';
 
 const DOCKER_IMAGE = 'israeli-bank-importer:e2e';
 const CONTAINER_CONFIG_PATH = '/app/config/config.json';
@@ -57,16 +58,17 @@ function hostUserArgs(): string[] {
  * cannot collide on a probed-then-released port; {@link startPortalContainer}
  * reads the bound port back afterwards.
  * @param opts - Host directory and mount permission mode.
+ * @param name - Container name, chosen before the start so a failed start can be removed.
  * @returns Argument array safe for {@link execFileSync}.
  */
-function dockerArgs(opts: IStartPortalContainerOptions): string[] {
+function dockerArgs(opts: IStartPortalContainerOptions, name: string): string[] {
   const portSpec = '127.0.0.1::8080';
   const volumeSpec = `${opts.dir}:/app/config:${opts.mode}`;
   const data = opts.dataDir === undefined ? [] : ['-v', `${opts.dataDir}:/app/data:rw`];
   const gateway = opts.hostGateway === true ? ['--add-host', 'host.docker.internal:host-gateway'] : [];
   const extra = Object.entries(opts.env ?? {}).flatMap(([key, value]) => ['-e', `${key}=${value}`]);
   return [
-    'run', '-d', ...LEAST_PRIVILEGE_ARGS, ...hostUserArgs(), ...gateway,
+    'run', '-d', '--name', name, ...LEAST_PRIVILEGE_ARGS, ...hostUserArgs(), ...gateway,
     '-p', portSpec, '-v', volumeSpec, ...data,
     '-e', 'PORTAL_ENABLED=true', '-e', 'PORTAL_HOST=0.0.0.0',
     '-e', `PORTAL_CONFIG_PATH=${CONTAINER_CONFIG_PATH}`,
@@ -96,7 +98,7 @@ function dockerEnv(): NodeJS.ProcessEnv {
  */
 function mappedHostPort(id: string): number {
   const env = dockerEnv();
-  const output = execFileSync('docker', ['port', id, '8080/tcp'], { encoding: 'utf8', env });
+  const output = execFileSync('docker', ['port', id, '8080/tcp'], { encoding: 'utf8', env, timeout: 30_000 });
   const mapping = output.split('\n').map((line) => line.trim()).find((line) => line.length > 0);
   const port = Number(mapping?.split(':').pop());
   if (!Number.isInteger(port) || port <= 0) {
@@ -107,21 +109,27 @@ function mappedHostPort(id: string): number {
 
 /**
  * Starts the config portal in the E2E Docker image on a Docker-assigned port.
+ *
+ * The container is named before it starts, so a start that fails or times out
+ * after Docker created the container is still removed.
  * @param opts - Host directory and mount permission mode.
  * @returns Container id and host base URL for browser/API access.
  */
 export function startPortalContainer(opts: IStartPortalContainerOptions): IPortalContainer {
-  const args = dockerArgs(opts);
+  const name = `portal-e2e-${randomUUID().slice(0, 8)}`;
   const env = dockerEnv();
-  const output = execFileSync('docker', args, { encoding: 'utf8', env });
-  const id = output.trim();
   try {
+    const id = execFileSync('docker', dockerArgs(opts, name), { encoding: 'utf8', env, timeout: 30_000 }).trim();
     const hostPort = mappedHostPort(id);
     const baseUrl = `http://127.0.0.1:${String(hostPort)}`;
     return { id, baseUrl };
   } catch (error: unknown) {
-    stopPortalContainer(id);
-    throw error;
+    // Removing the container discards its log, so the error reads it first.
+    const failure = new Error(
+      `Portal container did not start: ${errorMessage(error).trim()}\n${portalDiagnostics(name)}`,
+    );
+    stopPortalContainer(name);
+    throw failure;
   }
 }
 
@@ -135,32 +143,11 @@ function portalDiagnostics(id: string): string {
   try {
     const fmt = '{{.State.Status}} exitCode={{.State.ExitCode}}';
     const state = execFileSync(
-      'docker', ['inspect', '-f', fmt, id], { encoding: 'utf8', env, stdio: 'pipe' },
+      'docker', ['inspect', '-f', fmt, id], { encoding: 'utf8', env, stdio: 'pipe', timeout: 30_000 },
     ).trim();
-    const logs = execFileSync(
-      'docker', ['logs', '--tail', '50', id], { encoding: 'utf8', env, stdio: 'pipe' },
-    );
-    return `container ${state}\n--- docker logs (tail) ---\n${logs}`;
+    return `container ${state}\n--- docker logs (tail) ---\n${containerLogs(id, 50)}`;
   } catch (error: unknown) {
     return `diagnostics unavailable: ${errorMessage(error)}`;
-  }
-}
-
-/**
- * Reports whether the container has already exited (e.g. crashed on boot).
- * @param id - Docker container id.
- * @returns True when Docker reports the container as exited or dead.
- */
-function hasExited(id: string): boolean {
-  const env = dockerEnv();
-  try {
-    const status = execFileSync(
-      'docker', ['inspect', '-f', '{{.State.Status}}', id], { encoding: 'utf8', env, stdio: 'pipe' },
-    ).trim();
-    return status === 'exited' || status === 'dead';
-  } catch (error: unknown) {
-    void errorMessage(error);
-    return false;
   }
 }
 
@@ -211,7 +198,7 @@ export async function waitForPortal(
 export function stopPortalContainer(id: string): void {
   try {
     const env = dockerEnv();
-    execFileSync('docker', ['rm', '-f', id], { encoding: 'utf8', env, stdio: 'pipe' });
+    execFileSync('docker', ['rm', '-f', id], { encoding: 'utf8', env, stdio: 'pipe', timeout: 30_000 });
   } catch (error: unknown) {
     void errorMessage(error);
   }

@@ -33,15 +33,32 @@ function redactUrls(text: string): string {
 }
 
 /**
+ * Builds a route's URL the way @actual-app/api does: the service path (e.g.
+ * `/account`) is joined onto the server URL's path, then the endpoint is
+ * appended as text. A query or fragment in the server URL thus lands before the
+ * endpoint, so such a URL fails here as it fails the import.
+ * @param serverURL - The Actual server base URL.
+ * @param service - The service path, e.g. `/account`.
+ * @param endpoint - The endpoint under the service, e.g. `/login`.
+ * @returns The absolute URL of the route.
+ */
+function serverRouteUrl(serverURL: string, service: string, endpoint: string): string {
+  const url = new URL(serverURL);
+  const segments = [...url.pathname.split('/'), ...service.split('/')].filter(Boolean);
+  url.pathname = `/${segments.join('/')}`;
+  return `${url.toString()}${endpoint}`;
+}
+
+/**
  * Authenticates with the Actual Budget server and returns a session token.
  * @param serverURL - The Actual server base URL.
  * @param password - The Actual server password.
  * @returns The session token string, or empty string if login failed.
  */
 async function loginToActualServer(serverURL: string, password: string): Promise<string> {
-  const resp = await fetchWithTimeout(`${serverURL}/account/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+  const loginUrl = serverRouteUrl(serverURL, '/account', '/login');
+  const resp = await fetchWithTimeout(loginUrl, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ password }),
   });
   if (!resp.ok) throw new NetworkError(`login failed (HTTP ${String(resp.status)})`);
@@ -50,7 +67,7 @@ async function loginToActualServer(serverURL: string, password: string): Promise
 }
 
 /**
- * Fetches the server's user-file list.
+ * Fetches the server's user-file list. The server serves this route on GET only.
  * @param serverURL - The Actual server base URL.
  * @param token - Authenticated session token.
  * @returns The parsed list-user-files payload.
@@ -58,10 +75,8 @@ async function loginToActualServer(serverURL: string, password: string): Promise
 async function listUserFiles(
   serverURL: string, token: string
 ): Promise<{ data?: { groupId?: string }[] }> {
-  const resp = await fetchWithTimeout(`${serverURL}/sync/list-user-files`, {
-    method: 'POST',
-    headers: { 'X-ACTUAL-TOKEN': token, 'Content-Type': 'application/json' },
-  });
+  const listUrl = serverRouteUrl(serverURL, '/sync', '/list-user-files');
+  const resp = await fetchWithTimeout(listUrl, { headers: { 'X-ACTUAL-TOKEN': token } });
   if (!resp.ok) throw new NetworkError(`list-user-files failed (HTTP ${String(resp.status)})`);
   return await resp.json() as { data?: { groupId?: string }[] };
 }

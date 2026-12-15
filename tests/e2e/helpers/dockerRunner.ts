@@ -33,6 +33,8 @@ export interface DockerRunOptions {
   env?: Record<string, string>;
   volumes?: string[];
   networkHost?: boolean;
+  /** Docker network to join, so the container reaches other containers on it by name. */
+  network?: string;
   /** Script the container runs: `dist/Index.js` (the importer, default) or `dist/Portal.js`. */
   entry?: string;
   /** Extra args appended after the entry script (e.g. ['--validate']) */
@@ -66,6 +68,7 @@ function buildArgs(options: DockerRunOptions): string[] {
   const args: string[] = [];
 
   if (options.networkHost) args.push('--network', 'host');
+  if (options.network !== undefined) args.push('--network', options.network);
 
   args.push('-v', `${options.configPath}:/app/config.json:ro`);
   if (options.mockScraperDir) args.push('-v', `${options.mockScraperDir}:/app/mock-scraper-dir:ro`);
@@ -85,11 +88,47 @@ export function getFixturesDir(): string {
   return FIXTURES_DIR;
 }
 
+/**
+ * Reports whether the E2E image is present, so Docker suites can skip without it.
+ * A Docker CLI that does not answer in time fails the run instead: returning
+ * false would skip every Docker suite and hide the stall.
+ * @returns True when the image exists; false when it, the CLI, or the daemon is missing.
+ */
 export function hasDockerImage(): boolean {
   try {
-    execFileSync('docker', ['image', 'inspect', DOCKER_IMAGE], { stdio: 'pipe' });
+    execFileSync('docker', ['image', 'inspect', DOCKER_IMAGE], { stdio: 'pipe', timeout: 30_000 });
     return true;
-  } catch { return false; }
+  } catch (error: unknown) {
+    if (error instanceof Error && 'code' in error && error.code === 'ETIMEDOUT') throw error;
+    return false;
+  }
+}
+
+/**
+ * Reports whether a container has stopped, e.g. crashed on boot, or is gone,
+ * e.g. removed by a teardown that ran first. Either way, waiting on it is over.
+ * @param container - Docker container id or name.
+ * @returns True when Docker reports the container as exited or dead, or has no such container.
+ */
+export function hasExited(container: string): boolean {
+  const args = ['container', 'inspect', '-f', '{{.State.Status}}', container];
+  const run = spawnSync('docker', args, { encoding: 'utf8', timeout: 30_000 });
+  if (/no such container/i.test(run.stderr ?? '')) return true;
+  const status = (run.stdout ?? '').trim();
+  return status === 'exited' || status === 'dead';
+}
+
+/**
+ * Reads a container's recent log. Docker replays what the container wrote to
+ * stderr on its own stderr, where a crash trace lands, so both streams are kept.
+ * @param container - Docker container id or name.
+ * @param tail - Number of log lines to read.
+ * @returns The container's stdout lines, then its stderr lines.
+ */
+export function containerLogs(container: string, tail: number): string {
+  const args = ['logs', '--tail', String(tail), container];
+  const run = spawnSync('docker', args, { encoding: 'utf8', timeout: 30_000 });
+  return (run.stdout ?? '') + (run.stderr ?? '');
 }
 
 /**
@@ -105,7 +144,7 @@ export function readDataFileAsImageUser(name: string): string {
     'run', '--rm', ...LEAST_PRIVILEGE_ARGS, '-v', `${dataDir}:/app/data:ro`,
     DOCKER_IMAGE, 'cat', `/app/data/${name}`,
   ];
-  return execFileSync('docker', args, { encoding: 'utf8', stdio: 'pipe' });
+  return execFileSync('docker', args, { encoding: 'utf8', stdio: 'pipe', timeout: 30_000 });
 }
 
 export function findBudgetId(): string | null {
