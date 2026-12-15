@@ -7,6 +7,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.46.1](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/compare/v1.46.0...v1.46.1) (2026-12-15)
+
+
+### Fixed
+
+* align --validate bank checks ([#1057](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1057)) ([5deb7c6](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/5deb7c6148a1e303fc10d8e734f4194254660baf))
+* align --validate section checks ([#1058](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1058)) ([5eb24e7](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/5eb24e77725db57d33a4f57aa19ed1b2c6f5a19c))
+* budget check in --validate and /check_config ([#1059](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1059)) ([93a964c](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/93a964c40c2e906fad03163341bbc2bdae181abc))
+* check date settings in --validate ([#1054](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1054)) ([c43cfed](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/c43cfed4f1d4956492ab5d239ad6ad58761d8c57))
+* **ci:** hash-check the docs Python deps ([#1024](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1024)) ([6018328](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/6018328127836e91cc8b9abdac5215c490e30bc6))
+* **ci:** keep the Pages and OIDC scopes away from docs package code ([#1021](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1021)) ([0e4e0d0](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/0e4e0d09134f61bd0fe7e0d6c0853dba5993ac09))
+* **ci:** restore the Dependabot cooldown ([#1048](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1048)) ([9639365](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/96393652d4a39baa367b0c3eeccfa82c6f4c835e))
+* **ci:** skip the status watch's own runs ([#1045](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1045)) ([1803a12](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/1803a1201b0c2d48f03f5e04278dac4723a51be1))
+* **ci:** tighten the job token in PR jobs ([#1022](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1022)) ([3870e13](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/3870e1373d1673501ebaa6d1678c0b211ea69d98))
+* correct FIBI hint and SMS login costs ([#1043](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1043)) ([169d000](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/169d0004424715b9e9db84addd917abd15793391))
+* **deps:** bump fastify from 5.12.8 to 5.12.9 ([#1025](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1025)) ([ec65d6d](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/ec65d6d264a6d2398a36e36ed52562e5d7d13a49))
+* **deps:** refresh 7 runtime and 12 dev lockfile pins ([#1018](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1018)) ([9a1db31](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/9a1db31ff5c382a733f0d37f904f3f9465b4820b))
+* give --validate 15 s for the Actual server ([#1060](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1060)) ([1cd10b7](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/1cd10b7d81f1dc31c2a1926b0c10f4b343abcc3d))
+* **logging:** default to the documented info level; set logConfig.level to debug to keep the earlier debug lines ([e797a85](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/e797a8541d2a800e321480ba80028e8d9d6bb5fc))
+* name the real OTP channel in logs ([#1051](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1051)) ([5a4a151](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/5a4a1513cda9b85d8a81c91c8442bc2d9dba2101))
+* **ocr:** create the Tesseract cache directory ([#1029](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1029)) ([8411b35](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/8411b35edcc56cd6eab22e04ab722d4367e71c40))
+* refuse non-boolean on/off settings ([#1055](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1055)) ([ec9b8b1](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/ec9b8b1e02471fcda6cb26423bda2aa0d6949715))
+* reject a non-boolean twoFactorAuth ([#1053](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1053)) ([afd405a](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/afd405a82f58767c94ffba2ea72654c6473c5426))
+* reject an invalid twoFactorTimeout ([#1050](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1050)) ([71022e4](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/71022e4c0f840e3c953006683386ac20bf6486b4))
+* retry Telegram sends that fail to connect ([#1033](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1033)) ([56807a7](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/56807a726efaa5f10b69b2d17837cd7671749c1d))
+* **security:** log which receipt fields were found, not their date, amount or merchant ([e797a85](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/e797a8541d2a800e321480ba80028e8d9d6bb5fc))
+* **security:** stop printing imported transactions to container logs; logs written by earlier versions list each imported transaction, so delete any copies you keep ([e797a85](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/e797a8541d2a800e321480ba80028e8d9d6bb5fc))
+* stop crashing on malformed config ([#1056](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1056)) ([b5e201d](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/b5e201d50decbff259bd6580eafbd43786e49f04))
+* stop requiring SYS_ADMIN in deployments ([#1032](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1032)) ([b4e25d7](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/b4e25d7cd6e978cfb00953859becebbea16807d6))
+* treat a null 2FA timeout as unset ([#1046](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1046)) ([4b47e12](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/4b47e12e26720ac9f5a69ebe3ae685098124da3f))
+
+
+### Refactored
+
+* drop the one-cold-login handling ([#1044](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1044)) ([2e37b4d](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/2e37b4d97d14582fbbb3d30a81504d76e90af090))
+* remove settings that have no effect ([#1034](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1034)) ([0709271](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/0709271841c38d65742187988245b0417a6c4e6d))
+* remove the bank timeout setting, which has no effect ([#1035](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1035)) ([6859207](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/6859207833f0f557a52ad7042fcd2b30985f079b))
+* remove the unused log buffer ([#1036](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1036)) ([6624965](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/66249657864928481c74cc9404bd8621b82be8a2))
+* use default params for fallbacks ([#1047](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1047)) ([64e4010](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/64e401077a4203475da87c00a51057030fc8511a))
+
+
+### Testing
+
+* limit getKey refusal to PayBox ([#1052](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1052)) ([89b1727](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/89b1727ff3477871827f55b2dde0ad91e0fdd4e2))
+* **security:** check every receipt value in every log entry ([#1020](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1020)) ([c58bc36](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/c58bc360b25367a2f838cdd9e4b1ada4831601a0))
+
 ## [1.46.0](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/compare/v1.45.8...v1.46.0) (2026-12-10)
 
 
