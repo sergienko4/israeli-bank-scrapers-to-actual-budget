@@ -87,12 +87,12 @@ See per-bank pages: [Banks index](https://sergienko4.github.io/israeli-bank-scra
 > # Report only — lists suspected stale rows, changes nothing
 > docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
 >   -v "$PWD/config.json:/app/config.json:ro" \
->   ghcr.io/sergienko4/israeli-bank-importer:v1.46.1 --cleanup-card-refunds
+>   ghcr.io/sergienko4/israeli-bank-importer:v1.46.2 --cleanup-card-refunds
 >
 > # Delete them once you have reviewed the list
 > docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
 >   -v "$PWD/config.json:/app/config.json:ro" \
->   ghcr.io/sergienko4/israeli-bank-importer:v1.46.1 --cleanup-card-refunds --confirm
+>   ghcr.io/sergienko4/israeli-bank-importer:v1.46.2 --cleanup-card-refunds --confirm
 > ```
 >
 > [//]: # (x-release-please-end)
@@ -220,9 +220,9 @@ Full bot setup, commands, and OCR receipt import: [Telegram docs](https://sergie
 [//]: # (x-release-please-start-version)
 
 ```bash
-docker pull ghcr.io/sergienko4/israeli-bank-importer:v1.46.1
+docker pull ghcr.io/sergienko4/israeli-bank-importer:v1.46.2
 # or
-docker pull sergienko4/israeli-bank-importer:v1.46.1
+docker pull sergienko4/israeli-bank-importer:v1.46.2
 
 docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
   -v $(pwd)/config.json:/app/config.json:ro \
@@ -231,7 +231,7 @@ docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
   -v $(pwd)/logs:/app/logs \
   -e TZ=Asia/Jerusalem \
   -e SCHEDULE="0 */8 * * *" \
-  ghcr.io/sergienko4/israeli-bank-importer:v1.46.1
+  ghcr.io/sergienko4/israeli-bank-importer:v1.46.2
 ```
 
 [//]: # (x-release-please-end)
