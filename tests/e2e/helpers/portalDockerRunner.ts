@@ -3,6 +3,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { setTimeout } from 'node:timers/promises';
 
 import { errorMessage } from '../../../src/Utils/Index.js';
@@ -57,16 +58,17 @@ function hostUserArgs(): string[] {
  * cannot collide on a probed-then-released port; {@link startPortalContainer}
  * reads the bound port back afterwards.
  * @param opts - Host directory and mount permission mode.
+ * @param name - Container name, chosen before the start so a failed start can be removed.
  * @returns Argument array safe for {@link execFileSync}.
  */
-function dockerArgs(opts: IStartPortalContainerOptions): string[] {
+function dockerArgs(opts: IStartPortalContainerOptions, name: string): string[] {
   const portSpec = '127.0.0.1::8080';
   const volumeSpec = `${opts.dir}:/app/config:${opts.mode}`;
   const data = opts.dataDir === undefined ? [] : ['-v', `${opts.dataDir}:/app/data:rw`];
   const gateway = opts.hostGateway === true ? ['--add-host', 'host.docker.internal:host-gateway'] : [];
   const extra = Object.entries(opts.env ?? {}).flatMap(([key, value]) => ['-e', `${key}=${value}`]);
   return [
-    'run', '-d', ...LEAST_PRIVILEGE_ARGS, ...hostUserArgs(), ...gateway,
+    'run', '-d', '--name', name, ...LEAST_PRIVILEGE_ARGS, ...hostUserArgs(), ...gateway,
     '-p', portSpec, '-v', volumeSpec, ...data,
     '-e', 'PORTAL_ENABLED=true', '-e', 'PORTAL_HOST=0.0.0.0',
     '-e', `PORTAL_CONFIG_PATH=${CONTAINER_CONFIG_PATH}`,
@@ -107,24 +109,26 @@ function mappedHostPort(id: string): number {
 
 /**
  * Starts the config portal in the E2E Docker image on a Docker-assigned port.
+ *
+ * The container is named before it starts, so a start that fails or times out
+ * after Docker created the container is still removed.
  * @param opts - Host directory and mount permission mode.
  * @returns Container id and host base URL for browser/API access.
  */
 export function startPortalContainer(opts: IStartPortalContainerOptions): IPortalContainer {
-  const args = dockerArgs(opts);
+  const name = `portal-e2e-${randomUUID().slice(0, 8)}`;
   const env = dockerEnv();
-  const output = execFileSync('docker', args, { encoding: 'utf8', env, timeout: 30_000 });
-  const id = output.trim();
   try {
+    const id = execFileSync('docker', dockerArgs(opts, name), { encoding: 'utf8', env, timeout: 30_000 }).trim();
     const hostPort = mappedHostPort(id);
     const baseUrl = `http://127.0.0.1:${String(hostPort)}`;
     return { id, baseUrl };
   } catch (error: unknown) {
     // Removing the container discards its log, so the error reads it first.
     const failure = new Error(
-      `Portal container did not start: ${errorMessage(error).trim()}\n${portalDiagnostics(id)}`,
+      `Portal container did not start: ${errorMessage(error).trim()}\n${portalDiagnostics(name)}`,
     );
-    stopPortalContainer(id);
+    stopPortalContainer(name);
     throw failure;
   }
 }
