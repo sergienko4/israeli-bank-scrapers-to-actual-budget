@@ -1,5 +1,5 @@
 /**
- * Reads the pages under docs/ and parses them with markdownlint's Markdown
+ * Reads the documentation pages and parses them with markdownlint's Markdown
  * parser, for the tests that check those pages.
  */
 
@@ -31,6 +31,16 @@ export function docsPages(): string[] {
 }
 
 /**
+ * Lists the pages users take guidance from: the root Markdown files except the
+ * changelog, which records history, and every page under docs/.
+ * @returns Repository-relative POSIX paths, sorted within each group.
+ */
+export function guidancePages(): string[] {
+  const root = readdirSync(ROOT, { encoding: 'utf8' }).filter((name) => name.endsWith('.md') && name !== 'CHANGELOG.md');
+  return [...root.sort((a, b) => a.localeCompare(b)), ...docsPages()];
+}
+
+/**
  * Parses Markdown with markdownlint's micromark parser, which knows
  * CommonMark and GitHub's extensions, through markdownlint-cli2.
  * @param markdown - Markdown source.
@@ -59,3 +69,15 @@ export async function parse(markdown: string): Promise<readonly MicromarkToken[]
  */
 export const allOf = (tokens: readonly MicromarkToken[]): MicromarkToken[] =>
   tokens.flatMap((token) => [token, ...allOf(token.children)]);
+
+/**
+ * Tells whether a token is a `[//]: # (text)` line, the Markdown comment that
+ * hides release-please's version-block markers: CommonMark renders it as
+ * nothing.
+ * @param token - A token.
+ * @returns True for a comment line.
+ */
+export const isCommentLine = (token: MicromarkToken): boolean =>
+  token.type === 'definition' &&
+  token.children.some((child) => child.type === 'definitionLabel' && child.text === '[//]') &&
+  token.children.some((child) => child.type === 'definitionDestination' && child.text === '#');

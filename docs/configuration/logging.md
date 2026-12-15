@@ -42,13 +42,17 @@ already enables scraper logging.
 
 To read the scraper's own narration, opt in for one throwaway container:
 
+[//]: # (x-release-please-start-version)
+
 ```bash
 # Add your usual volumes and flags to this run
 docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
   -e PRETTY_LOGS=true \
   -e LOG_LEVEL=debug \
-  sergienko4/israeli-bank-importer
+  sergienko4/israeli-bank-importer:v1.46.1
 ```
+
+[//]: # (x-release-please-end)
 
 !!! warning "Diagnostic runs only"
     `PRETTY_LOGS=true` makes the library attach a `pino-pretty` transport,

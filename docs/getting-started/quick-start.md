@@ -65,13 +65,17 @@ Edit `config/config.json`:
 docker compose up -d actual-server   # first run: open http://localhost:5006
 docker compose up -d                 # start everything
 docker compose logs -f               # tail logs
-docker compose pull && docker compose up -d   # update
+docker compose pull && docker compose up -d   # update after setting the new tag
 docker compose down                  # stop
 ```
 
 The bundled `docker-compose.yml` starts **both** Actual Budget and the importer. Inside the compose network, use `http://actual-server:5006`.
 
+The importer's image is pinned to a release tag. Images are tagged only by version, with no `latest` tag, so to update, set the importer's `image:`, and the portal's if you run it, to the new release's tag, then pull and start.
+
 ## 4. Or with a single container
+
+[//]: # (x-release-please-start-version)
 
 === "Linux / macOS"
 
@@ -84,7 +88,7 @@ The bundled `docker-compose.yml` starts **both** Actual Budget and the importer.
       -v $(pwd)/logs:/app/logs \
       -e TZ=Asia/Jerusalem \
       -e SCHEDULE="0 */8 * * *" \
-      sergienko4/israeli-bank-importer
+      sergienko4/israeli-bank-importer:v1.46.1
     ```
 
 === "Windows (PowerShell)"
@@ -98,8 +102,10 @@ The bundled `docker-compose.yml` starts **both** Actual Budget and the importer.
       -v "${PWD}\logs:/app/logs" `
       -e TZ=Asia/Jerusalem `
       -e SCHEDULE="0 */8 * * *" `
-      sergienko4/israeli-bank-importer
+      sergienko4/israeli-bank-importer:v1.46.1
     ```
+
+[//]: # (x-release-please-end)
 
 The image entrypoint is `node dist/Index.js`. See [Docker run options](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/deployment/docker-run.md) for the full reference.
 

@@ -3,19 +3,36 @@
  * in) at both config gates: boot (`validateBank`) and `--validate`
  * (`checkBanksOffline`). The portal shows both gates' problems as one list, so
  * each refused value must get the same message from both, and no message may
- * repeat text from the config.
+ * repeat text from the config. The examples users copy (config.json.example
+ * and the docs) must keep passing the rules as time goes by.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { validateBank } from '../../src/Config/ConfigLoaderValidator.js';
+import { bankDatesProblem } from '../../src/Config/Validators/BankDateValidators.js';
 import { checkBanksOffline } from '../../src/Config/Validators/BanksOfflineChecker.js';
 import type { IValidationResult } from '../../src/Config/Validators/ValidationResult.js';
 import type { IBankConfig } from '../../src/Types/Index.js';
 import { isFail, isSuccess } from '../../src/Types/Index.js';
+import { guidancePages, readRepoFile } from '../helpers/docsMarkdown.js';
 import { fakeBankConfig } from '../helpers/factories.js';
 
 const CHECK = 'bank.discount.dates';
 const DAY_MS = 86_400_000;
+
+/** A startDate set to a calendar date in a JSON example. */
+const FIXED_START_DATE = /"startDate"\s*:\s*"\d{4}-\d{2}-\d{2}"/;
+
+/**
+ * Reads the bank entries of config.json.example.
+ * @returns The example's banks by name.
+ */
+function exampleBanks(): Record<string, IBankConfig> {
+  const example = JSON.parse(readRepoFile('config.json.example')) as {
+    banks: Record<string, IBankConfig>;
+  };
+  return example.banks;
+}
 
 /**
  * Builds the message both gates give for a refused daysBack.
@@ -170,5 +187,31 @@ describe('bank date settings at boot and in --validate', () => {
       { status: 'pass', check: 'bank.discount', message: 'Bank "discount" — known institution' },
       { status: 'fail', check: 'bank.discount', message },
     ]);
+  });
+});
+
+describe('date examples users copy', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each([0, 730])('keeps every bank in config.json.example valid %i days from now', (days) => {
+    const at = Date.now() + days * DAY_MS;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(at);
+
+    const problems = Object.entries(exampleBanks())
+      .map(([name, bank]) => bankDatesProblem(name, bank))
+      .filter((problem) => problem !== false);
+
+    expect(problems).toEqual([]);
+  });
+
+  it('shows no fixed startDate in the docs, since every fixed date ages past the one-year limit', () => {
+    const fixed = guidancePages().flatMap((page) => readRepoFile(page)
+      .split('\n')
+      .flatMap((text, index) => (FIXED_START_DATE.test(text) ? [`${page}:${String(index + 1)}`] : [])));
+
+    expect(fixed).toEqual([]);
   });
 });

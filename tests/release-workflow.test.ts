@@ -474,4 +474,22 @@ describe('release notes', () => {
     expect(linked).toContain('docs/UPGRADING.md');
     for (const path of linked) expect(existsSync(join(ROOT, path)), path).toBe(true);
   });
+
+  it('have users set the new tag before they pull, since the compose file pins one', () => {
+    const script = step('publish', 'notes').run ?? '';
+    const upgrading = script.slice(script.indexOf('## Upgrading'));
+    const pull = upgrading.indexOf('docker compose pull');
+
+    expect(pull).toBeGreaterThan(0);
+    expect(upgrading.slice(0, pull)).toContain('${VERSION}');
+  });
+
+  it("have users move the portal's tag too, since it must run the importer's release", () => {
+    const script = step('publish', 'notes').run ?? '';
+    const upgrading = script.slice(script.indexOf('## Upgrading'));
+    const pull = upgrading.indexOf('docker compose pull');
+
+    expect(pull).toBeGreaterThan(0);
+    expect(upgrading.slice(0, pull)).toContain('portal');
+  });
 });

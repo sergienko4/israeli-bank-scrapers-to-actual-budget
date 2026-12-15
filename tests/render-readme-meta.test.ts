@@ -124,14 +124,24 @@ describe('render-readme-meta', () => {
     );
   });
 
-  it('renders docker-image marker with both GHCR (primary) and Docker Hub (mirror) pulls', () => {
+  it('renders docker-image marker with version-tag pulls from GHCR (primary) and Docker Hub (mirror)', () => {
     const input = '<!-- meta:docker-image:start -->\nOLD\n<!-- meta:docker-image:end -->\n';
     const out = renderFile(input, ['docker-image'], CONFIG, PKG, 'test.md');
-    expect(out).toContain('docker pull ghcr.io/sergienko4/israeli-bank-importer:latest');
-    expect(out).toContain('docker pull sergienko4/israeli-bank-importer:latest');
+    expect(out).toContain('docker pull ghcr.io/sergienko4/israeli-bank-importer:v1.x.x');
+    expect(out).toContain('docker pull sergienko4/israeli-bank-importer:v1.x.x');
+    expect(out).not.toContain(':latest');
     expect(out).toContain('GHCR (primary, always available)');
     expect(out).toContain('Docker Hub (mirror, best-effort)');
     expect(out).not.toContain('\nOLD\n');
+  });
+
+  it('renders dockerhub-tags marker listing only the release tag the registries publish', () => {
+    const input = '<!-- meta:dockerhub-tags:start -->\nOLD\n<!-- meta:dockerhub-tags:end -->\n';
+    const out = renderFile(input, ['dockerhub-tags'], CONFIG, PKG, 'test.md');
+    const tags = out.split('\n').filter((line) => line.startsWith('- '));
+    expect(tags).toHaveLength(1);
+    expect(tags[0]).toMatch(/^- `vX\.Y\.Z` — /);
+    expect(out).not.toMatch(/(?<!\b[Nn]o )`latest`/);
   });
 });
 

@@ -24,7 +24,11 @@ Edit `config.json` with your bank credentials. See [Quick Start](https://github.
 
 ## Step 2 — Pull the image
 
-In **Container Manager** → **Registry** → search `sergienko4/israeli-bank-importer` → **Download** → choose `latest`.
+[//]: # (x-release-please-start-version)
+
+In **Container Manager** → **Registry** → search `sergienko4/israeli-bank-importer` → **Download** → choose the newest version tag, for example `v1.46.1`. Images are tagged only by version; there is no `latest` tag.
+
+[//]: # (x-release-please-end)
 
 ## Step 3 — Create the project
 
@@ -39,7 +43,7 @@ Container Manager's single-container wizard cannot block privilege escalation, s
 ```yaml
 services:
   importer:
-    image: sergienko4/israeli-bank-importer:latest
+    image: sergienko4/israeli-bank-importer:v1.46.1  # x-release-please-version
     container_name: israeli-bank-importer
     restart: unless-stopped
     cap_drop:
@@ -68,8 +72,11 @@ Tail logs via **Container** → select → **Details** → **Log**.
 
 ## Update
 
-1. **Container Manager** → **Image**: when `sergienko4/israeli-bank-importer` shows **Update available**, click **Update**.
-2. **Project** → select `actual-importer` → **Stop**, then **Build** to re-create the container from the new image, then **Start**.
+Images are tagged only by version, so an update means moving the project to the new release's tag:
+
+1. **Project** → select `actual-importer` → **Stop**.
+2. In the project's YAML, set `image:` to the new release's tag.
+3. **Build** to download the new image and re-create the container, then **Start**.
 
 ## See also
 

@@ -62,7 +62,7 @@ services:
     # ... existing config ...
 
   importer:
-    image: sergienko4/israeli-bank-importer:latest
+    image: sergienko4/israeli-bank-importer:v1.46.1  # x-release-please-version
     container_name: israeli-bank-importer
     restart: unless-stopped
     cap_drop:
@@ -99,6 +99,8 @@ docker compose ps
 ```
 
 ## Update workflow
+
+Images are tagged only by version, so first set the importer's `image:` to the new release's tag. Then:
 
 ```bash
 docker compose pull importer

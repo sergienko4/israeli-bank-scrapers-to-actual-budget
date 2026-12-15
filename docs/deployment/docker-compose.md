@@ -33,9 +33,11 @@ docker compose up -d importer
 ```bash
 docker compose up -d                            # start everything
 docker compose logs -f                          # tail logs
-docker compose pull && docker compose up -d     # update both services
+docker compose pull && docker compose up -d     # update after setting the new tag
 docker compose down                             # stop everything
 ```
+
+The importer's image is pinned to a release tag. Images are tagged only by version, with no `latest` tag, so to update, first set the importer's `image:`, and the portal's if you run it, to the new release's tag. The same pull also updates Actual Budget, whose compose entry tracks its newest release.
 
 ## `serverURL` inside compose vs outside
 

@@ -4,9 +4,17 @@ Use this when you already have Actual Budget running elsewhere (different host, 
 
 ## Pull and run
 
+[//]: # (x-release-please-start-version)
+
 ```bash
-docker pull sergienko4/israeli-bank-importer
+docker pull sergienko4/israeli-bank-importer:v1.46.1
 ```
+
+[//]: # (x-release-please-end)
+
+Images are tagged only by version, with no `latest` tag. To update, pull the new release's tag and run it in place of the old one.
+
+[//]: # (x-release-please-start-version)
 
 === "Linux / macOS"
 
@@ -18,7 +26,7 @@ docker pull sergienko4/israeli-bank-importer
       -v $(pwd)/logs:/app/logs \
       -e TZ=Asia/Jerusalem \
       -e SCHEDULE="0 */8 * * *" \
-      sergienko4/israeli-bank-importer
+      sergienko4/israeli-bank-importer:v1.46.1
     ```
 
 === "Windows (PowerShell)"
@@ -31,14 +39,18 @@ docker pull sergienko4/israeli-bank-importer
       -v "${PWD}\logs:/app/logs" `
       -e TZ=Asia/Jerusalem `
       -e SCHEDULE="0 */8 * * *" `
-      sergienko4/israeli-bank-importer
+      sergienko4/israeli-bank-importer:v1.46.1
     ```
+
+[//]: # (x-release-please-end)
 
 The container entrypoint is `node dist/Index.js`.
 
 ## Production (long-running)
 
 Drop `--rm`, add `--restart unless-stopped`, cap the memory, and run detached:
+
+[//]: # (x-release-please-start-version)
 
 ```bash
 docker run -d \
@@ -54,8 +66,10 @@ docker run -d \
   -v $(pwd)/logs:/app/logs \
   -e TZ=Asia/Jerusalem \
   -e SCHEDULE="0 */8 * * *" \
-  sergienko4/israeli-bank-importer
+  sergienko4/israeli-bank-importer:v1.46.1
 ```
+
+[//]: # (x-release-please-end)
 
 `--memory` is not optional for a long-running deployment. Without a cgroup
 ceiling a memory leak can consume every byte of host RAM before the kernel

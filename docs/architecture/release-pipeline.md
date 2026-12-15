@@ -34,7 +34,7 @@ flowchart TD
     %% ---------- 3 · on push to main ----------
     MAIN --> RP["release-please.yml<br/>on push: main"]
     MAIN --> DOCS1["docs.yml<br/>on push: main"]
-    RP --> RPJOB["job: release-please<br/>create / update Release PR<br/>bump version + CHANGELOG"]
+    RP --> RPJOB["job: release-please<br/>create / update Release PR<br/>bump version + CHANGELOG<br/>+ pinned image tags"]
     RP --> COUNT["job: count-tests<br/>run unit + e2e suites"]
     COUNT -->|counts| BADGE["job: update-badge<br/>check counts → gist badges"]
 
@@ -90,7 +90,7 @@ output.
 |---|-------|----------|---------|------------------|----------|
 | 1 | Feed | Dependabot + `lockfile-refresh.yml` | npm daily 06:00 · actions + docker + pip Mon 06:00 · lockfile refresh Thu 05:00 UTC, and again once main moves past it | grouped npm / docker / actions / pip PRs (incl. critical `@actual-app/api` + scraper); safe patch/minor PRs auto-merge via `dependabot-auto-merge.yml`, except pip, which waits for a human | dep PRs |
 | 2 | Gate | `pr.yml` | PR + push to `main` | 8 required checks + `CI Pass` aggregator | green merge |
-| 3 | Release PR | `release-please.yml` → `release-please` | push to `main` | create/update Release PR (version + CHANGELOG) | Release PR |
+| 3 | Release PR | `release-please.yml` → `release-please` | push to `main` | create/update Release PR (version + CHANGELOG + pinned image tags) | Release PR |
 | 3 | Badges | `release-please.yml` → `count-tests` → `update-badge` | push to `main` | run unit + E2E with no gist secret, then check the counts are numbers and push them to the gist | 2 shields badges |
 | 3 | Docs | `docs.yml` → `build`, `deploy` | push to `main` | TypeDoc + `mkdocs build --strict` | Pages deploy |
 | 4 | Tag | `release-please.yml` | merge Release PR | create tag `vX.Y.Z` + GitHub Release | tag + release |
@@ -260,6 +260,9 @@ explicitly.
 
 Both image tags are byte-identical multi-arch manifest lists
 (`linux/amd64`, `linux/arm64`).
+
+No `latest` or floating `vX` / `vX.Y` tag is published. The compose files and
+docs pin `vX.Y.Z`, and each Release PR moves those pins to the new version.
 
 ---
 
