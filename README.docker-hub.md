@@ -26,7 +26,7 @@ docker compose logs -f
 [//]: # (x-release-please-start-version)
 
 ```bash
-docker pull sergienko4/israeli-bank-importer:v1.46.2
+docker pull sergienko4/israeli-bank-importer:v1.46.3
 
 docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
   -v $(pwd)/config.json:/app/config.json:ro \
@@ -35,7 +35,7 @@ docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
   -v $(pwd)/logs:/app/logs \
   -e TZ=Asia/Jerusalem \
   -e SCHEDULE="0 */8 * * *" \
-  sergienko4/israeli-bank-importer:v1.46.2
+  sergienko4/israeli-bank-importer:v1.46.3
 ```
 
 [//]: # (x-release-please-end)

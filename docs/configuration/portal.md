@@ -138,7 +138,7 @@ exactly the permission it needs — only the portal can ever modify your config:
 
 ```yaml
 portal:
-  image: sergienko4/israeli-bank-importer:v1.46.2  # x-release-please-version
+  image: sergienko4/israeli-bank-importer:v1.46.3  # x-release-please-version
   container_name: israeli-bank-portal
   restart: unless-stopped
   cap_drop:

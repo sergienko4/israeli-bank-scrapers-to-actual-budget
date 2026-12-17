@@ -26,7 +26,7 @@ Edit `config.json` with your bank credentials. See [Quick Start](https://github.
 
 [//]: # (x-release-please-start-version)
 
-In **Container Manager** → **Registry** → search `sergienko4/israeli-bank-importer` → **Download** → choose the newest version tag, for example `v1.46.2`. Images are tagged only by version; there is no `latest` tag.
+In **Container Manager** → **Registry** → search `sergienko4/israeli-bank-importer` → **Download** → choose the newest version tag, for example `v1.46.3`. Images are tagged only by version; there is no `latest` tag.
 
 [//]: # (x-release-please-end)
 
@@ -43,7 +43,7 @@ Container Manager's single-container wizard cannot block privilege escalation, s
 ```yaml
 services:
   importer:
-    image: sergienko4/israeli-bank-importer:v1.46.2  # x-release-please-version
+    image: sergienko4/israeli-bank-importer:v1.46.3  # x-release-please-version
     container_name: israeli-bank-importer
     restart: unless-stopped
     cap_drop:
