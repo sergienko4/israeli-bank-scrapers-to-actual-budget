@@ -7,7 +7,7 @@ Use this when you already have Actual Budget running elsewhere (different host, 
 [//]: # (x-release-please-start-version)
 
 ```bash
-docker pull sergienko4/israeli-bank-importer:v1.46.3
+docker pull sergienko4/israeli-bank-importer:v1.46.4
 ```
 
 [//]: # (x-release-please-end)
@@ -26,7 +26,7 @@ Images are tagged only by version, with no `latest` tag. To update, pull the new
       -v $(pwd)/logs:/app/logs \
       -e TZ=Asia/Jerusalem \
       -e SCHEDULE="0 */8 * * *" \
-      sergienko4/israeli-bank-importer:v1.46.3
+      sergienko4/israeli-bank-importer:v1.46.4
     ```
 
 === "Windows (PowerShell)"
@@ -39,7 +39,7 @@ Images are tagged only by version, with no `latest` tag. To update, pull the new
       -v "${PWD}\logs:/app/logs" `
       -e TZ=Asia/Jerusalem `
       -e SCHEDULE="0 */8 * * *" `
-      sergienko4/israeli-bank-importer:v1.46.3
+      sergienko4/israeli-bank-importer:v1.46.4
     ```
 
 [//]: # (x-release-please-end)
@@ -66,7 +66,7 @@ docker run -d \
   -v $(pwd)/logs:/app/logs \
   -e TZ=Asia/Jerusalem \
   -e SCHEDULE="0 */8 * * *" \
-  sergienko4/israeli-bank-importer:v1.46.3
+  sergienko4/israeli-bank-importer:v1.46.4
 ```
 
 [//]: # (x-release-please-end)

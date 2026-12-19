@@ -88,7 +88,7 @@ The importer's image is pinned to a release tag. Images are tagged only by versi
       -v $(pwd)/logs:/app/logs \
       -e TZ=Asia/Jerusalem \
       -e SCHEDULE="0 */8 * * *" \
-      sergienko4/israeli-bank-importer:v1.46.3
+      sergienko4/israeli-bank-importer:v1.46.4
     ```
 
 === "Windows (PowerShell)"
@@ -102,7 +102,7 @@ The importer's image is pinned to a release tag. Images are tagged only by versi
       -v "${PWD}\logs:/app/logs" `
       -e TZ=Asia/Jerusalem `
       -e SCHEDULE="0 */8 * * *" `
-      sergienko4/israeli-bank-importer:v1.46.3
+      sergienko4/israeli-bank-importer:v1.46.4
     ```
 
 [//]: # (x-release-please-end)
