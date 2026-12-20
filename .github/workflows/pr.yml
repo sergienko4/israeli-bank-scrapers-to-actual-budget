@@ -241,7 +241,7 @@ jobs:
           name: coverage-report
           path: coverage/
       - if: steps.creds.outputs.configured == 'true'
-        uses: SonarSource/sonarqube-scan-action@v8
+        uses: SonarSource/sonarqube-scan-action@v9
         with:
           args: |
             -Dsonar.organization=${{ env.SONAR_ORG }}
