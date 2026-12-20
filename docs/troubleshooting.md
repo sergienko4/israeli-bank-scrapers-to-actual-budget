@@ -186,7 +186,7 @@ which shows how to go back to the previous save or keep the new one.
 docker run --rm --cap-drop ALL --security-opt no-new-privileges:true `
   -v "C:\path\to\config.json:/app/config.json:ro" `
   -v "C:\path\to\data:/app/data" `
-  sergienko4/israeli-bank-importer:v1.46.4
+  sergienko4/israeli-bank-importer:v1.46.5
 ```
 
 [//]: # (x-release-please-end)

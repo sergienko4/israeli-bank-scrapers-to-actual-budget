@@ -199,7 +199,7 @@ If a security vulnerability is discovered in a released version:
     [//]: # (x-release-please-start-version)
 
     ```bash
-    docker pull sergienko4/israeli-bank-importer:v1.46.4
+    docker pull sergienko4/israeli-bank-importer:v1.46.5
     ```
 
     [//]: # (x-release-please-end)

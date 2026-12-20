@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.46.5](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/compare/v1.46.4...v1.46.5) (2026-12-20)
+
+
+### Fixed
+
+* **deps:** bump @fastify/cookie from 11.1.5 to 11.1.6 ([#1073](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1073)) ([078493e](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/078493e14c3fb1f11e4a3f9384975437ad2ea2de))
+
 ## [1.46.4](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/compare/v1.46.3...v1.46.4) (2026-12-19)
 
 
