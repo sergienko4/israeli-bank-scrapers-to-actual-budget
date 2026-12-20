@@ -49,7 +49,7 @@ To read the scraper's own narration, opt in for one throwaway container:
 docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
   -e PRETTY_LOGS=true \
   -e LOG_LEVEL=debug \
-  sergienko4/israeli-bank-importer:v1.46.4
+  sergienko4/israeli-bank-importer:v1.46.5
 ```
 
 [//]: # (x-release-please-end)
