@@ -37,7 +37,7 @@ services:
       - actual-data:/data
 
   importer:
-    image: sergienko4/israeli-bank-importer:v1.46.5  # x-release-please-version
+    image: sergienko4/israeli-bank-importer:v1.46.6  # x-release-please-version
     container_name: israeli-bank-importer
     restart: unless-stopped
     depends_on:
@@ -102,7 +102,7 @@ services:
   # dedicated network's CIDR) — never a hop count such as 1. See
   # docs/configuration/portal.md for a complete Caddy + network example.
   # portal:
-  #   image: sergienko4/israeli-bank-importer:v1.46.5  # x-release-please-version
+  #   image: sergienko4/israeli-bank-importer:v1.46.6  # x-release-please-version
   #   container_name: israeli-bank-portal
   #   restart: unless-stopped
   #   cap_drop:

@@ -29,7 +29,7 @@ spec:
             runAsGroup: 1000
           containers:
             - name: importer
-              image: sergienko4/israeli-bank-importer:v1.46.5  # x-release-please-version
+              image: sergienko4/israeli-bank-importer:v1.46.6  # x-release-please-version
               imagePullPolicy: IfNotPresent
               securityContext:
                 allowPrivilegeEscalation: false
@@ -101,7 +101,7 @@ spec:
         runAsGroup: 1000
       containers:
         - name: importer
-          image: sergienko4/israeli-bank-importer:v1.46.5  # x-release-please-version
+          image: sergienko4/israeli-bank-importer:v1.46.6  # x-release-please-version
           env:
             - name: TZ
               value: Asia/Jerusalem
