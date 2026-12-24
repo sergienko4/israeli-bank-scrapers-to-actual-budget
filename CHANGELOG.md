@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.46.7](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/compare/v1.46.6...v1.46.7) (2026-12-24)
+
+
+### Fixed
+
+* **deps:** bump cron-parser from 5.10.7 to 5.11.0 ([#1086](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1086)) ([f721560](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/f72156057ef6f08f5a616b37d7ceb07a84311c4d))
+
 ## [1.46.6](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/compare/v1.46.5...v1.46.6) (2026-12-20)
 
 
