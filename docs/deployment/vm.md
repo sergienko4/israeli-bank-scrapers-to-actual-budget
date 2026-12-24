@@ -62,7 +62,7 @@ services:
     # ... existing config ...
 
   importer:
-    image: sergienko4/israeli-bank-importer:v1.46.7  # x-release-please-version
+    image: sergienko4/israeli-bank-importer:v1.46.8  # x-release-please-version
     container_name: israeli-bank-importer
     restart: unless-stopped
     cap_drop:
