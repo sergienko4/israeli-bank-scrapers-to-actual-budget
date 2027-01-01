@@ -51,14 +51,17 @@ name: Lockfile refresh
 # anything is committed. The weekly and dispatched runs also
 # drop overrides that no longer change a single locked version. A floor that
 # is younger than the release-age window, leaves the locked line or keeps a
-# `>=` override, and an advisory no floor can clear, route the pull request
-# to a human instead.
+# `>=` override routes the pull request to a human instead. An advisory no
+# floor can clear does not: it changes no file, main already has it, and the
+# pull request's audit gate fails one the refresh itself would add (ADR-0006).
 #
 # ADVISORY WATCH: the `advisory` job audits main every four hours, so an
 # advisory published mid-week is remediated within hours instead of on
 # Thursday. On that trigger the refresh runs only when main's audit is red,
-# and the job keeps one "Unresolved dependency advisories" issue open while
-# any advisory has no floor or a floor waits for a maintainer.
+# and opens a pull request only when it clears an advisory main has; routine
+# pins wait for the weekly run. The job keeps one "Unresolved dependency
+# advisories" issue open while any advisory has no floor or a floor waits for
+# a maintainer.
 #
 # This supersedes the retired `dependency-check.yml`, whose two recorded
 # failure modes are addressed rather than inherited:
@@ -73,14 +76,13 @@ name: Lockfile refresh
 # green refresh lands without a human click. Every required check on main
 # still gates it — auto-merge only removes the click, never a gate. Five cases
 # stay with a human: a refresh that crosses a major (labelled, never armed),
-# one whose floor needs review or that leaves an advisory unresolved
-# (labelled, never armed), one whose audit fix took a release younger than
-# the release-age window (labelled, never armed), one whose branch is not
-# proven push-locked by the "Restrict updates" ruleset (labelled, never armed,
-# run red) and one whose CI fails. Each stays
-# open until a later run supersedes it: the next weekly run, a four-hourly
-# run that produces a different change, or the first push to main that leaves
-# it behind (the `behind` job below). A refresh whose
+# one whose floor needs review (labelled, never armed), one whose audit fix
+# took a release younger than the release-age window (labelled, never armed),
+# one whose branch is not proven push-locked by the "Restrict updates" ruleset
+# (labelled, never armed, run red) and one whose CI fails. Each stays open
+# until a later run supersedes it: the next weekly run, a four-hourly run that
+# clears an advisory main has with a different change, or the first push to
+# main that leaves it behind (the `behind` job below). A refresh whose
 # branch moves after it was opened joins them, best effort:
 # lockfile-refresh-guard.yml withdraws auto-merge and labels it, but reacts
 # after the push. The preventive control is the "Restrict updates" ruleset in
@@ -96,8 +98,9 @@ on:
     - cron: '0 5 * * 4'
     # Every four hours, off the hour to dodge the top-of-hour scheduler
     # backlog. Only the `advisory` job does real work on this trigger unless
-    # main's audit is red (ADR-0003). The `refresh` gate and the idempotency
-    # step below match this exact string, so change all three together.
+    # main's audit is red (ADR-0003). The `refresh` gate and the two steps
+    # that decide whether to open its pull request match this exact string,
+    # so change all four together.
     - cron: '23 */4 * * *'
   workflow_dispatch:
   # Main moved. The ruleset requires a branch to be strictly up to date with
@@ -416,9 +419,10 @@ jobs:
       #
       # This step is best-effort and never fails the job. The authoritative
       # gate stays `npm run audit` (config/check-audit.mjs with
-      # config/audit-policy.mjs) on the pull request's own CI. An advisory left
-      # unfixed here fails that gate, so auto-merge never lands it. Advisories
-      # outside every parent's range are the floor step's job, below.
+      # config/audit-policy.mjs) on the pull request's own CI. It fails only an
+      # advisory main does not already have (ADR-0006), so one left unfixed
+      # here never holds back the pins that did move. Advisories outside every
+      # parent's range are the floor step's job, below.
       #
       # If a fix needs package.json, both files are put back to their state
       # before it. Restoring only package.json would leave the lockfile's
@@ -520,8 +524,9 @@ jobs:
       # floor. Every npm call goes
       # through the CLI's allow-list, so no install, `ci`, `exec` or `npx` can
       # run. `requires_review` is true when a floor is fresh, leaves its
-      # locked line or keeps a `>=` override, or an advisory has no floor at
-      # all; the pull request step then labels instead of arming. Regenerating
+      # locked line or keeps a `>=` override; the pull request step then
+      # labels instead of arming. An advisory with no floor does not set it,
+      # since there is no edit to review (ADR-0006). Regenerating
       # the floored packages can also move a pin the pins step held below the
       # release the committed lockfile locked; the floors are kept, since each
       # closes an advisory, but `requires_review` is then true as well, as it
@@ -709,8 +714,48 @@ jobs:
             -m "Opened by the lockfile-refresh workflow (run ${GITHUB_RUN_ID})." \
             -m 'Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>'
 
-      # Four-hourly runs only. While main stays red — a fresh floor waiting
-      # out its review, or CI still running on the last refresh — every run
+      # Four-hourly runs only. This trigger exists to clear an advisory main
+      # has, so a refresh that clears none opens nothing and its pins wait for
+      # the weekly run. Otherwise an advisory with no fix would open and arm
+      # one every few hours, and each merge leaves every other open pull
+      # request behind main.
+      #
+      # The pull request audit gate answers this with the trees swapped
+      # (ADR-0006): judged against the refreshed tree as its base, main's own
+      # files fail (exit 1) exactly when they carry an advisory the refresh
+      # does not. Its messages would then name the wrong tree, so they are
+      # printed only when npm gave no report. The refresh is not opened then
+      # either: the next run is four hours away. Reads only the registry; no
+      # token.
+      - name: Check the refresh clears an advisory main has
+        id: clears
+        if: >-
+          steps.diff.outputs.changed == 'true'
+          && github.event.schedule == '23 */4 * * *'
+        run: |
+          set -euo pipefail
+          main_tree="${RUNNER_TEMP}/main-tree"
+          log="${RUNNER_TEMP}/clears.log"
+          mkdir "${main_tree}"
+          cp "${RUNNER_TEMP}/package.before.json" "${main_tree}/package.json"
+          cp "${RUNNER_TEMP}/before.json" "${main_tree}/package-lock.json"
+          status=0
+          (cd "${main_tree}" && node "${GITHUB_WORKSPACE}/config/check-audit.mjs" --base "${GITHUB_WORKSPACE}") \
+            > "${log}" 2>&1 || status=$?
+          cleared=false
+          case "${status}" in
+            0) echo '::notice::This refresh clears no advisory main has; its pins wait for the weekly run.' ;;
+            1) cleared=true ;;
+            *)
+              cat "${log}"
+              echo "::warning::Could not tell whether this refresh clears an advisory main has (audit exit ${status}); opening nothing until the next run."
+              ;;
+          esac
+          echo "cleared=${cleared}" >> "${GITHUB_OUTPUT}"
+
+      # Four-hourly runs only. A refresh the step above ruled out is skipped
+      # before any read. While main stays red — a fresh floor waiting out its
+      # review, or CI still running on the last refresh — every run
       # regenerates the same commit, and opening it again would close and
       # replace an identical pull request every four hours. An open refresh
       # is kept when it carries byte-identical package.json and lockfile blobs,
@@ -729,11 +774,16 @@ jobs:
           && github.event.schedule == '23 */4 * * *'
         env:
           GH_TOKEN: ${{ github.token }}
+          CLEARED: ${{ steps.clears.outputs.cleared }}
           MAJORS: ${{ steps.summary.outputs.majors }}
           REQUIRES_REVIEW: ${{ steps.floors.outputs.requires_review }}
           UNGATED_FIX: ${{ steps.audit_fix.outputs.ungated_fix }}
         run: |
           set -euo pipefail
+          if [ "${CLEARED}" != true ]; then
+            echo 'skip=true' >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
           manifest_blob="$(git rev-parse HEAD:package.json)"
           lock_blob="$(git rev-parse HEAD:package-lock.json)"
           want="package-lock.json=${lock_blob} package.json=${manifest_blob}"
@@ -892,12 +942,12 @@ jobs:
           fi
 
           # A floor younger than the release-age window, outside its locked
-          # line or keeping a `>=` override, or an advisory no floor could
-          # clear, is a reviewed change too (ADR-0003). The body says which;
-          # the label routes it.
+          # line, keeping a `>=` override or moving a held pin back is a
+          # reviewed change too (ADR-0003). The body says which; the label
+          # routes it.
           if [ "${REQUIRES_REVIEW}" = true ]; then
             label_for_review
-            echo "::notice::An override floor needs review or an advisory is unresolved; #${number} is labelled needs-manual-review and not armed."
+            echo "::notice::An override floor needs review; #${number} is labelled needs-manual-review and not armed."
             exit 0
           fi
 

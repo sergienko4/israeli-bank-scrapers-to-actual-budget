@@ -187,7 +187,7 @@ describe('summarize-refresh CLI', () => {
         reason: 'dependent-excludes-floor',
         detail: 'typedoc@0.28.20 declares ^10.2.5 but resolves minimatch@11.0.10',
       }],
-      requiresReview: true,
+      requiresReview: false,
     });
 
     const run = runCli([lockfile, lockfile, '--floors', plan]);

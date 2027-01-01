@@ -232,6 +232,7 @@ interface IStepRun {
   readonly ghCalls: readonly string[];
   readonly nodeCalls: readonly string[];
   readonly gitCalls: readonly string[];
+  readonly stdout: string;
   readonly stepSummary: string;
   readonly temp: string;
 }
@@ -499,6 +500,7 @@ function runStep(step: IStep, options: IRunOptions): IStepRun {
     ghCalls: callsLogged('gh'),
     nodeCalls: callsLogged('node'),
     gitCalls: callsLogged('git'),
+    stdout: result.stdout,
     stepSummary: readFileSync(summaryFile, 'utf8'),
     temp,
   };
@@ -806,7 +808,9 @@ describe('lockfile refresh four-hourly advisory watch', () => {
     expect(refresh?.needs).toEqual(['behind', 'advisory']);
     expect(refresh?.if).toContain('!cancelled()');
     expect(refresh?.if).toContain(`(github.event.schedule != '${WATCH}' || needs.advisory.outputs.red == 'true')`);
-    expect(stepOf(REFRESH, 'refresh', 'same').if).toContain(`github.event.schedule == '${WATCH}'`);
+    for (const id of ['clears', 'same']) {
+      expect(stepOf(REFRESH, 'refresh', id).if).toContain(`github.event.schedule == '${WATCH}'`);
+    }
   });
 
   it('runs the advisory job with the workflow token only, and only for the issue', () => {
@@ -904,7 +908,7 @@ describe.skipIf(!CAN_RUN)('lockfile refresh advisory issue', () => {
   const step = stepOf(REFRESH, 'advisory', 'issue');
   const listPath = `repos/${REPO}/issues?state=open&labels=blocked-by-advisory&per_page=100`;
   const tracking = { number: 9, title: 'Unresolved dependency advisories', user: { login: 'github-actions[bot]' } };
-  const rejected = { floors: [], rejections: [{ package: 'foo', reason: 'no-fixed-release', ghsas: ['GHSA-x'] }] };
+  const rejected = { floors: [], rejections: [{ package: 'foo', reason: 'no-fixed-release', ghsas: ['GHSA-x'] }], requiresReview: false };
   const writes = (calls: readonly string[]): string[] => calls.filter((call) => /^(api -X|label create)/.test(call));
 
   it('closes the tracking issue once main audits clean', () => {
@@ -1265,7 +1269,7 @@ describe.skipIf(!CAN_RUN)('lockfile refresh override floors', () => {
   it.each([
     ['an in-line floor', { floors: [floor], rejections: [], requiresReview: false }, 'true', 'true', 'false'],
     ['a fresh floor', { floors: [{ ...floor, kind: 'fresh' }], rejections: [], requiresReview: true }, 'true', 'true', 'true'],
-    ['only a rejection', { floors: [], rejections: [{ package: 'foo', reason: 'x', ghsas: ['G'] }], requiresReview: true }, 'false', 'false', 'true'],
+    ['only a rejection', { floors: [], rejections: [{ package: 'foo', reason: 'x', ghsas: ['G'] }], requiresReview: false }, 'false', 'false', 'false'],
     ['a clean tree', { floors: [], rejections: [], requiresReview: false }, 'true', 'false', 'false'],
   ])('publishes the verdict for %s', (_case, nodeOutput, complete, changed, review) => {
     const run = runStep(step, { env: {}, nodeOutput });
@@ -1537,11 +1541,48 @@ describe.skipIf(!CAN_RUN)('lockfile refresh summary inputs and commit', () => {
   });
 });
 
+describe.skipIf(!CAN_RUN)('lockfile refresh four-hourly purpose', () => {
+  const step = stepOf(REFRESH, 'refresh', 'clears');
+  const tempFiles = { 'package.before.json': { name: 'main-manifest' }, 'before.json': { lockfileVersion: 3 } };
+  const judge = (status: string): IStepRun =>
+    runStep(step, { env: { GITHUB_WORKSPACE: '/workspace', FAKE_NODE_STATUS: status }, nodeText: 'gate output\n', tempFiles });
+
+  it.each([
+    ['clears an advisory main has', '1', 'true'],
+    ['clears no advisory main has', '0', 'false'],
+  ])('reports a refresh that %s without the gate output, which names the wrong tree', (_case, status, cleared) => {
+    const run = judge(status);
+
+    expect(run.status).toBe(0);
+    expect(run.outputs).toEqual({ cleared });
+    expect(run.stdout).not.toContain('gate output');
+  });
+
+  it('opens nothing and shows the gate output when npm gave no report', () => {
+    const run = judge('2');
+
+    expect(run.status).toBe(0);
+    expect(run.outputs).toEqual({ cleared: 'false' });
+    expect(run.stdout).toContain('gate output');
+    expect(run.stdout).toContain('::warning::');
+  });
+
+  it("audits main's own files with the refreshed tree as their base, holding no token", () => {
+    const mainTree = join(judge('1').temp, 'main-tree');
+
+    expect(callsLogged('node')).toEqual(['/workspace/config/check-audit.mjs --base /workspace']);
+    expect(readFileSync(join(work, 'node-cwd.log'), 'utf8').trim()).toBe(mainTree);
+    expect(JSON.parse(readFileSync(join(mainTree, 'package.json'), 'utf8'))).toEqual(tempFiles['package.before.json']);
+    expect(JSON.parse(readFileSync(join(mainTree, 'package-lock.json'), 'utf8'))).toEqual(tempFiles['before.json']);
+    expect(JSON.stringify(step)).not.toMatch(SECRET_READ);
+  });
+});
+
 describe.skipIf(!CAN_RUN)('lockfile refresh idempotency', () => {
   const step = stepOf(REFRESH, 'refresh', 'same');
   const sha = 'e'.repeat(40);
   const blobs = { FAKE_MANIFEST_BLOB: 'm'.repeat(40), FAKE_LOCK_BLOB: 'l'.repeat(40) };
-  const env = { GH_TOKEN: 'token', MAJORS: '0', REQUIRES_REVIEW: 'false', UNGATED_FIX: 'false', ...blobs };
+  const env = { GH_TOKEN: 'token', CLEARED: 'true', MAJORS: '0', REQUIRES_REVIEW: 'false', UNGATED_FIX: 'false', ...blobs };
   const tree = (manifest: string, lock: string): Record<string, unknown> => ({
     [`repos/${REPO}/git/trees/${sha}`]: {
       tree: [
@@ -1563,6 +1604,17 @@ describe.skipIf(!CAN_RUN)('lockfile refresh idempotency', () => {
     const base = { number: 7, headRefName: 'chore/lockfile-refresh-7', headRefOid: sha, isCrossRepository: false };
     return { ...base, labels: [], autoMergeRequest: { mergeMethod: 'SQUASH' }, ...overrides };
   }
+
+  it.each([
+    ['clears no advisory main has', 'false'],
+    ['was never judged', ''],
+  ])('opens nothing, without reading a pull request, when the refresh %s', (_case, cleared) => {
+    const run = runStep(step, { env: { ...env, CLEARED: cleared }, prList: [] });
+
+    expect(run.status).toBe(0);
+    expect(run.outputs).toEqual({ skip: 'true' });
+    expect(run.ghCalls).toEqual([]);
+  });
 
   it('opens nothing when an up-to-date refresh carries the same files and review state', () => {
     const run = runStep(step, { env, gh: { ...identical, ...upToDate }, prList: [open()] });

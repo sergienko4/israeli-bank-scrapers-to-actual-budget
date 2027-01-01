@@ -173,7 +173,7 @@ describe('planOverrideFloors: spec fixtures', () => {
 
     expect(plan.floors).toEqual([]);
     expect(plan.rejections).toEqual([{ package: 'pkg', ghsas: expect.any(Array), reason }]);
-    expect(plan.requiresReview).toBe(true);
+    expect(plan.requiresReview).toBe(false);
   });
 });
 
@@ -208,6 +208,23 @@ describe('planOverrideFloors: edge cases', () => {
     expect(plan.floors).toMatchObject([{ package: 're2js', floor: '^2.8.7', kind: 'in-line' }]);
     expect(plan.rejections).toEqual([]);
     expect(plan.requiresReview).toBe(false);
+  });
+
+  it('still sends a held floor to review when it comes with a rejection', () => {
+    const held = plannerInput({ name: 'held', times: { '1.2.3': OLD, '1.2.4': '2026-10-28T04:07:00Z' } });
+    const unfixed = plannerInput({ name: 'unfixed', ranges: ['*'] });
+
+    const plan = planOverrideFloors({
+      ...held,
+      violations: [...held.violations, ...unfixed.violations],
+      advisories: [...held.advisories, ...unfixed.advisories],
+      lockPackages: { ...held.lockPackages, ...unfixed.lockPackages },
+      publishTimes: { ...held.publishTimes, ...unfixed.publishTimes },
+    });
+
+    expect(plan.floors).toMatchObject([{ package: 'held', kind: 'fresh' }]);
+    expect(plan.rejections).toMatchObject([{ package: 'unfixed', reason: 'no-fixed-release' }]);
+    expect(plan.requiresReview).toBe(true);
   });
 
   it('matches a scoped package by both name segments', () => {
