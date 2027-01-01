@@ -119,18 +119,32 @@ export function isReleaseTriggering(title) {
 }
 
 /**
+ * Returns one manifest entry as text, so that two revisions compare by content.
+ *
+ * An override for one parent only is an object (`"typedoc": { "minimatch": … }`),
+ * and two parsed objects are never equal. The text keeps the order of the nested
+ * entries, because npm applies the first one that matches.
+ *
+ * @param {unknown} value A version range or a nested override; `undefined` when absent.
+ * @returns {string | undefined} The range as it is, a nested override as JSON.
+ */
+function entryText(value) {
+  return typeof value === 'object' ? JSON.stringify(value) : value;
+}
+
+/**
  * Compares one manifest field across two `package.json` revisions.
  *
  * @param {string} field The manifest field to compare.
- * @param {Record<string, string>} before The field contents on the base branch.
- * @param {Record<string, string>} after The field contents on the head branch.
+ * @param {Record<string, unknown>} before The field contents on the base branch.
+ * @param {Record<string, unknown>} after The field contents on the head branch.
  * @returns {Array<{ field: string, name: string, from: string | undefined, to: string | undefined }>} One entry per added, removed or re-ranged package.
  */
 function diffField(field, before, after) {
   const names = new Set([...Object.keys(before), ...Object.keys(after)]);
   return [...names]
-    .filter((name) => before[name] !== after[name])
-    .map((name) => ({ field, name, from: before[name], to: after[name] }));
+    .map((name) => ({ field, name, from: entryText(before[name]), to: entryText(after[name]) }))
+    .filter((change) => change.from !== change.to);
 }
 
 /**

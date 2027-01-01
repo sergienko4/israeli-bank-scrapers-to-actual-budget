@@ -100,6 +100,38 @@ describe('findShippedDependencyChanges', () => {
     ]);
   });
 
+  it('ignores a nested override that did not change', () => {
+    const manifest = { overrides: { typedoc: { minimatch: '^11.0.28' } } };
+    expect(findShippedDependencyChanges(manifest, structuredClone(manifest))).toEqual([]);
+  });
+
+  it('reports a changed nested override as readable text', () => {
+    const changes = findShippedDependencyChanges(
+      { overrides: { typedoc: { minimatch: '^10.2.5' } } },
+      { overrides: { typedoc: { minimatch: '^11.0.28' } } },
+    );
+    const [from, to] = ['{"minimatch":"^10.2.5"}', '{"minimatch":"^11.0.28"}'];
+    expect(changes).toEqual([{ field: 'overrides', name: 'typedoc', from, to }]);
+  });
+
+  it('reports an empty nested override, whose version npm takes from the name', () => {
+    const changes = findShippedDependencyChanges(
+      { overrides: {} },
+      { overrides: { 'minimatch@11.0.28': {} } },
+    );
+    expect(changes).toEqual([
+      { field: 'overrides', name: 'minimatch@11.0.28', from: undefined, to: '{}' },
+    ]);
+  });
+
+  it('reports a new order of nested overrides, because npm applies the first match', () => {
+    const changes = findShippedDependencyChanges(
+      { overrides: { typedoc: { 'minimatch@^10': '^10.2.6', minimatch: '^11.0.28' } } },
+      { overrides: { typedoc: { minimatch: '^11.0.28', 'minimatch@^10': '^10.2.6' } } },
+    );
+    expect(changes.map((change) => change.name)).toEqual(['typedoc']);
+  });
+
   it('ignores devDependencies, which never reach the image', () => {
     const changes = findShippedDependencyChanges(
       { devDependencies: { vitest: '^4.0.0' } },

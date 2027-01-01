@@ -147,13 +147,14 @@ every such extension visible on every audit run.
 | Let production entries auto-extend too | A shipped vulnerability must stay a deliberate, dated risk with a 30-day cap. |
 | Ask the registry who blocks the fix | It puts the network into the gate's verdict. The committed lockfile is versioned, reviewed and reproducible. |
 
-> **Amended 2027-01-01.** The `minimatch` override is now in place. The TypeDoc
-> plugin `config/typedoc-minimatch.mjs` gives minimatch 11 a `matchOne` built on
-> its public `match()`, so `npm run docs` works. It changes no file of typedoc,
-> so there is no patch to redo for every release. It is verified with typedoc
-> 0.28.20; if a later release needs more, `npm run docs:check` fails. The last
-> affected copy is gone, and both `minimatch` entries went with it. No acceptance
-> ships today; the rules here apply to the next one.
+> **Amended 2027-01-01.** A `minimatch` override is now in place. It applies to
+> `typedoc` only, so every other package keeps the range it declares. The
+> TypeDoc plugin `config/typedoc-minimatch.mjs` gives minimatch 11 a `matchOne`
+> built on its public `match()`, so `npm run docs` works. It changes no file of
+> typedoc, so there is no patch to redo for every release. It is verified with
+> typedoc 0.28.20; if a later release needs more, `npm run docs:check` fails.
+> The last affected copy is gone, and both `minimatch` entries went with it. No
+> acceptance ships today; the rules here apply to the next one.
 
 ## Consequences
 
