@@ -281,11 +281,15 @@ If a security vulnerability is discovered in a released version:
 
 #### Dependency Security
 
-- ✅ `npm run audit`: **blocking CI check** (fails at MODERATE+). An advisory
-  passes only if it is fixed, or carries an entry in `config/audit-policy.mjs`
-  that states a non-empty `reason` and whose `expires` is a real calendar date
-  still in the future. An entry covering a package that reaches the production
-  tree is an accepted risk rather than a deferral, so it must additionally set
+- ✅ `npm run audit`: **blocking CI check**. A pull request that adds an
+  advisory at MODERATE+ fails it. One `main` already has only warns there,
+  because `main` is audited on its own every four hours (below and
+  [ADR-0006](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0006-block-only-added-advisories.md)).
+  An advisory counts as handled only if it is fixed, or carries an entry in
+  `config/audit-policy.mjs` that states a non-empty `reason` and whose
+  `expires` is a real calendar date still in the future. An entry covering a
+  package that reaches the production tree is an accepted risk rather than a
+  deferral, so it must additionally set
   `productionReachable` and `noUpstreamFix`, carry an `added` date no later
   than today, give an HTTPS `upstream` link to the work being tracked, and
   expire within 30 days of `added`. A development-tree entry may instead set
@@ -330,10 +334,12 @@ If a security vulnerability is discovered in a released version:
   transitive pin gets an `overrides` floor, which is proved to clear it
   before the pull request opens. Aged same-line `^` floors auto-merge; the
   rest, including any raised `>=` override, wait for a human (see
-  [ADR-0003](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0003-automated-override-floors.md))
-- ✅ `npm run audit` runs as blocking CI check (no bypass; exceptions
-  expire, and an opted-in development-tree exception outlives its date only
-  while the committed lockfile blocks the fix)
+  [ADR-0003](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0003-automated-override-floors.md)).
+  An advisory no floor can clear stays in an open issue until `main` audits
+  clean
+- ✅ `npm run audit` blocks a pull request that adds an advisory (no bypass;
+  exceptions expire, and an opted-in development-tree exception outlives its
+  date only while the committed lockfile blocks the fix)
 
 ---
 

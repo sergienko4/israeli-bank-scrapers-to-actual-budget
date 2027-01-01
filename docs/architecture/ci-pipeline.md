@@ -103,17 +103,29 @@ graph LR
 `Audit dependencies` is the last step of `Build & Audit`. Right after `dist`
 is uploaded, the `Mark dist ready` step sets the job's `dist_ready` output.
 `Test & Lint` and `E2E Tests` wait for that output, not for the job result.
-An advisory therefore fails `Build & Audit` and `CI Pass`, and the tests
-still run and report. `SonarCloud Analysis` runs whenever `Test & Lint`
-passes.
+A pull request that adds an advisory therefore fails `Build & Audit` and
+`CI Pass`, and its tests still run and report. `SonarCloud Analysis` runs
+whenever `Test & Lint` passes.
 
-`E2E Tests` receives its secrets only when the whole build passed, audit
-included. A tree with a known advisory never runs next to them. Without
-them the Telegram suites and the Google OAuth smoke skip themselves, so
-on a red audit a green `E2E Tests` covers only the suites that need no
-secret. Re-running the workflow audits again against the live advisory
-database, so `E2E Tests` gets its secrets back only when that audit
-passes. A new push or a rebase works the same way.
+The audit compares the change with the commit it builds on, `HEAD^1`: the
+`main` commit a pull request's merge commit was built on, or the previous
+commit on a push to `main`. Only an advisory the change adds fails the step.
+One the base already has is a warning, because no change in the pull request
+caused it; the `advisory` job of
+[`lockfile-refresh.yml`](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/architecture/ci-pipeline.md#lockfile-refresh-lockfile-refreshyml)
+follows it up on `main`. Rationale and rejected alternatives:
+[ADR-0006](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0006-block-only-added-advisories.md).
+
+`E2E Tests` receives its secrets only when the audit found the tree clean
+(the job's `audit_clean` output). A tree with an advisory that
+`config/audit-policy.mjs` does not accept never runs next to them, including
+one the audit let through because `main` already has it. Without them
+the Telegram suites and the Google OAuth smoke skip themselves, so until
+`main` audits clean a green `E2E Tests` covers only the suites that need no
+secret, and a pull request can merge without the others having run.
+Re-running the workflow audits again against the live advisory database, so
+`E2E Tests` gets its secrets back only when that audit finds nothing. A new
+push or a rebase works the same way.
 
 ## Required check-name preservation
 
@@ -335,42 +347,24 @@ from.
   when the `RELEASE_TOKEN` owner posted it, since anyone can paste the text.
   A meta-render push also dismisses the stale approval, and the run for the
   new head re-decides.
-- **An advisory on the base is labelled, not abandoned.** When the verdict is a
-  failure, the run reads which step failed. The audit step in `pr.yml` is
-  named `Audit dependencies`, in the `Build & Audit` job, so the jobs API
-  reports it by name. It is the job's last step, so a failure earlier in
-  the job skips it and adds no label. If that step failed, the run fetches
-  the pull request's merge-base `package.json` and `package-lock.json`. It
-  audits them with `main`'s trusted `config/check-audit.mjs` and holds no
-  token while doing so. Exit 1 means the merge base is red too, so the
-  failure is most likely inherited from `main` and the pull request is
-  labelled `blocked-by-advisory`. Exit 0 (the merge base audits clean) and
-  exit 2 (npm could not answer) add no label.
-  Triage does not compare advisory sets: a pull request that fixes the
-  base's advisory but adds its own is labelled too. Its rebase then fails on
-  a clean base, which removes the label, so the cost is one nudge. Every
-  verdict first removes the label, best effort, so it never outlives the head
-  it was added for. Any read error skips triage with a warning.
+- **An advisory `main` already has needs no handling here.** The audit gate
+  fails a PR only for an advisory the PR adds. A PR that adds one fails CI
+  like any other red PR and waits for a human.
 
 A strict required-check set keeps an armed PR from merging once `main` moves
 ahead of it. The `rebase-behind` job therefore posts `@dependabot rebase` on
-**one** queued, behind PR per run, oldest first; it waits two hours between
-nudges to the same head and warns after two unanswered nudges. The queue
-holds every armed PR. It also holds every `blocked-by-advisory` PR once
-`main` itself audits clean: the job checks out `main` and runs
-`config/check-audit.mjs` with no token first. A labelled PR that is not
-behind is skipped with a warning to re-run its CI. The label stays on
-through the nudge; the rebased head's verdict clears it. A PR whose
+**one** armed, behind PR per run, oldest first; it waits two hours between
+nudges to the same head and warns after two unanswered nudges. A PR whose
 comparison, head commit or comments cannot be read or parsed is skipped
 with a warning so the rest of the queue still moves. Dependabot's own
 rebase is used instead of the "update branch" button so Dependabot keeps
-ownership of the branch. `RELEASE_TOKEN` is held by the nudge step alone.
+ownership of the branch.
 
 Scope is `dependabot[bot]` PRs only. A `dependency-bump.yml` PR is still a
 human merge. Rationale and rejected alternatives:
-[ADR-0002](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0002-dependency-auto-merge.md); advisory triage and
-recovery:
-[ADR-0003](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0003-automated-override-floors.md).
+[ADR-0002](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0002-dependency-auto-merge.md); the audit
+gate:
+[ADR-0006](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0006-block-only-added-advisories.md).
 
 ## Pinning policy
 
@@ -596,7 +590,8 @@ behind, and every four hours while `main`'s audit is red) it runs
 then a best-effort `npm audit fix --package-lock-only --ignore-scripts`,
 both taking only releases at least three days old,
 then raises any `overrides` floor an advisory needs, and
-opens a PR when anything moved:
+opens a PR when anything moved (on the four-hourly trigger, only when that
+clears an advisory `main` has):
 
 - **Scope is transitive refresh only**, within ranges parents already permit,
   plus `overrides` floors for advisories an exact pin keeps out of reach.
@@ -676,10 +671,11 @@ opens a PR when anything moved:
     refresh that changes `overrides` is titled
     `fix(deps): raise override floors for <GHSAs>`, so it releases. It arms
     only when every floor is an aged same-line release that does not keep a
-    `>=` override, no advisory is left without one and no held pin moved
-    back. Any other result is
-    labelled `needs-manual-review`. An advisory still unfixed after this step
-    fails the PR's own `npm run audit` gate.
+    `>=` override and no held pin moved back. Any other result is
+    labelled `needs-manual-review`. An advisory no floor could clear does not
+    hold the refresh: a rejected floor leaves nothing in it to review, and the
+    PR's own audit gate fails only for an advisory `main` does not have
+    (ADR-0006).
 
 - **An orphaned `allowScripts` pin is dropped, never rotated.** When
   `npm update` moves a package to a release without an install script, its
@@ -720,6 +716,12 @@ opens a PR when anything moved:
   closes the issue once `main` audits clean. The job holds the
   workflow token with `issues: write` only; its audit and planner steps hold
   no token.
+- **The four-hourly run opens only what clears an advisory.** It runs
+  `config/check-audit.mjs` on `main`'s files with the refreshed tree as the
+  base. When `main` has no advisory that the refresh lacks, it opens nothing,
+  and the other moved pins wait for the weekly run. Without that check, for as
+  long as an advisory has no fix, each run that found a newly aged pin would
+  open and arm a PR, and every merge puts the other open PRs behind.
 - **The four-hourly run opens each change once.** While `main` stays red,
   each run computes the same change. The run opens nothing when an open
   refresh PR already carries byte-identical `package.json` and
@@ -792,9 +794,11 @@ registry can restore the hash (the Lockfile refresh's `npm update` does).
 Rationale and rejected alternatives:
 [ADR-0001](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0001-scheduled-lockfile-refresh.md). The
 auto-merge decision is recorded in
-[ADR-0002](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0002-dependency-auto-merge.md), and the override floors, prune and
+[ADR-0002](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0002-dependency-auto-merge.md), the override floors, prune and
 advisory watch in
-[ADR-0003](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0003-automated-override-floors.md).
+[ADR-0003](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0003-automated-override-floors.md), and
+the audit gate and the four-hourly condition in
+[ADR-0006](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0006-block-only-added-advisories.md).
 
 ## Lockfile refresh guard
 

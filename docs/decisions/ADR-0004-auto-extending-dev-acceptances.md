@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-06
+- **Amended:** 2027-01-01 (Decisions 3 and 5, Consequences and verification)
 - **Deciders:** Repository maintainer
 - **Amends:** [ADR-0003](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0003-automated-override-floors.md)
 
@@ -93,6 +94,13 @@ every such extension visible on every audit run.
    key that only `resolveAutoExtensions` writes, so a `blockers` field typed
    into the policy file cannot vouch for an entry.
 
+    > **Amended 2027-01-01.** On a pull request the gate fails only for an
+    > advisory the change adds, so an entry that lapsed on `main` warns there
+    > instead. The four-hourly audit of `main` still fails on it. A pull
+    > request that removes the last blocker of an extended entry still fails,
+    > because its base accepts the advisory and it does not. See
+    > [ADR-0006](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0006-block-only-added-advisories.md).
+
 4. **One entry point.** `classifyCommittedAudit(audit, lockPackages)` resolves
    the blockers and classifies the audit in one call. `config/check-audit.mjs`
    and `scripts/plan-override-floors.mjs` both pass the committed lockfile, so
@@ -106,6 +114,10 @@ every such extension visible on every audit run.
    advisory `npm audit` no longer reports at any severity. Every workflow reads
    only the gate's exit code (ADR-0003, Decision 1), so a warning never changes
    a verdict.
+
+    > **Amended 2027-01-01.** `pr.yml` also reads the gate's `audit_clean`
+    > output, which decides whether `E2E Tests` receives its secrets
+    > (ADR-0006). A warning still changes no verdict.
 
 6. **The shipped data is tested, not only the rules.** The unit suite pins the
    list of opted-in entries, so opting another entry in, or moving its
@@ -177,6 +189,11 @@ every such extension visible on every audit run.
 - The warnings add lines to the audit step's log and annotations to the run
   summary, and change no workflow's behaviour.
 
+> **Amended 2027-01-01.** Where a point above says the gate fails, it now
+> means the strict audit of `main`, and a pull request that itself removes an
+> entry's last blocker. Any other pull request only warns about an entry that
+> lapsed on `main` (ADR-0006).
+
 ## Post-merge verification
 
 These depend on the calendar and on upstream releases. Check each one and
@@ -197,3 +214,8 @@ record the result here.
    warns that the entries are no longer reported. If, after 2027-01-29, a
    `minimatch` 10 copy lingers although nothing blocks the fix, the gate
    fails with `… and none does`; `npm update minimatch` or a floor clears it.
+
+    > **Amended 2027-01-01.** Removing the entries while a 10.x copy remains
+    > now turns only the four-hourly audit of `main` red; the pull request
+    > that removes them just warns (ADR-0006). The bump and the removal still
+    > belong in one pull request, because of the shipped-data test.
