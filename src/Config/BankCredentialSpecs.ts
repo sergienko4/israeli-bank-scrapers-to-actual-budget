@@ -38,4 +38,4 @@ function buildCredentialSpecs(): Readonly<Record<string, ICredentialSpec>> {
 }
 
 /** Frozen credential spec map keyed by lowercased bank id. */
-export const CREDENTIAL_SPECS: Readonly<Record<string, ICredentialSpec>> = buildCredentialSpecs();
+export const CREDENTIAL_SPECS = buildCredentialSpecs();

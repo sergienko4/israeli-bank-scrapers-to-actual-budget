@@ -36,7 +36,7 @@ export function filterByPayees(
   if (!watchPayees?.length) return transactions;
   const lowerPayees = watchPayees.map(payee => payee.toLowerCase());
   return transactions.filter(transaction =>
-    matchesAnyPayee(transaction.imported_payee, lowerPayees)
+    matchesAnyPayee(transaction.imported_payee ?? '', lowerPayees)
   );
 }
 
@@ -45,7 +45,7 @@ export function filterByPayees(
  * @param lowerPayees lower-cased watched payee substrings.
  * @returns true when any watched payee appears in the description. */
 export function matchesAnyPayee(description: string, lowerPayees: string[]): boolean {
-  const lowerDescription = (description || '').toLowerCase();
+  const lowerDescription = description.toLowerCase();
   return lowerPayees.some(payee => lowerDescription.includes(payee));
 }
 

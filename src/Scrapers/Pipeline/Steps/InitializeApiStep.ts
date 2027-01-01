@@ -65,7 +65,7 @@ export default function createInitializeApiStep(
  */
 function toError(err: globalThis.Error | string): Error {
   if (err instanceof Error) return err;
-  const message: string = err;
+  const message = err;
   return new Error(message);
 }
 

@@ -122,7 +122,7 @@ export function spawnImport(extraEnv: Record<string, string> = {}): Promise<numb
     const startTime = new Date();
     getLogger().info(`\n⏰ ${startTime.toISOString()}: Starting import...`);
     const env = buildChildEnv(extraEnv);
-    const child: ChildProcess = spawn(
+    const child = spawn(
       process.execPath, [resolveChildEntry()], { stdio: 'inherit', env }
     );
     attachChildListeners(child, startTime, resolve);

@@ -132,10 +132,10 @@ export default class AccountResolver {
    * @returns Procedure wrapping the created IActualAccount, or failure.
    */
   private static mapCreatedAccount(
-    created: Awaited<ReturnType<(typeof api)['createAccount']>>, accountLabel: string,
+    created: string | IActualAccount | undefined, accountLabel: string,
   ): Procedure<IActualAccount> {
     if (!created) return fail('account creation returned empty', { status: 'account-not-found' });
     if (typeof created === 'string') return succeed({ id: created, name: accountLabel });
-    return succeed(created as IActualAccount);
+    return succeed(created);
   }
 }

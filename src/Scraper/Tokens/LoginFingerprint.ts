@@ -55,7 +55,7 @@ function rawFieldOf(bankConfig: IBankConfig, field: string): string {
   const direct: unknown = bankConfig[field as keyof IBankConfig];
   if (typeof direct === 'string' && direct !== '') return direct;
   const alias = Object.hasOwn(FIELD_ALIASES, field) ? FIELD_ALIASES[field] : undefined;
-  const fallback: unknown = alias === undefined ? undefined : bankConfig[alias];
+  const fallback = alias === undefined ? undefined : bankConfig[alias];
   return typeof fallback === 'string' ? fallback : '';
 }
 

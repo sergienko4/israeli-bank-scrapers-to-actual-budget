@@ -44,7 +44,7 @@ export interface IRunMutator {
  * @returns Frozen IRunMutator instance.
  */
 export function createMutator(): IRunMutator {
-  let metrics: IMetricsAcc = MetricsReducer.EMPTY;
+  let metrics = MetricsReducer.EMPTY;
   const quarantine: IBankQuarantineEntry[] = [];
   return Object.freeze({
     /**

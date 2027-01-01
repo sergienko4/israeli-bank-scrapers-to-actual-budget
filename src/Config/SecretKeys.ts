@@ -13,6 +13,6 @@
 import { deriveSecretKeys } from './ConfigManifest.js';
 
 /** Config key names whose string values are secrets (manifest-derived). */
-const SECRET_KEYS: readonly string[] = deriveSecretKeys();
+const SECRET_KEYS = deriveSecretKeys();
 
 export default SECRET_KEYS;
