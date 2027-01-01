@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2027-01-01
+- **Amended:** 2027-01-01 (Alternatives considered and verification)
 - **Deciders:** Repository maintainer
 - **Amends:** [ADR-0002](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0002-dependency-auto-merge.md),
   [ADR-0003](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0003-automated-override-floors.md),
@@ -139,6 +140,17 @@ carries on `main`, where they can be fixed.
 | Read the base from the event's `pull_request.base.sha` | It can lag the `main` commit the merge commit was built on, and the gate would then blame the pull request for a change on `main`. |
 | Keep the label and widen the recovery | Recovery needs a clean `main`, which is what an advisory without an installable fix prevents. |
 
+> **Amended 2027-01-01.** `glob` 15 is now forced with an override after all, in
+> its own reviewed pull request. It is not there to unblock pull requests, which
+> Decision 1 already does. It clears the advisory itself, and
+> `GHSA-w4g8-mp59-hhc3` with it. Crossing the declared range is harmless here:
+> `@fastify/static` calls `glob` only under `wildcard: false`, which the Portal
+> does not set, and upstream moved to `^15.0.0` without a code change
+> (fastify/fastify-static#635, not in a stable release yet). A later fix within
+> 15.x should need no hand edit: while `@fastify/static` declares the same
+> range, the crossing is not new, so the refresh can raise the floor itself
+> (ADR-0005, Decision 1).
+
 ## Consequences
 
 **Positive**
@@ -182,8 +194,17 @@ Check each one and record the result here.
 
 1. #1102 and #1103 rebase onto the new `main`, pass `Build & Audit` with a
    warning for `GHSA-ph72-6qx5-m2gq`, arm and merge.
+
+    > **Recorded 2027-01-01.** Confirmed on #1114, which replaced #1102: it
+    > passed with the warning and the automation merged it. #1103 passed and
+    > armed too, then closed because #1113 already carried its update.
+
 2. The next lockfile refresh, the successor of #1107 and #1108, lists the `glob`
    rejection and arms itself.
+
+    > **Recorded 2027-01-01.** Confirmed on #1113, which then merged. With
+    > `glob` 15 forced, the warning and the rejection no longer appear.
+
 3. A pull request that adds a vulnerable package fails `Audit dependencies`,
    and the log names the package.
 4. A four-hourly run whose refresh clears nothing opens no pull request and
