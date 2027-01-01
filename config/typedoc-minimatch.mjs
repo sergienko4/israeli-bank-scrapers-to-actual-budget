@@ -6,12 +6,12 @@
  * TypeError. TypeDoc loads this plugin before it looks for source files, and
  * the plugin puts the method back on top of the public `match()`.
  *
- * minimatch is not listed in devDependencies on purpose. npm rejects an
- * override whose range differs from a direct dependency on the same package,
- * and a Dependabot update would change only one of the two.
+ * minimatch is not listed in devDependencies on purpose. The same copy ships
+ * in the image, where glob uses it. As a devDependency its updates would be
+ * titled `chore(deps-dev)`, and a security fix would merge without a release.
  *
- * Remove this file, its `plugin` entry in config/typedoc.json and the
- * `minimatch` override once TypeDoc itself accepts minimatch 11.
+ * Once TypeDoc itself accepts minimatch 11, remove this file with its types and
+ * test, its `plugin` entry in config/typedoc.json and the `typedoc` override.
  *
  * @see https://github.com/TypeStrong/typedoc/pull/3177
  */
