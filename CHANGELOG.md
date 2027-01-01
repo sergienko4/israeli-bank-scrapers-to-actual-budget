@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.46.10](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/compare/v1.46.9...v1.46.10) (2027-01-01)
+
+
+### Fixed
+
+* **deps:** force minimatch 11 for typedoc ([#1116](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1116)) ([b602fe7](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/b602fe78c9a89676065ac43adf1d1fb62471a4ff))
+* **deps:** limit minimatch override to typedoc ([#1117](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1117)) ([98a7c71](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/98a7c71199e96f51faad4bfb5436fa400336e67d))
+* **deps:** raise glob override to 15 ([#1115](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1115)) ([9aa7d8d](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/9aa7d8d1a18ca51b0c60ef0c52fa709137d621b6))
+* **deps:** refresh 10 runtime and 24 dev lockfile pins ([#1100](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1100)) ([9b1574b](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/9b1574bc7eaf003f8efacd008a0d0d405d34f5e6))
+* **deps:** refresh 2 runtime and 18 dev lockfile pins ([#1113](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1113)) ([c041eed](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/c041eed294ec4983d28a55664fa1bea027d08644))
+
+
+### Refactored
+
+* satisfy typescript-eslint 8.79 ([#1111](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/issues/1111)) ([4cbc8e9](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/commit/4cbc8e9bd9e05409a2c11ebbdae3521e0cbbe947))
+
 ## [1.46.9](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/compare/v1.46.8...v1.46.9) (2026-12-29)
 
 
