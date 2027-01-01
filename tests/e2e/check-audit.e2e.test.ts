@@ -114,6 +114,8 @@ interface IGateOptions {
   nodeArgs?: string[];
   /** The tree passed as `--base`; omitted runs the gate without one. */
   base?: ITree;
+  /** Arguments passed to the gate verbatim, in place of `base`. */
+  args?: string[];
 }
 
 let root: string;
@@ -143,20 +145,20 @@ function writeTree(name: string, tree: ITree): string {
  *
  * @param full The report the full audit prints.
  * @param production The report the `--omit=dev` audit prints.
- * @param options The lockfile, base tree and extra `node` arguments for this run.
+ * @param options The lockfile, base tree and extra arguments for this run.
  * @returns The exit status, both streams, the npm arguments seen and the step outputs.
  */
 function runGate(full: object, production: object, options: IGateOptions = {}): IGateRun {
   const id = ++runCount;
   const cwd = writeTree(`run-${id}`, { full, production, lock: options.lock });
-  const baseArgs = options.base ? ['--base', writeTree(`base-${id}`, options.base)] : [];
+  const gateArgs = options.base ? ['--base', writeTree(`base-${id}`, options.base)] : options.args ?? [];
   const paths = { log: join(root, `npm-${id}.log`), outputs: join(root, `outputs-${id}`) };
   writeFileSync(paths.log, '');
   writeFileSync(paths.outputs, '');
   const env = { ...process.env, npm_execpath: join(root, 'fake-npm.cjs'), FAKE_NPM_LOG: paths.log, GITHUB_OUTPUT: paths.outputs };
-  const res = spawnSync(process.execPath, [...(options.nodeArgs ?? []), CLI, ...baseArgs], { cwd, env, encoding: 'utf8', timeout: 30_000 });
+  const res = spawnSync(process.execPath, [...(options.nodeArgs ?? []), CLI, ...gateArgs], { cwd, env, encoding: 'utf8', timeout: 30_000 });
   if (res.error) throw res.error;
-  const npmCalls = readFileSync(paths.log, 'utf8').trim().split('\n');
+  const npmCalls = readFileSync(paths.log, 'utf8').split('\n').filter(Boolean);
   return { status: res.status, stdout: res.stdout, stderr: res.stderr, npmCalls, outputs: readFileSync(paths.outputs, 'utf8') };
 }
 
@@ -284,6 +286,14 @@ describe('check-audit --base', () => {
 
     expect(run.status).toBe(2);
     expect(run.stderr).toContain('npm audit could not produce a report for the base: npm audit reported npm-102 (glob)');
+  });
+
+  it('refuses an empty --base before auditing anything', () => {
+    const run = runGate(clean, clean, { args: ['--base', ''] });
+
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain("Option '--base <dir>' needs a folder");
+    expect(run.npmCalls).toEqual([]);
   });
 
   it('never audits the base of a tree that is clean itself', () => {

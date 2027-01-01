@@ -23,13 +23,13 @@
  * (ADR-0006). A passing audit then no longer means a clean tree, so this mode
  * also writes `audit_clean` to the step outputs for callers that need to know.
  *
- * Exit codes: 0 when clean, 1 on policy violations, 2 when npm could not
- * produce a usable report (unparseable output, an npm `error` object, an
- * advisory without an identifier, two reports that disagree on what reaches
- * production, a spawn failure). That covers the base too, which is audited only
- * when the tree itself has a violation to compare. Callers that act on a red
- * audit treat only 1 as a finding, so a registry outage never triggers
- * remediation.
+ * Exit codes: 0 when clean, 1 on policy violations and on unusable arguments,
+ * 2 when npm could not produce a usable report (unparseable output, an npm
+ * `error` object, an advisory without an identifier, two reports that disagree
+ * on what reaches production, a spawn failure). That covers the base too, which
+ * is audited only when the tree itself has a violation to compare. Callers that
+ * act on a red audit treat only 1 as a finding, so a registry outage never
+ * triggers remediation.
  *
  * Run via: npm run audit [-- --base <dir>]
  */
@@ -89,6 +89,9 @@ function compareWithBase(head, baseDir) {
 }
 
 const { values: { base: baseDir } } = parseArgs({ options: { base: { type: 'string' } } });
+// An unset shell variable arrives as an empty value. Running the strict audit
+// on it would drop the comparison the caller asked for without saying so.
+if (baseDir === '') throw new TypeError("Option '--base <dir>' needs a folder, but its value is empty");
 const audit = auditOrExit();
 // Kept outside auditOrExit's try: a classification error is a bug, so it must
 // exit 1 like a finding, never pass for exit 2, which some callers only warn on.
