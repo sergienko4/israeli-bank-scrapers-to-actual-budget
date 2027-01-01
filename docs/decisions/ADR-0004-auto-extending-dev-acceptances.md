@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-06
-- **Amended:** 2027-01-01 (Decisions 3 and 5, Consequences and verification)
+- **Amended:** 2027-01-01 (Context, Decisions 3 and 5, Alternatives, Consequences and verification)
 - **Deciders:** Repository maintainer
 - **Amends:** [ADR-0003](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0003-automated-override-floors.md)
 
@@ -39,6 +39,10 @@ calls it; a global floor therefore still breaks `npm run docs`. A second
 moderate advisory, `GHSA-c859-jr93-m5j4` against `minimatch`
 `>=7.4.0 <=11.0.7`, arrived in the same tree. Both advisories now reach only
 the typedoc copy, and each has its own auto-extending entry.
+
+> **Amended 2027-01-01.** The paragraph above is the state of December 2026.
+> typedoc now runs on `minimatch` 11, no 10.x copy is left and both entries are
+> gone. The note under "Alternatives considered" says how.
 
 Every acceptance has a hard `expires` date. That is the point of one: a
 deferral that nobody revisits expires into a build failure. But here the
@@ -143,6 +147,14 @@ every such extension visible on every audit run.
 | Let production entries auto-extend too | A shipped vulnerability must stay a deliberate, dated risk with a 30-day cap. |
 | Ask the registry who blocks the fix | It puts the network into the gate's verdict. The committed lockfile is versioned, reviewed and reproducible. |
 
+> **Amended 2027-01-01.** The `minimatch` override is now in place. The TypeDoc
+> plugin `config/typedoc-minimatch.mjs` gives minimatch 11 a `matchOne` built on
+> its public `match()`, so `npm run docs` works. It changes no file of typedoc,
+> so there is no patch to redo for every release. It is verified with typedoc
+> 0.28.20; if a later release needs more, `npm run docs:check` fails. The last
+> affected copy is gone, and both `minimatch` entries went with it. No acceptance
+> ships today; the rules here apply to the next one.
+
 ## Consequences
 
 **Positive**
@@ -221,3 +233,8 @@ record the result here.
     > now turns only the four-hourly audit of `main` red; the pull request
     > that removes them just warns (ADR-0006). The bump and the removal still
     > belong in one pull request, because of the shipped-data test.
+
+> **Amended 2027-01-01.** Both checks are closed before their date. The override
+> and the plugin described under "Alternatives considered" removed the 10.x
+> copy, and the entries, their pin and that test went in the same pull request.
+> Once typedoc accepts `minimatch` 11, remove the plugin and the override.

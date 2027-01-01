@@ -69,36 +69,7 @@ const MS_PER_DAY = 86_400_000;
  *   added?: string, productionReachable?: boolean, noUpstreamFix?: boolean,
  *   upstream?: string, autoExtend?: { fixedIn: string } }>}
  */
-export const ACCEPTED_ADVISORIES = [
-  {
-    ghsa: 'GHSA-g3hv-75wg-m249',
-    package: 'minimatch',
-    expires: '2027-01-29',
-    autoExtend: { fixedIn: '11.0.1' },
-    reason:
-      'Dev-only: the production tree resolves minimatch 11.0.28 through the existing '
-      + 'glob override, above this advisory range. The only affected copy is '
-      + 'typedoc 0.28.20, which declares ^10.2.5 and loads 10.2.6: minimatch 11 makes '
-      + 'matchOne private and typedoc calls it, so a global minimatch floor would '
-      + 'break npm run docs. eslint-plugin-import-x 4.18.1 accepts minimatch 11. '
-      + 'Past 2027-01-29 the entry auto-extends while typedoc still pins minimatch '
-      + 'below 11.0.1, and lapses, failing the gate, once it does not.',
-  },
-  {
-    ghsa: 'GHSA-c859-jr93-m5j4',
-    package: 'minimatch',
-    expires: '2027-01-29',
-    autoExtend: { fixedIn: '11.0.8' },
-    reason:
-      'Dev-only: the production tree resolves minimatch 11.0.28 through the existing '
-      + 'glob override, above this advisory range. The only affected copy is '
-      + 'typedoc 0.28.20, which declares ^10.2.5 and loads 10.2.6: minimatch 11 makes '
-      + 'matchOne private and typedoc calls it, so a global minimatch floor would '
-      + 'break npm run docs. Past 2027-01-29 the entry auto-extends while typedoc '
-      + 'still pins minimatch below 11.0.8, and lapses, failing the gate, once it '
-      + 'does not.',
-  },
-];
+export const ACCEPTED_ADVISORIES = [];
 
 /**
  * Reports whether a severity meets or exceeds the enforced floor.
