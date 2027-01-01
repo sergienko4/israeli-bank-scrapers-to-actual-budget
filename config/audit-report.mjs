@@ -15,6 +15,8 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { advisoryKey } from './audit-base.mjs';
+
 /**
  * Resolves how to invoke the npm CLI without going through a shell.
  *
@@ -120,33 +122,56 @@ export function collectAdvisories(report) {
   for (const vulnerability of Object.values(report.vulnerabilities ?? {})) {
     for (const via of vulnerability.via ?? []) {
       if (typeof via !== 'object') continue;
-      const ghsa = advisoryId(via);
-      advisories.set(`${via.name}::${ghsa}`, {
-        ghsa,
+      const advisory = {
+        ghsa: advisoryId(via),
         package: via.name,
         severity: via.severity ?? 'unknown',
         title: via.title ?? 'no title reported',
         range: via.range ?? null,
-      });
+      };
+      advisories.set(advisoryKey(advisory), advisory);
     }
   }
   return [...advisories.values()];
 }
 
 /**
- * Audits the committed tree: every advisory, plus the packages that carry an
- * advisory inside the production (`--omit=dev`) tree.
+ * Refuses two reports on one tree that do not name its advisories alike.
+ *
+ * Production is part of the whole tree, so an advisory only the production
+ * report names means npm identified it differently in the other one, or learned
+ * of it between the two runs. Which advisories reach production is then unknown.
+ *
+ * @param {import('./audit-report.d.mts').IAuditAdvisory[]} advisories Every advisory in the tree.
+ * @param {import('./audit-report.d.mts').IAuditAdvisory[]} production Those reported for its production part.
+ * @throws {Error} When the production report names an advisory the full one lacks.
+ */
+function assertReportsAgree(advisories, production) {
+  const known = new Set(advisories.map(advisoryKey));
+  const stray = production.find(advisory => !known.has(advisoryKey(advisory)));
+  if (stray) throw new Error(`npm audit reported ${stray.ghsa} (${stray.package}) for the production tree but not for the whole tree`);
+}
+
+/**
+ * Audits the committed tree: every advisory, plus which of them reach the
+ * production (`--omit=dev`) tree and the packages that carry those.
  *
  * @param {import('./audit-report.d.mts').NpmExec} [exec] Process runner, injectable for tests.
  * @param {string} [cwd] Directory holding the tree's manifests.
  * @returns {import('./audit-report.d.mts').ICommittedTreeAudit} Both audit views.
+ * @throws {Error} When npm gives no usable report, or its two reports disagree.
  */
 export function auditCommittedTree(exec = execFileSync, cwd = process.cwd()) {
   const advisories = collectAdvisories(runAudit([], exec, cwd));
   // An `include=dev` npm setting cancels `--omit=dev`; an explicit include on
   // the command line replaces that setting.
   const production = collectAdvisories(runAudit(['--include=prod', '--omit=dev'], exec, cwd));
-  return { advisories, productionPackages: new Set(production.map(advisory => advisory.package)) };
+  assertReportsAgree(advisories, production);
+  return {
+    advisories,
+    productionPackages: new Set(production.map(advisory => advisory.package)),
+    productionAdvisories: new Set(production.map(advisoryKey)),
+  };
 }
 
 /**

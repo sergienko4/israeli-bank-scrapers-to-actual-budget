@@ -66,17 +66,20 @@ carries on `main`, where they can be fixed.
     - **Identity.** Two violations match when the package and the GHSA match;
       npm's own advisory id stands in where the report names no GHSA.
       Violations are compared, not raw advisories. A pull request that removes
-      the last blocker of an auto-extended acceptance therefore still fails,
-      as ADR-0004 intends: its base accepts that advisory and it does not.
-    - **Production reach.** An advisory also counts as added when the change
-      brings its package into the production tree, since it then ships to
-      users.
+      the last blocker of an auto-extended acceptance, while its tree still
+      carries the advisory, therefore fails, as ADR-0004 intends: its base
+      accepts that advisory and it does not.
+    - **Production reach.** An advisory also counts as added when it reaches
+      the change's production tree and not the base's, since it then ships to
+      users. The advisory decides, not its package: `main` may already ship
+      another version of the package, one this advisory does not affect.
     - **Policy.** Both trees are judged by the change's own
       `config/audit-policy.mjs`, each against its own lockfile. An acceptance
       that has expired has expired for both, so it counts as inherited.
     - **Exit codes** keep their meaning (ADR-0003, Decision 1), and 2 now also
-      covers a base npm cannot audit and an advisory it gives no identifier.
-      Without `--base` the gate is as strict as it was.
+      covers a base npm cannot audit, an advisory it gives no identifier, and
+      two reports on one tree that name an advisory differently. Without
+      `--base` the gate is as strict as it was.
 
 2. **The base is the first parent of the commit under test.** `pr.yml` checks
    out two commits and reads both files from `HEAD^1`. For a pull request that
@@ -130,7 +133,8 @@ carries on `main`, where they can be fixed.
 | Accept `glob` in `config/audit-policy.mjs` | It clears one advisory. The next one blocks every pull request again, and a production acceptance lapses within 30 days. |
 | Audit with `--omit=dev`, or raise `AUDIT_LEVEL` | Both hide a whole scope or severity (ADR-0004), including what a pull request adds. |
 | Force `glob` 15 with an override | `@fastify/static` excludes it, the kind of floor ADR-0005 rejects, and the next advisory would block everything again. |
-| Compare raw advisories instead of violations | A pull request that removes the last blocker of an acceptance would pass. |
+| Compare raw advisories instead of violations | A pull request that removes the last blocker of an acceptance would pass with the advisory still in its tree. |
+| Compare production reach per package | `main` can ship a package at a version one advisory affects while another advisory affects only the version a development tool holds. Moving the second into production would pass. |
 | Compare install paths too | A harmless bump can move a package to another path in `node_modules` and would fail for it. |
 | Read the base from the event's `pull_request.base.sha` | It can lag the `main` commit the merge commit was built on, and the gate would then blame the pull request for a change on `main`. |
 | Keep the label and widen the recovery | Recovery needs a clean `main`, which is what an advisory without an installable fix prevents. |

@@ -18,17 +18,18 @@
  * reports. The warnings never change the exit code.
  *
  * With `--base <dir>`, a folder holding the `package.json` and
- * `package-lock.json` a change builds on, only an advisory the change adds
- * fails the gate; one the base already carries is a warning (ADR-0006). A
- * passing audit then no longer means a clean tree, so this mode also writes
- * `audit_clean` to the step outputs for callers that need to know.
+ * `package-lock.json` a change builds on, only an advisory the change adds, or
+ * brings into the production tree, fails the gate; any other is a warning
+ * (ADR-0006). A passing audit then no longer means a clean tree, so this mode
+ * also writes `audit_clean` to the step outputs for callers that need to know.
  *
  * Exit codes: 0 when clean, 1 on policy violations, 2 when npm could not
  * produce a usable report (unparseable output, an npm `error` object, an
- * advisory without an identifier, a spawn failure). That covers the base too,
- * which is audited only when the tree itself has a violation to compare.
- * Callers that act on a red audit treat only 1 as a finding, so a registry
- * outage never triggers remediation.
+ * advisory without an identifier, two reports that disagree on what reaches
+ * production, a spawn failure). That covers the base too, which is audited only
+ * when the tree itself has a violation to compare. Callers that act on a red
+ * audit treat only 1 as a finding, so a registry outage never triggers
+ * remediation.
  *
  * Run via: npm run audit [-- --base <dir>]
  */
@@ -84,7 +85,7 @@ function recordCleanliness(clean) {
 function compareWithBase(head, baseDir) {
   const baseAudit = auditOrExit(baseDir);
   const base = classifyCommittedAudit(baseAudit, readLockPackages(baseDir));
-  return splitByBase(head, { violations: base.violations, productionPackages: baseAudit.productionPackages });
+  return splitByBase(head, { violations: base.violations, productionAdvisories: baseAudit.productionAdvisories });
 }
 
 const { values: { base: baseDir } } = parseArgs({ options: { base: { type: 'string' } } });
@@ -104,7 +105,7 @@ for (const entry of accepted) {
 for (const warning of auditWarnings(classification, audit.advisories)) console.log(warning);
 
 const { added, inherited } = baseDir && violations.length > 0
-  ? compareWithBase({ violations, productionPackages: audit.productionPackages }, baseDir)
+  ? compareWithBase({ violations, productionAdvisories: audit.productionAdvisories }, baseDir)
   : { added: violations, inherited: [] };
 
 for (const violation of inherited) console.log(inheritedWarning(violation));

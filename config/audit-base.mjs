@@ -25,9 +25,10 @@ export function advisoryKey(advisory) {
  * Splits the head's violations into those it adds and those its base carries.
  *
  * Violations are compared, not raw advisories, so a change that removes what
- * kept an accepted advisory acceptable still answers for it. A package that the
- * change brings into the production tree counts as added too: the advisory then
- * ships to users, which it did not do on the base.
+ * kept an accepted advisory acceptable still answers for it. An advisory that
+ * the change brings into the production tree counts as added too: it then ships
+ * to users, which it did not do on the base. The advisory decides that, not its
+ * package, because the base may already ship another version of the package.
  *
  * @param {import('./audit-base.d.mts').IJudgedTree} head The tree under review.
  * @param {import('./audit-base.d.mts').IJudgedTree} base The tree it builds on.
@@ -35,8 +36,10 @@ export function advisoryKey(advisory) {
  */
 export function splitByBase(head, base) {
   const known = new Set(base.violations.map(advisoryKey));
-  const isInherited = violation => known.has(advisoryKey(violation))
-    && (!head.productionPackages.has(violation.package) || base.productionPackages.has(violation.package));
+  const isInherited = violation => {
+    const key = advisoryKey(violation);
+    return known.has(key) && (!head.productionAdvisories.has(key) || base.productionAdvisories.has(key));
+  };
   return {
     added: head.violations.filter(violation => !isInherited(violation)),
     inherited: head.violations.filter(isInherited),

@@ -141,6 +141,25 @@ describe('auditCommittedTree', () => {
     expect([...audit.productionPackages]).toEqual(['sax']);
   });
 
+  it('tells which advisory of a package reaches production when another one does not', () => {
+    const developmentOnly = { name: 'sax', url: 'https://x/GHSA-devv-0000-0000', range: '<1.0.0' };
+    const shipped = { name: 'sax', url: 'https://x/GHSA-prod-0000-0000', range: '>=1.0.0 <1.4.2' };
+    const { exec } = recordingExec(args =>
+      reportJson({ sax: { via: args.includes('--omit=dev') ? [shipped] : [developmentOnly, shipped] } }),
+    );
+
+    expect([...auditCommittedTree(exec).productionAdvisories]).toEqual(['sax::GHSA-prod-0000-0000']);
+  });
+
+  it('refuses a production advisory that the report on the whole tree does not name', () => {
+    const { exec } = recordingExec(args =>
+      reportJson({ re2js: { via: [args.includes('--omit=dev') ? { name: 're2js', source: 101 } : RE2JS_VIA] } }),
+    );
+
+    expect(() => auditCommittedTree(exec))
+      .toThrow('npm audit reported npm-101 (re2js) for the production tree but not for the whole tree');
+  });
+
   it('runs both audits in the directory it is given', () => {
     const directories: unknown[] = [];
     /**

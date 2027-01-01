@@ -18,7 +18,10 @@ export interface IAuditAdvisory extends IAdvisory {
 /** The two views of one committed-tree audit. */
 export interface ICommittedTreeAudit {
   advisories: IAuditAdvisory[];
+  /** Packages that carry an advisory inside the production tree. */
   productionPackages: Set<string>;
+  /** Keys (`advisoryKey`) of the advisories that reach the production tree. */
+  productionAdvisories: Set<string>;
 }
 
 /** Synchronous process runner with `execFileSync`'s string-encoding contract. */

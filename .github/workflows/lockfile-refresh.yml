@@ -722,11 +722,11 @@ jobs:
       #
       # The pull request audit gate answers this with the trees swapped
       # (ADR-0006): judged against the refreshed tree as its base, main's own
-      # files fail (exit 1) exactly when they carry an advisory the refresh
-      # does not. Its messages would then name the wrong tree, so they are
-      # printed only when npm gave no report. The refresh is not opened then
-      # either: the next run is four hours away. Reads only the registry; no
-      # token.
+      # files fail (exit 1) when they carry an advisory the refresh does not,
+      # or ship one it keeps to development tools. Its messages would then
+      # name the wrong tree, so they are printed only when npm gave no report.
+      # The refresh is not opened then either: the next run is four hours
+      # away. Reads only the registry; no token.
       - name: Check the refresh clears an advisory main has
         id: clears
         if: >-

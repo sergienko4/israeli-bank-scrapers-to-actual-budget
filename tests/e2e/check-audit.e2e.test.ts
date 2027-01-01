@@ -70,14 +70,19 @@ const ALSO_VULNERABLE = {
   },
 };
 
+/** A glob advisory npm gives no URL for, on the 10.x line only. */
+const GLOB_10 = { name: 'glob', source: 101, severity: 'high', title: 'Advisory 101', range: '>=10.4.0 <11.0.0' };
+
+/** Another one, on versions the first does not touch, so a tree can ship either alone. */
+const GLOB_14 = { name: 'glob', source: 102, severity: 'high', title: 'Advisory 102', range: '>=14.0.0 <15.0.5' };
+
 /**
- * Builds a report of glob advisories that npm knows only by its own ids.
+ * Builds a report of glob advisories.
  *
- * @param sources npm's id of each advisory.
- * @returns The report, its findings carrying no URL.
+ * @param via The findings, as npm lists them.
+ * @returns The report.
  */
-function reportWithoutUrls(...sources: number[]): object {
-  const via = sources.map(source => ({ name: 'glob', source, severity: 'high', title: `Advisory ${source}`, range: '<15.0.5' }));
+function globReport(...via: object[]): object {
   return { vulnerabilities: { glob: { via } } };
 }
 
@@ -234,7 +239,7 @@ describe('check-audit --base', () => {
   });
 
   it('tells an added advisory from an inherited one by npm\'s own id when neither has a URL', () => {
-    const run = runGate(reportWithoutUrls(101, 102), clean, { base: { full: reportWithoutUrls(101), production: clean } });
+    const run = runGate(globReport(GLOB_10, GLOB_14), clean, { base: { full: globReport(GLOB_10), production: clean } });
 
     expect(run.status).toBe(1);
     expect(run.stdout).toContain('::warning::npm-101 (glob) was open before this change');
@@ -247,6 +252,38 @@ describe('check-audit --base', () => {
 
     expect(run.status).toBe(1);
     expect(run.stderr).toContain('GHSA-gg6h-894w-4m9c re2js (high)');
+  });
+
+  // The base ships one affected copy of the package already, which must not
+  // hide that the change starts to ship another copy's advisory too.
+  it('exits 1 when an advisory reaches production beside another one of the same package', () => {
+    const both = globReport(GLOB_10, GLOB_14);
+    const run = runGate(both, both, { base: { full: both, production: globReport(GLOB_14) } });
+
+    expect(run.status).toBe(1);
+    expect(run.stdout).toContain('::warning::npm-102 (glob) was open before this change');
+    expect(run.stderr).toContain('❌ 1 unaddressed advisory(ies)');
+    expect(run.stderr).toContain('npm-101 glob (high)');
+  });
+
+  // One report names the advisory by its URL, the other by npm's own id. Read
+  // as two advisories, the one that reaches production would look unshipped.
+  it('exits 2 when npm names an advisory differently for the production tree', () => {
+    const named = globReport({ ...GLOB_14, url: 'https://github.com/advisories/GHSA-ph72-6qx5-m2gq' });
+    const run = runGate(named, globReport(GLOB_14), { base: { full: named, production: clean } });
+
+    expect(run.status).toBe(2);
+    expect(run.stderr).toContain('npm audit reported npm-102 (glob) for the production tree but not for the whole tree');
+    expect(run.stdout).not.toContain('✅');
+    expect(run.outputs).toBe('');
+  });
+
+  it('exits 2, not 1, when npm names an advisory differently for the base\'s production tree', () => {
+    const named = globReport({ ...GLOB_14, url: 'https://github.com/advisories/GHSA-ph72-6qx5-m2gq' });
+    const run = runGate(named, named, { base: { full: named, production: globReport(GLOB_14) } });
+
+    expect(run.status).toBe(2);
+    expect(run.stderr).toContain('npm audit could not produce a report for the base: npm audit reported npm-102 (glob)');
   });
 
   it('never audits the base of a tree that is clean itself', () => {

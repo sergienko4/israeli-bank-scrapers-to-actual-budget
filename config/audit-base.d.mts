@@ -9,8 +9,8 @@ import type { IAdvisory, IClassifiedAdvisory } from './audit-policy.mjs';
 export interface IJudgedTree {
   /** The advisories the policy blocks on in this tree. */
   violations: readonly IClassifiedAdvisory[];
-  /** Packages that carry an advisory inside the production tree. */
-  productionPackages: ReadonlySet<string>;
+  /** Keys ({@link advisoryKey}) of the advisories that reach the production tree. */
+  productionAdvisories: ReadonlySet<string>;
 }
 
 /** The head's violations, each in exactly one of the two lists. */

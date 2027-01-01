@@ -109,9 +109,9 @@ whenever `Test & Lint` passes.
 
 The audit compares the change with the commit it builds on, `HEAD^1`: the
 `main` commit a pull request's merge commit was built on, or the previous
-commit on a push to `main`. Only an advisory the change adds fails the step.
-One the base already has is a warning, because no change in the pull request
-caused it; the `advisory` job of
+commit on a push to `main`. Only an advisory the change adds, or brings into
+the production tree, fails the step. Any other is a warning, because no change
+in the pull request caused it; the `advisory` job of
 [`lockfile-refresh.yml`](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/architecture/ci-pipeline.md#lockfile-refresh-lockfile-refreshyml)
 follows it up on `main`. Rationale and rejected alternatives:
 [ADR-0006](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0006-block-only-added-advisories.md).
