@@ -3,6 +3,7 @@
   "entryPointStrategy": "expand",
   "out": "../docs/api",
   "tsconfig": "../tsconfig.json",
+  "plugin": ["./typedoc-minimatch.mjs"],
   "name": "Israeli Bank Importer",
   "includeVersion": true,
   "excludePrivate": true,
