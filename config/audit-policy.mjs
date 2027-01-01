@@ -76,8 +76,8 @@ export const ACCEPTED_ADVISORIES = [
     expires: '2027-01-29',
     autoExtend: { fixedIn: '11.0.1' },
     reason:
-      'Dev-only: the production tree resolves minimatch 11.0.9 through the existing '
-      + 'glob ^14.0.2 override, above this advisory range. The only affected copy is '
+      'Dev-only: the production tree resolves minimatch 11.0.28 through the existing '
+      + 'glob override, above this advisory range. The only affected copy is '
       + 'typedoc 0.28.20, which declares ^10.2.5 and loads 10.2.6: minimatch 11 makes '
       + 'matchOne private and typedoc calls it, so a global minimatch floor would '
       + 'break npm run docs. eslint-plugin-import-x 4.18.1 accepts minimatch 11. '
@@ -90,8 +90,8 @@ export const ACCEPTED_ADVISORIES = [
     expires: '2027-01-29',
     autoExtend: { fixedIn: '11.0.8' },
     reason:
-      'Dev-only: the production tree resolves minimatch 11.0.9 through the existing '
-      + 'glob ^14.0.2 override, above this advisory range. The only affected copy is '
+      'Dev-only: the production tree resolves minimatch 11.0.28 through the existing '
+      + 'glob override, above this advisory range. The only affected copy is '
       + 'typedoc 0.28.20, which declares ^10.2.5 and loads 10.2.6: minimatch 11 makes '
       + 'matchOne private and typedoc calls it, so a global minimatch floor would '
       + 'break npm run docs. Past 2027-01-29 the entry auto-extends while typedoc '
