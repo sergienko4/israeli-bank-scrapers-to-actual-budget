@@ -143,7 +143,7 @@ export function isLoginFingerprint(login: string): boolean {
  */
 function ownString(fields: object, name: string): string {
   if (!Object.hasOwn(fields, name)) return '';
-  const value: unknown = (fields as Record<string, unknown>)[name];
+  const value = (fields as Record<string, unknown>)[name];
   return typeof value === 'string' ? value : '';
 }
 

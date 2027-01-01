@@ -104,7 +104,7 @@ function buildBankEntries(
   ctx: IPipelineContext,
 ): readonly IBankEntry[] {
   const all = mapEntries(ctx.config.banks);
-  return all.filter((entry: IBankEntry): boolean =>
+  return all.filter((entry): boolean =>
     ctx.config.bankFilter.matches(entry.bankName),
   );
 }

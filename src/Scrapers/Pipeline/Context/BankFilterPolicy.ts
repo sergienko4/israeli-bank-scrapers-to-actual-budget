@@ -46,10 +46,10 @@ export function fromCsv(csv: string): IBankFilter {
 function parseCsvAllowed(csv: string): ReadonlySet<string> {
   const tokens = csv.split(',');
   const trimmed = tokens.map(
-    (token: string): string => token.trim(),
+    (token): string => token.trim(),
   );
   const nonEmpty = trimmed.filter(
-    (token: string): boolean => token.length > 0,
+    (token): boolean => token.length > 0,
   );
   return new Set(nonEmpty);
 }

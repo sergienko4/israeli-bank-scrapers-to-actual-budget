@@ -82,4 +82,4 @@ export function createBankRegistry(): IBankRegistry {
 }
 
 /** Frozen default registry exposed for read-only inspection. */
-export const DEFAULT_BANK_REGISTRY: IBankRegistry = createBankRegistry();
+export const DEFAULT_BANK_REGISTRY = createBankRegistry();

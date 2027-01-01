@@ -4,7 +4,7 @@ export const MAX_DISPLAYED_TRANSACTIONS = 5;
 
 export interface ITransactionRow {
   date: string;
-  imported_payee: string;
+  imported_payee: string | null;
   amount: number;
 }
 
