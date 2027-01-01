@@ -1752,37 +1752,29 @@ describe.skipIf(!CAN_RUN)('Dependabot auto-merge resolve', () => {
   });
 
   it.each([
-    [
-      'the newest run passed',
-      [ciRun(299, '2026-05-04T08:01:00Z', 'failure'), passed],
-      'success',
-      '300',
-    ],
+    ['the newest run passed', [ciRun(299, '2026-05-04T08:01:00Z', 'failure'), passed], 'success'],
     [
       'the newest run failed after a pass',
       [ciRun(299, '2026-05-04T08:01:00Z', 'success'), ciRun(300, '2026-05-04T08:15:00Z', 'failure')],
       'failure',
-      '300',
     ],
     [
       'an older run was re-run last',
       [ciRun(299, '2026-05-04T08:40:00Z', 'success'), ciRun(300, '2026-05-04T08:15:00Z', 'failure')],
       'success',
-      '299',
     ],
     [
       'two runs started the same second',
       [ciRun(301, '2026-05-04T08:15:00Z', 'failure'), ciRun(300, '2026-05-04T08:15:00Z', 'success')],
       'failure',
-      '301',
     ],
-    ['the newest run is in progress', [passed, ciRun(301, '2026-05-04T08:30:00Z', null)], 'pending', '301'],
-    ['no run exists yet', [], 'pending', ''],
-  ])('publishes the CI verdict and the run it came from when %s', (_case, runs, verdict, runId) => {
+    ['the newest run is in progress', [passed, ciRun(301, '2026-05-04T08:30:00Z', null)], 'pending'],
+    ['no run exists yet', [], 'pending'],
+  ])('publishes the CI verdict when %s', (_case, runs, verdict) => {
     const run = runStep(step, { env, gh: pullRequest([dependabotCommit(HEAD_SHA, message)], listing([runs])) });
 
     expect(run.status).toBe(0);
-    expect(run.outputs).toMatchObject({ number: '5', skip: 'false', disarm: 'false', ci: verdict, ci_run_id: runId });
+    expect(run.outputs).toMatchObject({ number: '5', skip: 'false', disarm: 'false', ci: verdict });
   });
 
   it('finds a re-run listed on a later page', () => {
@@ -1824,214 +1816,6 @@ describe.skipIf(!CAN_RUN)('Dependabot auto-merge resolve', () => {
   });
 });
 
-describe.skipIf(!CAN_RUN)('Dependabot auto-merge advisory label reconcile', () => {
-  const step = stepOf(AUTOMERGE, 'automerge', 'reconcile');
-  const env = { PR_NUMBER: '5', GH_TOKEN: 'write', READ_TOKEN: 'read' };
-  const pull = `repos/${REPO}/pulls/5`;
-  const removal = `api -X DELETE repos/${REPO}/issues/5/labels/blocked-by-advisory`;
-
-  it('runs on every verdict for a head the run owns', () => {
-    expect(step.if).toBe("steps.resolve.outputs.skip == 'false'");
-  });
-
-  it('removes the label a verdict on an earlier head left', () => {
-    const labels = [{ name: 'dependencies' }, { name: 'blocked-by-advisory' }];
-
-    const run = runStep(step, { env, gh: { [pull]: { labels } } });
-
-    expect(run.status).toBe(0);
-    expect(run.ghCalls).toContain(removal);
-    expect(run.stepSummary).toBe('- #5: blocked-by-advisory label removed\n');
-  });
-
-  it.each([
-    ['carries no such label', { [pull]: { labels: [{ name: 'dependencies' }] } }],
-    ['cannot have its labels read', {}],
-  ])('removes nothing from a pull request that %s', (_case, gh) => {
-    const run = runStep(step, { env, gh });
-
-    expect(run.status).toBe(0);
-    expect(run.ghCalls).not.toContain(removal);
-  });
-});
-
-describe.skipIf(!CAN_RUN)('Dependabot auto-merge advisory triage', () => {
-  const find = stepOf(AUTOMERGE, 'automerge', 'auditfail');
-  const fetch = stepOf(AUTOMERGE, 'automerge', 'base');
-  const audit = stepOf(AUTOMERGE, 'automerge', 'baseaudit');
-  const label = stepOf(AUTOMERGE, 'automerge', 'block');
-  const baseSha = 'd'.repeat(40);
-  const jobsPath = `repos/${REPO}/actions/runs/300/jobs?per_page=100`;
-  const comparePath = `repos/${REPO}/compare/main...${HEAD_SHA}`;
-  const manifestPath = `repos/${REPO}/contents/package.json?ref=${baseSha}`;
-  const lockPath = `repos/${REPO}/contents/package-lock.json?ref=${baseSha}`;
-
-  /**
-   * Builds the jobs of a PR Pipeline run whose audit step concluded as
-   * given, beside another job whose step of the same name failed.
-   * @param conclusion - Conclusion of the Build & Audit job's audit step.
-   * @returns The jobs as the run-jobs API lists them.
-   */
-  function ciJobs(conclusion: string): Record<string, unknown> {
-    return {
-      jobs: [
-        {
-          name: 'Build & Audit',
-          steps: [
-            { name: 'Release signal guard', conclusion: 'success' },
-            { name: 'Audit dependencies', conclusion },
-          ],
-        },
-        { name: 'Unit Tests', steps: [{ name: 'Audit dependencies', conclusion: 'failure' }] },
-      ],
-    };
-  }
-
-  it('triages only a failed verdict on a head it vetted', () => {
-    expect(find.if).toContain("steps.resolve.outputs.skip == 'false'");
-    expect(find.if).toContain("steps.resolve.outputs.disarm != 'true'");
-    expect(find.if).toContain("steps.resolve.outputs.ci == 'failure'");
-  });
-
-  it('looks for the job and step PR Pipeline names', () => {
-    const pipeline = jobsOf('.github/workflows/pr.yml');
-    const build = Object.values(pipeline).find((job) => (job as { name?: string }).name === 'Build & Audit');
-    const step = build?.steps.find((candidate) => candidate.name === 'Audit dependencies');
-
-    expect(step?.run).toBe('npm run audit -- --base "$RUNNER_TEMP/audit-base"');
-    expect(find.run).toContain('select(.name == "Build & Audit")');
-    expect(find.run).toContain('select(.name == "Audit dependencies")');
-  });
-
-  it.each([
-    ['failure', { failed: 'true' }],
-    ['success', {}],
-    ['skipped', {}],
-  ])('flags the run only when its own audit step concluded failure (%s)', (conclusion, outputs) => {
-    const run = runStep(find, { env: { PR_NUMBER: '5', CI_RUN_ID: '300' }, gh: { [jobsPath]: ciJobs(conclusion) } });
-
-    expect(run.status).toBe(0);
-    expect(run.outputs).toEqual(outputs);
-  });
-
-  it.each([
-    ['its jobs cannot be read', '300'],
-    ['no run produced the verdict', ''],
-  ])('flags nothing when %s', (_case, runId) => {
-    const run = runStep(find, { env: { PR_NUMBER: '5', CI_RUN_ID: runId }, gh: {} });
-
-    expect(run.status).toBe(0);
-    expect(run.outputs).toEqual({});
-  });
-
-  const fetchEnv = { PR_NUMBER: '5', HEAD_SHA, BASE_BRANCH: 'main', GH_TOKEN: 'read' };
-  const baseFiles = {
-    [comparePath]: { merge_base_commit: { sha: baseSha } },
-    [manifestPath]: { name: 'importer' },
-    [lockPath]: { lockfileVersion: 3 },
-  };
-
-  it('fetches both manifests at the merge base', () => {
-    const run = runStep(fetch, { env: fetchEnv, gh: baseFiles });
-
-    expect(run.status).toBe(0);
-    expect(run.outputs).toEqual({ ready: 'true', sha: baseSha });
-    expect(JSON.parse(readFileSync(join(run.temp, 'base/package-lock.json'), 'utf8'))).toEqual({ lockfileVersion: 3 });
-    expect(run.ghCalls.filter((call) => call.includes('/contents/'))).toEqual([
-      `api -H Accept: application/vnd.github.raw+json ${manifestPath}`,
-      `api -H Accept: application/vnd.github.raw+json ${lockPath}`,
-    ]);
-  });
-
-  it.each([
-    ['the comparison fails', comparePath, undefined],
-    ['the merge base is missing', comparePath, { merge_base_commit: null }],
-    ['the lockfile cannot be read', lockPath, undefined],
-  ])('readies nothing when %s', (_case, path, answer) => {
-    const gh: Record<string, unknown> = { ...baseFiles };
-    if (answer === undefined) delete gh[path];
-    else gh[path] = answer;
-
-    const run = runStep(fetch, { env: fetchEnv, gh });
-
-    expect(run.status).toBe(0);
-    expect(run.outputs).toEqual({});
-  });
-
-  it('audits the merge base with no token in reach', () => {
-    expect(Object.values(audit.env ?? {}).some((value) => SECRET_READ.test(value))).toBe(false);
-  });
-
-  it.each([
-    ['0', {}],
-    ['1', { blocked: 'true' }],
-    ['2', {}],
-  ])('blocks only when the merge-base audit exits 1 (exit %s)', (status, outputs) => {
-    const run = runStep(audit, {
-      env: { PR_NUMBER: '5', BASE_SHA: baseSha, GITHUB_WORKSPACE: '/workspace', FAKE_NODE_STATUS: status },
-      tempFiles: { 'base/package-lock.json': {} },
-    });
-
-    expect(run.status).toBe(0);
-    expect(run.outputs).toEqual(outputs);
-    expect(run.nodeCalls).toEqual(['/workspace/config/check-audit.mjs']);
-    expect(readFileSync(join(run.temp, '..', 'node-cwd.log'), 'utf8').trim()).toBe(join(run.temp, 'base'));
-  });
-
-  it('labels the pull request blocked by an advisory on its base', () => {
-    const run = runStep(label, { env: { PR_NUMBER: '5', BASE_SHA: baseSha, GH_TOKEN: 'write' } });
-
-    expect(run.status).toBe(0);
-    expect(run.ghCalls).toContain(`api -X POST repos/${REPO}/issues/5/labels -f labels[]=blocked-by-advisory`);
-    expect(run.stepSummary).toBe('- #5: labelled blocked-by-advisory\n');
-  });
-
-  it('labels only on a blocking audit, and a failed label write withdraws any arming', () => {
-    const catchAll = jobsOf(AUTOMERGE).automerge?.steps.find((step) => step.name === 'Withdraw auto-merge when a write step failed');
-
-    expect(label.if).toBe("steps.baseaudit.outputs.blocked == 'true'");
-    expect(catchAll?.if).toContain("steps.block.outcome == 'failure'");
-  });
-
-  it('creates the label exactly as the lockfile refresh does', () => {
-    const creation = (file: string): string[] =>
-      [...readFileSync(join(ROOT, file), 'utf8').matchAll(/gh label create blocked-by-advisory[^']*'[^']*'/g)].map(([text]) =>
-        text.replace(/\s*\\\s*/g, ' '),
-      );
-
-    expect(creation(AUTOMERGE)).toEqual(creation(REFRESH));
-    expect(creation(AUTOMERGE)).toHaveLength(1);
-  });
-});
-
-describe.skipIf(!CAN_RUN)('Dependabot rebase main audit', () => {
-  const job = jobsOf(AUTOMERGE)['rebase-behind'];
-  const step = stepOf(AUTOMERGE, 'rebase-behind', 'audit');
-
-  it.each([
-    ['0', 'true'],
-    ['1', 'false'],
-    ['2', 'false'],
-  ])('reports main clean only when its audit exits 0 (exit %s)', (status, clean) => {
-    const run = runStep(step, { env: { FAKE_NODE_STATUS: status } });
-
-    expect(run.status).toBe(0);
-    expect(run.outputs).toEqual({ clean });
-    expect(run.nodeCalls).toEqual(['config/check-audit.mjs']);
-  });
-
-  it('holds RELEASE_TOKEN in the nudge step alone', () => {
-    const holders = (job?.steps ?? []).filter((candidate) => SECRET_READ.test(JSON.stringify(candidate)));
-
-    expect(SECRET_READ.test(JSON.stringify(job?.env ?? {}))).toBe(false);
-    expect(holders.map((candidate) => candidate.id)).toEqual(['nudge']);
-  });
-
-  it('nudges armed pull requests even when the audit could not run', () => {
-    expect(stepOf(AUTOMERGE, 'rebase-behind', 'nudge').if).toContain('!cancelled()');
-  });
-});
-
 describe.skipIf(!CAN_RUN)('Dependabot rebase nudge', () => {
   const step = stepOf(AUTOMERGE, 'rebase-behind', 'nudge');
   const first = { number: 11, sha: 'b'.repeat(40) };
@@ -2041,7 +1825,6 @@ describe.skipIf(!CAN_RUN)('Dependabot rebase nudge', () => {
     { number: first.number, headRefOid: first.sha, autoMergeRequest: armed },
     { number: second.number, headRefOid: second.sha, autoMergeRequest: armed },
   ];
-  const env = { MAIN_CLEAN: 'false' };
 
   /**
    * Fixtures for an armed pull request three commits behind main, never
@@ -2071,7 +1854,7 @@ describe.skipIf(!CAN_RUN)('Dependabot rebase nudge', () => {
   it('nudges the oldest armed pull request behind main', () => {
     const gh = { user: { login: 'owner' }, ...behindMain(first), ...behindMain(second) };
 
-    const run = runStep(step, { env, gh, prList });
+    const run = runStep(step, { env: {}, gh, prList });
 
     expect(run.status).toBe(0);
     expect(nudged(run)).toEqual(['11']);
@@ -2107,7 +1890,7 @@ describe.skipIf(!CAN_RUN)('Dependabot rebase nudge', () => {
     ['moves on after two unanswered nudges', [hoursAgo(5), hoursAgo(3)], ['12']],
     ['ignores nudges made before the head commit', ['2026-05-04T07:00:00Z', '2026-05-04T07:30:00Z'], ['11']],
   ])('%s', (_case, times, expected) => {
-    const run = runStep(step, { env, gh: nudgedAt(times), prList });
+    const run = runStep(step, { env: {}, gh: nudgedAt(times), prList });
 
     expect(run.status).toBe(0);
     expect(nudged(run)).toEqual(expected);
@@ -2121,7 +1904,7 @@ describe.skipIf(!CAN_RUN)('Dependabot rebase nudge', () => {
       [`repos/${REPO}/issues/${first.number}/comments`]: [{ user: { login: 'owner' }, body: null, created_at: '2026-05-04T09:00:00Z' }],
     };
 
-    const run = runStep(step, { env, gh, prList });
+    const run = runStep(step, { env: {}, gh, prList });
 
     expect(run.status).toBe(0);
     expect(nudged(run)).toEqual(['11']);
@@ -2154,58 +1937,32 @@ describe.skipIf(!CAN_RUN)('Dependabot rebase nudge', () => {
     if (answer === undefined) delete gh[path];
     else gh[path] = answer;
 
-    const run = runStep(step, { env, gh, prList });
+    const run = runStep(step, { env: {}, gh, prList });
 
     expect(run.status).toBe(0);
     expect(nudged(run)).toEqual(['12']);
   });
 
-  const blocked = { number: 10, sha: 'd'.repeat(40) };
-
-  /**
-   * Lists an unarmed pull request ahead of the two armed ones.
-   * @param labels - Labels on the unarmed pull request.
-   * @returns The pull request list.
-   */
-  function withUnarmed(labels: readonly string[]): unknown[] {
-    const unarmed = { number: blocked.number, headRefOid: blocked.sha, autoMergeRequest: null, labels: labels.map((name) => ({ name })) };
-    return [unarmed, ...prList];
-  }
-
-  it('nudges a blocked pull request in number order once main audits clean, leaving its label on', () => {
-    const gh = { user: { login: 'owner' }, ...behindMain(blocked), ...behindMain(first), ...behindMain(second) };
-
-    const run = runStep(step, { env: { MAIN_CLEAN: 'true' }, gh, prList: withUnarmed(['blocked-by-advisory']) });
-
-    expect(run.status).toBe(0);
-    expect(nudged(run)).toEqual(['10']);
-    expect(run.ghCalls.filter((call) => /-X (?:POST|DELETE)/.test(call))).toEqual([]);
-    expect(run.stepSummary).toBe('- #10: asked Dependabot to rebase past the advisory main no longer carries\n');
-  });
-
-  it.each([
-    ['a blocked pull request while main audits red', ['blocked-by-advisory'], 'false'],
-    ['a blocked pull request while main went unaudited', ['blocked-by-advisory'], ''],
-    ['an unlabelled unarmed pull request', ['dependencies'], 'true'],
-  ])('leaves %s alone', (_case, labels, clean) => {
-    const gh = { user: { login: 'owner' }, ...behindMain(blocked), ...behindMain(first), ...behindMain(second) };
-
-    const run = runStep(step, { env: { MAIN_CLEAN: clean }, gh, prList: withUnarmed(labels) });
-
-    expect(run.status).toBe(0);
-    expect(nudged(run)).toEqual(['11']);
-  });
-
-  it('skips a blocked pull request that is not behind main and nudges the next', () => {
+  it('skips an armed pull request that is not behind main and nudges the next', () => {
     const gh = {
       user: { login: 'owner' },
-      ...behindMain(blocked),
-      [`repos/${REPO}/compare/main...${blocked.sha}`]: { behind_by: 0 },
       ...behindMain(first),
+      [`repos/${REPO}/compare/main...${first.sha}`]: { behind_by: 0 },
       ...behindMain(second),
     };
 
-    const run = runStep(step, { env: { MAIN_CLEAN: 'true' }, gh, prList: withUnarmed(['blocked-by-advisory']) });
+    const run = runStep(step, { env: {}, gh, prList });
+
+    expect(run.status).toBe(0);
+    expect(nudged(run)).toEqual(['12']);
+  });
+
+  it('leaves an unarmed pull request alone', () => {
+    const unarmed = { number: 10, sha: 'd'.repeat(40) };
+    const gh = { user: { login: 'owner' }, ...behindMain(unarmed), ...behindMain(first), ...behindMain(second) };
+    const listed = [{ number: unarmed.number, headRefOid: unarmed.sha, autoMergeRequest: null }, ...prList];
+
+    const run = runStep(step, { env: {}, gh, prList: listed });
 
     expect(run.status).toBe(0);
     expect(nudged(run)).toEqual(['11']);
