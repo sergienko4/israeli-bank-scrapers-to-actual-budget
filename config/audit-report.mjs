@@ -15,6 +15,8 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { advisoryKey } from './audit-base.mjs';
+
 /**
  * Resolves how to invoke the npm CLI without going through a shell.
  *
@@ -67,13 +69,14 @@ export function parseAuditReport(stdout, cause) {
  *
  * @param {string[]} extraArgs Additional npm audit arguments.
  * @param {import('./audit-report.d.mts').NpmExec} [exec] Process runner, injectable for tests.
+ * @param {string} [cwd] Directory holding the manifests to audit.
  * @returns {object} The parsed audit report.
  */
-export function runAudit(extraArgs, exec = execFileSync) {
+export function runAudit(extraArgs, exec = execFileSync, cwd = process.cwd()) {
   const { command, args } = npmInvocation(['audit', '--json', '--package-lock-only', ...extraArgs]);
   try {
     return parseAuditReport(
-      exec(command, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }),
+      exec(command, args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }),
     );
   } catch (error) {
     const stdout = error?.stdout;
@@ -82,14 +85,26 @@ export function runAudit(extraArgs, exec = execFileSync) {
   }
 }
 
+/** A GitHub advisory identifier, wherever it stands in an advisory URL. */
+const GHSA_ID = /GHSA(?:-[a-z0-9]{4}){3}/i;
+
 /**
- * Extracts the GitHub advisory identifier from an advisory URL.
+ * Identifies the advisory behind one npm audit finding.
  *
- * @param {string} url The advisory URL reported by npm audit.
- * @returns {string} The GHSA identifier, or the URL when it cannot be parsed.
+ * Two advisories must never share an identifier: findings are deduplicated by
+ * it, and the audit gate tells a change's advisories from its base's by it, so
+ * a shared one would hide an advisory. npm's own id therefore stands in when
+ * the URL names no GHSA, and a finding with neither makes the report unusable.
+ *
+ * @param {Record<string, string | number | undefined>} via One advisory of a vulnerability's `via` list.
+ * @returns {string} The GHSA identifier, or npm's own id for the advisory.
+ * @throws {Error} When the finding carries neither.
  */
-export function toGhsaId(url) {
-  return url?.split('/').pop() ?? url ?? 'unknown';
+function advisoryId(via) {
+  const ghsa = GHSA_ID.exec(via.url ?? '')?.[0];
+  if (ghsa) return ghsa;
+  if (!via.source) throw new Error(`npm audit reported an advisory for ${via.name} without an identifier`);
+  return `npm-${via.source}`;
 }
 
 /**
@@ -100,36 +115,63 @@ export function toGhsaId(url) {
  *
  * @param {object} report The parsed npm audit report.
  * @returns {import('./audit-report.d.mts').IAuditAdvisory[]} The advisories.
+ * @throws {Error} When an advisory carries no identifier.
  */
 export function collectAdvisories(report) {
   const advisories = new Map();
   for (const vulnerability of Object.values(report.vulnerabilities ?? {})) {
     for (const via of vulnerability.via ?? []) {
       if (typeof via !== 'object') continue;
-      const ghsa = toGhsaId(via.url);
-      advisories.set(`${via.name}::${ghsa}`, {
-        ghsa,
+      const advisory = {
+        ghsa: advisoryId(via),
         package: via.name,
         severity: via.severity ?? 'unknown',
         title: via.title ?? 'no title reported',
         range: via.range ?? null,
-      });
+      };
+      advisories.set(advisoryKey(advisory), advisory);
     }
   }
   return [...advisories.values()];
 }
 
 /**
- * Audits the committed tree: every advisory, plus the packages that carry an
- * advisory inside the production (`--omit=dev`) tree.
+ * Refuses two reports on one tree that do not name its advisories alike.
+ *
+ * Production is part of the whole tree, so an advisory only the production
+ * report names means npm identified it differently in the other one, or learned
+ * of it between the two runs. Which advisories reach production is then unknown.
+ *
+ * @param {import('./audit-report.d.mts').IAuditAdvisory[]} advisories Every advisory in the tree.
+ * @param {import('./audit-report.d.mts').IAuditAdvisory[]} production Those reported for its production part.
+ * @throws {Error} When the production report names an advisory the full one lacks.
+ */
+function assertReportsAgree(advisories, production) {
+  const known = new Set(advisories.map(advisoryKey));
+  const stray = production.find(advisory => !known.has(advisoryKey(advisory)));
+  if (stray) throw new Error(`npm audit reported ${stray.ghsa} (${stray.package}) for the production tree but not for the whole tree`);
+}
+
+/**
+ * Audits the committed tree: every advisory, plus which of them reach the
+ * production (`--omit=dev`) tree and the packages that carry those.
  *
  * @param {import('./audit-report.d.mts').NpmExec} [exec] Process runner, injectable for tests.
+ * @param {string} [cwd] Directory holding the tree's manifests.
  * @returns {import('./audit-report.d.mts').ICommittedTreeAudit} Both audit views.
+ * @throws {Error} When npm gives no usable report, or its two reports disagree.
  */
-export function auditCommittedTree(exec = execFileSync) {
-  const advisories = collectAdvisories(runAudit([], exec));
-  const production = collectAdvisories(runAudit(['--omit=dev'], exec));
-  return { advisories, productionPackages: new Set(production.map(advisory => advisory.package)) };
+export function auditCommittedTree(exec = execFileSync, cwd = process.cwd()) {
+  const advisories = collectAdvisories(runAudit([], exec, cwd));
+  // An `include=dev` npm setting cancels `--omit=dev`; an explicit include on
+  // the command line replaces that setting.
+  const production = collectAdvisories(runAudit(['--include=prod', '--omit=dev'], exec, cwd));
+  assertReportsAgree(advisories, production);
+  return {
+    advisories,
+    productionPackages: new Set(production.map(advisory => advisory.package)),
+    productionAdvisories: new Set(production.map(advisoryKey)),
+  };
 }
 
 /**

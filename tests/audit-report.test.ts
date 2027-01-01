@@ -74,6 +74,22 @@ describe('collectAdvisories', () => {
       { ghsa: 'GHSA-aaaa-bbbb-cccc', package: 'other', severity: 'unknown', title: 'no title reported', range: null },
     ]);
   });
+
+  // Findings are keyed by this identifier, so two sharing one would leave only
+  // the last of them, whatever the severity of the first.
+  it('keeps two advisories of one package apart when npm gives neither a URL', () => {
+    const via = [{ name: 'glob', source: 101, severity: 'high' }, { name: 'glob', source: 102, severity: 'low' }];
+
+    const advisories = collectAdvisories({ vulnerabilities: { glob: { via } } });
+
+    expect(advisories.map(({ ghsa, severity }) => [ghsa, severity])).toEqual([['npm-101', 'high'], ['npm-102', 'low']]);
+  });
+
+  it('reads the GHSA from an advisory URL that ends in a slash', () => {
+    const report = { vulnerabilities: { re2js: { via: [{ ...RE2JS_VIA, url: `${RE2JS_URL}/` }] } } };
+
+    expect(collectAdvisories(report)[0].ghsa).toBe('GHSA-gg6h-894w-4m9c');
+  });
 });
 
 describe('runAudit', () => {
@@ -123,6 +139,45 @@ describe('auditCommittedTree', () => {
     expect(calls).toHaveLength(2);
     expect(audit.advisories.map(advisory => advisory.package)).toEqual(['re2js', 'sax']);
     expect([...audit.productionPackages]).toEqual(['sax']);
+  });
+
+  it('tells which advisory of a package reaches production when another one does not', () => {
+    const developmentOnly = { name: 'sax', url: 'https://x/GHSA-devv-0000-0000', range: '<1.0.0' };
+    const shipped = { name: 'sax', url: 'https://x/GHSA-prod-0000-0000', range: '>=1.0.0 <1.4.2' };
+    const { exec } = recordingExec(args =>
+      reportJson({ sax: { via: args.includes('--omit=dev') ? [shipped] : [developmentOnly, shipped] } }),
+    );
+
+    expect([...auditCommittedTree(exec).productionAdvisories]).toEqual(['sax::GHSA-prod-0000-0000']);
+  });
+
+  it('refuses a production advisory that the report on the whole tree does not name', () => {
+    const { exec } = recordingExec(args =>
+      reportJson({ re2js: { via: [args.includes('--omit=dev') ? { name: 're2js', source: 101 } : RE2JS_VIA] } }),
+    );
+
+    expect(() => auditCommittedTree(exec))
+      .toThrow('npm audit reported npm-101 (re2js) for the production tree but not for the whole tree');
+  });
+
+  it('runs both audits in the directory it is given', () => {
+    const directories: unknown[] = [];
+    /**
+     * Records the working directory and reports a clean tree.
+     *
+     * @param _command The command, ignored.
+     * @param _args The arguments, ignored.
+     * @param options The options npm would be spawned with.
+     * @returns A report without findings.
+     */
+    const exec: NpmExec = (_command, _args, options) => {
+      directories.push(options.cwd);
+      return reportJson({});
+    };
+
+    auditCommittedTree(exec, '/base');
+
+    expect(directories).toEqual(['/base', '/base']);
   });
 });
 

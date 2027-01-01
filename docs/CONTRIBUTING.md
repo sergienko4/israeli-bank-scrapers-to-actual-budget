@@ -225,11 +225,10 @@ Auto-merge never updates a branch on its own, so the same workflow posts
 `@dependabot rebase` on the oldest armed pull request that has fallen behind
 `main`, one at a time.
 
-A Dependabot pull request that fails `Audit dependencies` while the `main`
-commit it was built on fails the same audit is labelled `blocked-by-advisory`.
-Once `main` audits clean, the same queue rebases it, and its next green run
-removes the label and arms it. You do not need to comment `@dependabot rebase`
-yourself.
+An advisory `main` already has does not fail a pull request, Dependabot's or
+yours. `Audit dependencies` shows it as a warning, and `lockfile-refresh.yml`
+follows it up on `main`, as described below. The step fails only for an
+advisory the pull request adds; see [ADR-0006][adr-0006].
 
 If one package in a major group breaks the build, drop it instead of holding
 the rest of the group back. Comment on the pull request and Dependabot
@@ -290,6 +289,7 @@ policy is in the [CI pipeline reference][ci-automerge],
 [ci-refresh-guard]: https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/architecture/ci-pipeline.md#lockfile-refresh-guard
 [adr-0002]: https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0002-dependency-auto-merge.md
 [adr-0003]: https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0003-automated-override-floors.md
+[adr-0006]: https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0006-block-only-added-advisories.md
 
 ### Bumping a package on demand
 
@@ -380,7 +380,8 @@ fix, and none of them is a push to the bot's branch.
 | A Dependabot pull request is behind `main` or conflicting | `main` moved | Comment `@dependabot rebase`. Armed pull requests are rebased automatically, oldest first. |
 | A `chore/lockfile-refresh-*` pull request is conflicting | `main` changed `package-lock.json` | Run `gh workflow run lockfile-refresh.yml` unless a newer refresh has already replaced it. The new run starts from `main` and closes the stale pull request. |
 | A gate fails on files the pull request did not touch (a lint rule, an ESLint canary, a type-check) | A tool's new major changed what it reports | Fix it forward on `main`, as described below. |
-| `npm run audit` reports an unaddressed advisory | A new advisory reached the tree | Check for an open `fix(deps)` lockfile-refresh pull request or the "Unresolved dependency advisories" issue first: the four-hourly refresh floors most transitive advisories itself (`gh workflow run lockfile-refresh.yml` starts one now). Otherwise fix it in its own pull request: an `overrides` floor, or a justified entry in `config/audit-policy.mjs`. Dependabot pull requests labelled `blocked-by-advisory` are rebased automatically once `main` audits clean; comment `@dependabot rebase` by hand only on a red one that carries no label. |
+| `Audit dependencies` fails on an unaddressed advisory | The pull request adds it: `main` does not have it, or only in a development tool | Fix it in the same pull request: a version without the advisory, an `overrides` floor, or a justified entry in `config/audit-policy.mjs`. |
+| `npm run audit` on your machine fails on an advisory your pull request did not add | `main` has it. Without `--base` the command judges the whole tree, so it is stricter than the check on a pull request | Nothing in your pull request. Check for an open `fix(deps)` lockfile-refresh pull request or the "Unresolved dependency advisories" issue: the four-hourly refresh floors most transitive advisories itself (`gh workflow run lockfile-refresh.yml` starts one now). One it cannot floor needs its own pull request: an `overrides` floor, or a justified entry in `config/audit-policy.mjs`. |
 | `npm run audit` fails with `exception expired on …, and none does`, or `tests/audit-policy.test.ts` fails with `… has no blocker left; remove its entry` | An auto-extending acceptance has no provable blocker left: no locked package still holds an affected copy of the vulnerable package below the fix | Take the fix (`npm update <package>`, or an `overrides` floor) in the same pull request, then remove that entry from `config/audit-policy.mjs`, from the pin in `tests/audit-policy.test.ts`, and from the minimatch loop there (`honours each minimatch acceptance only while minimatch stays out of the production tree`); drop the test only when no minimatch auto-extending entry remains. Never move its `expires` date to pass the gate. See [ADR-0004](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0004-auto-extending-dev-acceptances.md). |
 | The refresh PR says `dependent-excludes-floor` | A planned floor would make a dependent resolve outside its declared range (for example typedoc with minimatch 11) | Do not force the floor. Upgrade the dependent, or accept the advisory in `config/audit-policy.mjs` if it is development-only. The detail names the dependent and range. See [ADR-0005](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0005-prove-planned-floors-against-resolved-dependents.md). |
 | Tests fail in code that uses the package | A real breaking change | Fix it forward when the code can work on both versions. Otherwise run `dependency-bump.yml` for that version (see [Bumping a package on demand](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/CONTRIBUTING.md#bumping-a-package-on-demand)) and push the code change to its `deps/…` branch. Dependabot drops the update once `main` carries that version. |
@@ -388,11 +389,12 @@ fix, and none of them is a push to the bot's branch.
 | A test fails with `The provider no longer ships …` | The scraper renamed or reworded an error the importer matches on | Update the matching code and its test to the new wording. Read the scraper's bundle (`lib/index.mjs`) for the new form; never relax the match. |
 
 The `Audit dependencies` step also prints `::warning::` annotations. They
-never fail a build, but each one names an entry in `config/audit-policy.mjs`
-to act on: an acceptance running past its expiry lists the packages that
-still block its fix, one that expires within 21 days asks to be fixed,
-renewed or removed first, and one whose advisory `npm audit` no longer
-reports asks to be removed.
+never fail a build. One that says an advisory `was open before this change`
+asks nothing of your pull request. Each of the others names an entry in
+`config/audit-policy.mjs` to act on: an acceptance running past its expiry
+lists the packages that still block its fix, one that expires within 21 days
+asks to be fixed, renewed or removed first, and one whose advisory `npm audit`
+no longer reports asks to be removed.
 
 Never push to a bot branch, and never press **Update branch** on one.
 Refresh branches are push-locked. Dependabot stops rebasing a branch
@@ -485,7 +487,7 @@ instead would restore the unpinned download.
 2. PRs must pass all CI checks:
     - Build (TypeScript strict mode)
     - Tests (80%+ line coverage, 70%+ branch coverage)
-    - `npm run audit` (no unaddressed advisories at MODERATE+)
+    - `npm run audit` (the change adds no unaddressed advisory at MODERATE+)
     - CodeQL security scan
     - Trivy container image scan (CRITICAL + HIGH)
     - Markdown lint + link check

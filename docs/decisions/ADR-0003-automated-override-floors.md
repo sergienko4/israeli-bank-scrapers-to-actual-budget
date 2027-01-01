@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-10-29
-- **Amended:** 2026-11-06 (Decisions 2 and 4); 2026-11-07 (the manifest guard and orphan `allowScripts` pins)
+- **Amended:** 2026-11-06 (Decisions 2 and 4); 2026-11-07 (the manifest guard and orphan `allowScripts` pins); 2027-01-01 (Decisions 1, 2, 5 and 7, Consequences and verification)
 - **Deciders:** Repository maintainer
 - **Amends:** [ADR-0001](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0001-scheduled-lockfile-refresh.md),
   [ADR-0002](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0002-dependency-auto-merge.md)
@@ -55,6 +55,12 @@ recover on their own once `main` is clean.
    spawn. Report parsing lives in `config/audit-report.mjs`. Only 0 and 1 are
    verdicts. Exit 2 never starts a refresh, adds a label or nudges a pull
    request, so an advisory feed that is down remediates nothing.
+
+    > **Amended 2027-01-01.** With `--base <dir>` the gate also audits the
+    > tree a change started from and exits 1 only for an advisory the change
+    > adds. `pr.yml` runs it that way; the refresh audits `main` without it,
+    > as before. The exit codes keep their meaning. See
+    > [ADR-0006](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0006-block-only-added-advisories.md).
 
 2. **An override floor planner.** `scripts/override-floor-logic.mjs` is pure:
    it reads no file, clock or network. `scripts/plan-override-floors.mjs`
@@ -110,6 +116,12 @@ recover on their own once `main` is clean.
     > eight existing overrides that deliberately cross a dependent range are
     > out of scope: a blanket re-proof would block every refresh. See
     > [ADR-0005](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0005-prove-planned-floors-against-resolved-dependents.md).
+    >
+    > **Amended 2027-01-01.** Under R7 a rejection no longer needs a human. A
+    > rejected floor is taken out of both files, so the pull request has
+    > nothing of it to review; its body still lists the rejection, and the
+    > issue of Decision 4 stays open. See
+    > [ADR-0006](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0006-block-only-added-advisories.md).
 
 3. **The refresh applies floors and proves them.** After `npm update` and
    `npm audit fix`, the step "Raise override floors for out-of-range
@@ -202,6 +214,10 @@ recover on their own once `main` is clean.
     so aging changes nothing for it. Weekly, push and dispatched runs always
     regenerate, as before.
 
+    > **Amended 2027-01-01.** The four-hourly run also opens nothing unless
+    > its refresh clears an advisory `main` has. See
+    > [ADR-0006](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0006-block-only-added-advisories.md).
+
 6. **A weekly prune.** On the weekly and dispatched runs, before the floor
    step, `plan-override-floors.mjs --prune` tries removing each plain floor
    override (`^x.y.z` or `>=x.y.z`) in name order. Any other shape — an exact
@@ -240,6 +256,13 @@ recover on their own once `main` is clean.
       first, under the existing two-hour wait, two-nudge cap and one nudge per
       run. The label stays through the nudge; the next verdict on the rebased
       head clears it, then arms or re-labels.
+
+    > **Amended 2027-01-01.** Withdrawn by
+    > [ADR-0006](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0006-block-only-added-advisories.md).
+    > An advisory `main` already has no longer fails a pull request, so there
+    > is nothing to label, triage or recover. The supporting decisions on the
+    > merge base, the new reads and the step name lapse with it. The tracking
+    > issue keeps the label.
 
 ### Supporting decisions
 
@@ -334,6 +357,12 @@ recover on their own once `main` is clean.
 - A `blocked-by-advisory` label can outlive its cause until the pull
   request's next verdict, which is when it is reconciled.
 
+> **Amended 2027-01-01.** Without Decision 7, the points above about
+> Dependabot pull requests recovering, the scope of `RELEASE_TOKEN` in
+> `rebase-behind`, its audit of `main` and the label on a pull request no
+> longer apply. See
+> [ADR-0006](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0006-block-only-added-advisories.md).
+
 ## Post-merge verification
 
 These depend on scheduled triggers, the registry or a live advisory, and
@@ -349,7 +378,8 @@ cannot be exercised before merge. Check each one and record the result here.
 4. On the next advisory, the pipeline follows the incident timeline: a floor
    pull request within four hours of publication; `blocked-by-advisory` on
    Dependabot pull requests that inherit it; a nudge once the floor merges;
-   and the label cleared by the rebased head's verdict.
+   and the label cleared by the rebased head's verdict. Since 2027-01-01 only
+   the floor pull request applies (ADR-0006).
 5. An advisory with no eligible floor opens the "Unresolved dependency
    advisories" issue, and the issue closes once `main` audits clean.
 6. An npm registry outage fails the `advisory` job (exit 2) and opens nothing.

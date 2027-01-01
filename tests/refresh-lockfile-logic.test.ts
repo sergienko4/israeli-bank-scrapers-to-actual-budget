@@ -625,12 +625,13 @@ describe('formatRefreshBody with override changes', () => {
     expect(body).toContain('needs-manual-review');
   });
 
-  it('lists unresolved advisories and withholds auto-merge without promising an issue', () => {
+  it('lists unresolved advisories without claiming they hold back the refresh', () => {
     const body = formatRefreshBody(
       applyOverrideChanges(base, { rejections: [{ package: 'foo', ghsas: ['GHSA-x'], reason: 'no-fixed-release' }] }),
     );
     expect(body).toContain('## Unresolved advisories (1)');
     expect(body).toContain('- `foo`: no-fixed-release (GHSA-x)');
+    expect(body).not.toContain('needs-manual-review');
   });
 
   it('names the dependent when a floor is refused for breaking its range', () => {
@@ -649,7 +650,7 @@ describe('formatRefreshBody with override changes', () => {
     expect(body).toContain(
       '- `minimatch`: dependent-excludes-floor — typedoc@0.28.20 declares ^10.2.5 but resolves minimatch@11.0.10 (GHSA-x)',
     );
-    expect(body).toContain('Auto-merge\nis withheld and the PR is labelled `needs-manual-review`.');
+    expect(body).toContain('The audit gate\nfails the PR only for one `main` does not already have.');
     expect(body).toContain('issue, when one is open, lists them too');
     expect(body).not.toContain('the open\n');
     expect(body).toContain('`package.json` is untouched.');

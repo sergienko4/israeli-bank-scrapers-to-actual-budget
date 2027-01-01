@@ -1625,6 +1625,9 @@ function majorSection(majorBumps) {
 /** Where the override rules, kinds and rejection reasons are explained. */
 const OVERRIDE_ADR = 'docs/decisions/ADR-0003-automated-override-floors.md';
 
+/** Where the rule for which advisory fails a pull request is explained. */
+const AUDIT_GATE_ADR = 'docs/decisions/ADR-0006-block-only-added-advisories.md';
+
 /** Titles name at most this many advisories; more are counted instead. */
 const MAX_TITLED_ADVISORIES = 3;
 
@@ -1708,7 +1711,7 @@ export function applyWithdrawnPins(summary, withdrawn) {
 function floorSection(floors) {
   if (floors === undefined || floors.length === 0) return [];
   const line = (f) => `- \`${f.package}\` ${f.floor} (${f.kind}; was ${f.from ?? 'none'}) for ${f.ghsas.join(', ')}`;
-  const held = needsReview(floors, []);
+  const held = needsReview(floors);
   return [
     `## Override floors (${floors.length})`,
     '',
@@ -1735,9 +1738,10 @@ function rejectionSection(rejections) {
     '',
     ...rejections.map((r) => `- \`${r.package}\`: ${r.reason}${r.detail ? ` — ${r.detail}` : ''} (${r.ghsas.join(', ')})`),
     '',
-    'No override floor could clear these, so the audit gate still fails. Auto-merge',
-    'is withheld and the PR is labelled `needs-manual-review`. The',
-    `"Unresolved dependency advisories" issue, when one is open, lists them too. Reasons: ${OVERRIDE_ADR}.`,
+    'No override floor could clear these, so this refresh leaves them open. The audit gate',
+    'fails the PR only for one `main` does not already have. The',
+    '"Unresolved dependency advisories" issue, when one is open, lists them too.',
+    `Reasons: ${OVERRIDE_ADR}. Gate: ${AUDIT_GATE_ADR}.`,
     '',
   ];
 }

@@ -137,8 +137,8 @@ export function findLockedInstances(lockPackages: Record<string, ILockEntry>, na
 /** Plans an override floor or a typed rejection for every vulnerable package. */
 export function planOverrideFloors(input: IPlannerInput): IFloorPlan;
 
-/** Reports whether a plan needs a human: any rejection, or any floor but an in-line `^` floor. */
-export function needsReview(floors: ReadonlyArray<Pick<IPlannedFloor, 'kind' | 'floor'>>, rejections: readonly IRejection[]): boolean;
+/** Reports whether a plan needs a human: any floor but an in-line `^` floor. A rejection does not count (ADR-0006). */
+export function needsReview(floors: ReadonlyArray<Pick<IPlannedFloor, 'kind' | 'floor'>>): boolean;
 
 /** Proves a package.json edit touched nothing but the allowed `overrides` keys. */
 export function verifyOverrideOnlyChange(
