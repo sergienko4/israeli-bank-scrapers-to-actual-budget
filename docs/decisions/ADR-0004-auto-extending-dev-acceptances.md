@@ -96,9 +96,10 @@ every such extension visible on every audit run.
 
     > **Amended 2027-01-01.** On a pull request the gate fails only for an
     > advisory the change adds, so an entry that lapsed on `main` warns there
-    > instead. The four-hourly audit of `main` still fails on it. A pull
-    > request that removes the last blocker of an extended entry still fails,
-    > because its base accepts the advisory and it does not. See
+    > instead, unless the change also brings the advisory into the production
+    > tree. The four-hourly audit of `main` still fails on it. A pull request
+    > that removes the last blocker of an extended entry, but not the advisory,
+    > still fails, because its base accepts the advisory and it does not. See
     > [ADR-0006](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0006-block-only-added-advisories.md).
 
 4. **One entry point.** `classifyCommittedAudit(audit, lockPackages)` resolves
@@ -190,9 +191,10 @@ every such extension visible on every audit run.
   summary, and change no workflow's behaviour.
 
 > **Amended 2027-01-01.** Where a point above says the gate fails, it now
-> means the strict audit of `main`, and a pull request that itself removes an
-> entry's last blocker. Any other pull request only warns about an entry that
-> lapsed on `main` (ADR-0006).
+> means the strict audit of `main`, and a pull request that removes an entry's
+> last blocker while its tree still carries the advisory, or that brings the
+> advisory into the production tree. Any other pull request only warns about
+> an entry that lapsed on `main` (ADR-0006).
 
 ## Post-merge verification
 
