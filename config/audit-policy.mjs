@@ -5,6 +5,10 @@
  * AUDIT_LEVEL. ACCEPTED_ADVISORIES lists the advisories the build does not stop
  * on, each with a rationale and a hard expiry.
  *
+ * "Fails" below means the strict audit, which judges the whole tree and runs on
+ * `main`. A pull request is held to less: only an advisory it adds fails its
+ * build, so an entry that lapses on `main` warns there instead (ADR-0006).
+ *
  * Entries come in two classes, and they do not mean the same thing.
  *
  * A development-tree entry is a deferral. The package never reaches the

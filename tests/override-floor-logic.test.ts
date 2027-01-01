@@ -367,7 +367,7 @@ describe('isFloorOverride', () => {
 describe('assertAllowedNpmArgs', () => {
   it.each([
     'audit --json --package-lock-only',
-    'audit --json --package-lock-only --omit=dev',
+    'audit --json --package-lock-only --include=prod --omit=dev',
     'view @scope/pkg time --json',
     'update re2js --package-lock-only --ignore-scripts',
     'update a b --package-lock-only --ignore-scripts --min-release-age=3 --min-release-age-exclude=@sergienko4/israeli-bank-scrapers --min-release-age-exclude=a',

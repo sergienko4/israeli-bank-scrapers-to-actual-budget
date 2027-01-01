@@ -25,7 +25,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { parse, stringify } from 'yaml';
@@ -39,6 +39,7 @@ const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const REFRESH = '.github/workflows/lockfile-refresh.yml';
 const AUTOMERGE = '.github/workflows/dependabot-auto-merge.yml';
 const SYNC = '.github/workflows/lockfile-sync.yml';
+const PR_PIPELINE = '.github/workflows/pr.yml';
 const PIN_NPM = '.github/actions/ci/pin-npm';
 const REPO = 'sergienko4/israeli-bank-scrapers-to-actual-budget';
 const TITLE = 'fix(deps): refresh package-lock.json';
@@ -1897,7 +1898,7 @@ describe.skipIf(!CAN_RUN)('Dependabot auto-merge advisory triage', () => {
     const build = Object.values(pipeline).find((job) => (job as { name?: string }).name === 'Build & Audit');
     const step = build?.steps.find((candidate) => candidate.name === 'Audit dependencies');
 
-    expect(step?.run).toBe('npm run audit');
+    expect(step?.run).toBe('npm run audit -- --base "$RUNNER_TEMP/audit-base"');
     expect(find.run).toContain('select(.name == "Build & Audit")');
     expect(find.run).toContain('select(.name == "Audit dependencies")');
   });
@@ -2376,8 +2377,66 @@ describe.skipIf(!CAN_RUN)('npm pin for lockfile writers', () => {
   });
 });
 
+/** Settings that keep a scratch repository independent of the caller's git config. */
+const SCRATCH_GIT = ['user.name=Fixture', 'user.email=fixture@example.test', 'commit.gpgSign=false', 'core.hooksPath=/dev/null'];
+
+/**
+ * Environment without the caller's git variables. git sets GIT_DIR while it
+ * runs a hook, which would point a scratch command at this repository.
+ * @returns The environment for a child process that runs git.
+ */
+function scratchGitEnv(): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+}
+
+/**
+ * Runs the real git in a scratch folder and fails the test on error.
+ * @param cwd - Folder to run in.
+ * @param args - git arguments.
+ */
+function git(cwd: string, ...args: string[]): void {
+  const settings = SCRATCH_GIT.flatMap((setting) => ['-c', setting]);
+  const run = spawnSync('git', [...settings, ...args], { cwd, env: scratchGitEnv(), encoding: 'utf8' });
+  if (run.status !== 0) throw new Error(`git ${args.join(' ')}: ${run.stderr}`);
+}
+
+/**
+ * Commits a manifest and a lockfile whose text names the commit.
+ * @param repo - Scratch repository.
+ * @param name - Commit message, and the first word of both files.
+ */
+function commitManifests(repo: string, name: string): void {
+  writeFileSync(join(repo, 'package.json'), `${name} manifest\n`);
+  writeFileSync(join(repo, 'package-lock.json'), `${name} lockfile\n`);
+  git(repo, 'add', '--all');
+  git(repo, 'commit', '--quiet', '-m', name);
+}
+
+/**
+ * Clones a repository whose newest commit changes both manifests on top of
+ * `main`, two commits deep, as actions/checkout does with `fetch-depth: 2`.
+ * @param merged - Whether that commit merges a branch, as a pull request's
+ *   merge commit does, rather than sitting on main itself, as a squash does.
+ * @returns The clone's path.
+ */
+function shallowCloneOfChange(merged: boolean): string {
+  const origin = join(work, 'origin');
+  mkdirSync(origin);
+  git(origin, 'init', '--quiet', '--initial-branch=main');
+  commitManifests(origin, 'older');
+  commitManifests(origin, 'main');
+  if (merged) git(origin, 'checkout', '--quiet', '-b', 'change');
+  commitManifests(origin, 'change');
+  if (merged) {
+    git(origin, 'checkout', '--quiet', 'main');
+    git(origin, 'merge', '--quiet', '--no-ff', '-m', 'merge', 'change');
+  }
+  git(work, 'clone', '--quiet', '--depth=2', '--branch=main', pathToFileURL(origin).href, 'clone');
+  return join(work, 'clone');
+}
+
 describe('PR Pipeline audit decoupling', () => {
-  const pipeline = jobsOf('.github/workflows/pr.yml');
+  const pipeline = jobsOf(PR_PIPELINE);
   const build = pipeline.build;
   const distReady = "${{ !cancelled() && needs.build.outputs.dist_ready == 'true' }}";
 
@@ -2398,10 +2457,52 @@ describe('PR Pipeline audit decoupling', () => {
     expect(build.outputs?.dist_ready).toBe('${{ steps.dist.outputs.ready }}');
   });
 
+  it('audits against the base it extracted, from a checkout deep enough to hold it', () => {
+    const checkout = build.steps.find((step) => step.uses?.startsWith('actions/checkout@'));
+    const extractAt = build.steps.findIndex((step) => step.id === 'base');
+
+    expect(checkout?.with?.['fetch-depth']).toBe(2);
+    expect(extractAt).toBe(build.steps.length - 2);
+    // A tolerated extraction would leave the audit without a base to compare with.
+    expect(build.steps[extractAt].if).toBeUndefined();
+    expect(build.steps[extractAt]['continue-on-error']).toBeUndefined();
+  });
+
+  /**
+   * Runs the extraction step in a repository, with the real git.
+   * @param cwd - The repository the step runs in.
+   * @returns The exit status, and the folder the step fills.
+   */
+  function extractBase(cwd: string): { status: number | null; folder: string } {
+    const run = spawnSync('bash', ['-e', '-c', stepOf(PR_PIPELINE, 'build', 'base').run ?? 'exit 99'], {
+      cwd,
+      env: { ...scratchGitEnv(), RUNNER_TEMP: work },
+    });
+    return { status: run.status, folder: join(work, 'audit-base') };
+  }
+
+  it.skipIf(!CAN_RUN).each([
+    ['a pull request merge commit', true],
+    ['a squash commit pushed to main', false],
+  ])('extracts the manifests %s builds on, not its own', (_case, merged) => {
+    const { status, folder } = extractBase(shallowCloneOfChange(merged));
+
+    expect(status).toBe(0);
+    expect(readFileSync(join(folder, 'package.json'), 'utf8')).toBe('main manifest\n');
+    expect(readFileSync(join(folder, 'package-lock.json'), 'utf8')).toBe('main lockfile\n');
+  });
+
+  it.skipIf(!CAN_RUN)('fails the build when the checkout does not hold the base commit', () => {
+    git(work, 'init', '--quiet');
+    commitManifests(work, 'change');
+
+    expect(extractBase(work).status).toBe(128);
+  });
+
   it('lets a failing audit fail the build job: no condition, no continue-on-error', () => {
     const audit = build.steps.at(-1);
 
-    expect(audit?.run).toBe('npm run audit');
+    expect(audit?.run).toBe('npm run audit -- --base "$RUNNER_TEMP/audit-base"');
     expect(audit?.if).toBeUndefined();
     expect(audit?.['continue-on-error']).toBeUndefined();
     expect(build['continue-on-error']).toBeUndefined();
@@ -2412,10 +2513,13 @@ describe('PR Pipeline audit decoupling', () => {
     expect(pipeline[id].if).toBe(distReady);
   });
 
-  it('passes E2E its secrets only when the whole build passed, audit included', () => {
+  it('passes E2E its secrets only when the build passed and the tree has no open advisory', () => {
     const secrets = Object.entries(pipeline.e2e.secrets ?? {});
-    const gated = (name: string): string => `\${{ needs.build.result == 'success' && secrets.${name} || '' }}`;
+    const gated = (name: string): string =>
+      `\${{ needs.build.result == 'success' && needs.build.outputs.audit_clean == 'true' && secrets.${name} || '' }}`;
 
+    expect(build.steps.at(-1)?.id).toBe('audit');
+    expect(build.outputs?.audit_clean).toBe('${{ steps.audit.outputs.audit_clean }}');
     expect(secrets.length).toBeGreaterThan(0);
     for (const [name, value] of secrets) {
       expect(value).toBe(gated(name));

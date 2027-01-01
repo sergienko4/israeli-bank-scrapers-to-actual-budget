@@ -74,6 +74,22 @@ describe('collectAdvisories', () => {
       { ghsa: 'GHSA-aaaa-bbbb-cccc', package: 'other', severity: 'unknown', title: 'no title reported', range: null },
     ]);
   });
+
+  // Findings are keyed by this identifier, so two sharing one would leave only
+  // the last of them, whatever the severity of the first.
+  it('keeps two advisories of one package apart when npm gives neither a URL', () => {
+    const via = [{ name: 'glob', source: 101, severity: 'high' }, { name: 'glob', source: 102, severity: 'low' }];
+
+    const advisories = collectAdvisories({ vulnerabilities: { glob: { via } } });
+
+    expect(advisories.map(({ ghsa, severity }) => [ghsa, severity])).toEqual([['npm-101', 'high'], ['npm-102', 'low']]);
+  });
+
+  it('reads the GHSA from an advisory URL that ends in a slash', () => {
+    const report = { vulnerabilities: { re2js: { via: [{ ...RE2JS_VIA, url: `${RE2JS_URL}/` }] } } };
+
+    expect(collectAdvisories(report)[0].ghsa).toBe('GHSA-gg6h-894w-4m9c');
+  });
 });
 
 describe('runAudit', () => {
@@ -123,6 +139,26 @@ describe('auditCommittedTree', () => {
     expect(calls).toHaveLength(2);
     expect(audit.advisories.map(advisory => advisory.package)).toEqual(['re2js', 'sax']);
     expect([...audit.productionPackages]).toEqual(['sax']);
+  });
+
+  it('runs both audits in the directory it is given', () => {
+    const directories: unknown[] = [];
+    /**
+     * Records the working directory and reports a clean tree.
+     *
+     * @param _command The command, ignored.
+     * @param _args The arguments, ignored.
+     * @param options The options npm would be spawned with.
+     * @returns A report without findings.
+     */
+    const exec: NpmExec = (_command, _args, options) => {
+      directories.push(options.cwd);
+      return reportJson({});
+    };
+
+    auditCommittedTree(exec, '/base');
+
+    expect(directories).toEqual(['/base', '/base']);
   });
 });
 

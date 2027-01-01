@@ -6,9 +6,10 @@
  * `npm_execpath` (the hook `config/audit-report.mjs` uses to find the CLI) by a
  * stub that replays canned reports, so the suite is offline and deterministic.
  *
- * The contract matters because the 4-hourly advisory watch and the Dependabot
- * triage act only on exit 1: a registry outage (exit 2) must never look like a
- * finding, and a finding must never look like an outage.
+ * The contract matters because the lockfile refresh acts only on exit 1: a
+ * registry outage (exit 2) must never look like a finding, and a finding must
+ * never look like an outage. With `--base`, exit 1 also has to mean that the
+ * change itself brought the advisory in (ADR-0006).
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -24,14 +25,17 @@ import { autoExtendingEntries, pastExpiryMs, writeFrozenClock } from '../helpers
 const CLI = fileURLToPath(new URL('../../config/check-audit.mjs', import.meta.url));
 
 /**
- * The npm stand-in: prints the report named by the audit's flags, records the
+ * The npm stand-in: prints the report the audited folder holds, records the
  * flags it saw, and exits the way npm does (1 when anything is vulnerable).
+ *
+ * It reads from its own working directory, as npm does, so a base audit that
+ * ran in the wrong folder would replay the wrong tree's report.
  */
 const FAKE_NPM = `
 const { appendFileSync, readFileSync } = require('node:fs');
 const args = process.argv.slice(2);
 appendFileSync(process.env.FAKE_NPM_LOG, args.join(' ') + '\\n');
-const text = readFileSync(args.includes('--omit=dev') ? process.env.FAKE_NPM_PROD : process.env.FAKE_NPM_FULL, 'utf8');
+const text = readFileSync(args.includes('--omit=dev') ? 'npm-prod.json' : 'npm-full.json', 'utf8');
 process.stdout.write(text);
 const report = JSON.parse(text);
 process.exit(report.error || Object.keys(report.vulnerabilities ?? {}).length > 0 ? 1 : 0);
@@ -51,12 +55,50 @@ const VULNERABLE = {
   },
 };
 
+/** A second finding, for trees that carry two. */
+const ALSO_VULNERABLE = {
+  glob: {
+    via: [
+      {
+        name: 'glob',
+        url: 'https://github.com/advisories/GHSA-ph72-6qx5-m2gq',
+        severity: 'moderate',
+        title: 'Pattern matching ignores a child-match filter',
+        range: '>=10.4.0 <=15.0.4',
+      },
+    ],
+  },
+};
+
+/**
+ * Builds a report of glob advisories that npm knows only by its own ids.
+ *
+ * @param sources npm's id of each advisory.
+ * @returns The report, its findings carrying no URL.
+ */
+function reportWithoutUrls(...sources: number[]): object {
+  const via = sources.map(source => ({ name: 'glob', source, severity: 'high', title: `Advisory ${source}`, range: '<15.0.5' }));
+  return { vulnerabilities: { glob: { via } } };
+}
+
 /** Everything one gate run produced. */
 interface IGateRun {
   status: number | null;
   stdout: string;
   stderr: string;
   npmCalls: string[];
+  /** What the run wrote to its step outputs. */
+  outputs: string;
+}
+
+/** One dependency tree: what npm reports about it, and its lockfile. */
+interface ITree {
+  /** The report the full audit prints. */
+  full: object;
+  /** The report the `--omit=dev` audit prints. */
+  production: object;
+  /** The `package-lock.json` the gate reads; omitted means no lockfile. */
+  lock?: object | undefined;
 }
 
 /** How one gate run departs from the defaults. */
@@ -65,25 +107,29 @@ interface IGateOptions {
   lock?: object;
   /** Extra `node` arguments placed before the CLI, such as a clock preload. */
   nodeArgs?: string[];
+  /** The tree passed as `--base`; omitted runs the gate without one. */
+  base?: ITree;
 }
 
 let root: string;
 let runCount = 0;
 
 /**
- * Creates the working directory for one gate run.
+ * Writes one tree's folder: the reports npm replays there and its lockfile.
  *
- * Each run gets its own directory, so a lockfile written for one case never
+ * Each tree gets its own folder, so a lockfile written for one case never
  * leaks into another. Without a lockfile the gate sees no locked packages.
  *
- * @param id The run number.
- * @param lock The `package-lock.json` to write, if any.
- * @returns The directory's path.
+ * @param name The folder's name.
+ * @param tree What the folder holds.
+ * @returns The folder's path.
  */
-function makeRunDir(id: number, lock?: object): string {
-  const dir = join(root, `run-${id}`);
+function writeTree(name: string, tree: ITree): string {
+  const dir = join(root, name);
   mkdirSync(dir);
-  if (lock !== undefined) writeFileSync(join(dir, 'package-lock.json'), JSON.stringify(lock));
+  writeFileSync(join(dir, 'npm-full.json'), JSON.stringify(tree.full));
+  writeFileSync(join(dir, 'npm-prod.json'), JSON.stringify(tree.production));
+  if (tree.lock !== undefined) writeFileSync(join(dir, 'package-lock.json'), JSON.stringify(tree.lock));
   return dir;
 }
 
@@ -92,20 +138,21 @@ function makeRunDir(id: number, lock?: object): string {
  *
  * @param full The report the full audit prints.
  * @param production The report the `--omit=dev` audit prints.
- * @param options The lockfile and extra `node` arguments for this run.
- * @returns The exit status, both streams and the npm arguments seen.
+ * @param options The lockfile, base tree and extra `node` arguments for this run.
+ * @returns The exit status, both streams, the npm arguments seen and the step outputs.
  */
 function runGate(full: object, production: object, options: IGateOptions = {}): IGateRun {
   const id = ++runCount;
-  const paths = { full: join(root, `full-${id}.json`), prod: join(root, `prod-${id}.json`), log: join(root, `npm-${id}.log`) };
-  writeFileSync(paths.full, JSON.stringify(full));
-  writeFileSync(paths.prod, JSON.stringify(production));
+  const cwd = writeTree(`run-${id}`, { full, production, lock: options.lock });
+  const baseArgs = options.base ? ['--base', writeTree(`base-${id}`, options.base)] : [];
+  const paths = { log: join(root, `npm-${id}.log`), outputs: join(root, `outputs-${id}`) };
   writeFileSync(paths.log, '');
-  const env = { ...process.env, npm_execpath: join(root, 'fake-npm.cjs'), FAKE_NPM_FULL: paths.full, FAKE_NPM_PROD: paths.prod, FAKE_NPM_LOG: paths.log };
-  const res = spawnSync(process.execPath, [...(options.nodeArgs ?? []), CLI], { cwd: makeRunDir(id, options.lock), env, encoding: 'utf8', timeout: 30_000 });
+  writeFileSync(paths.outputs, '');
+  const env = { ...process.env, npm_execpath: join(root, 'fake-npm.cjs'), FAKE_NPM_LOG: paths.log, GITHUB_OUTPUT: paths.outputs };
+  const res = spawnSync(process.execPath, [...(options.nodeArgs ?? []), CLI, ...baseArgs], { cwd, env, encoding: 'utf8', timeout: 30_000 });
   if (res.error) throw res.error;
   const npmCalls = readFileSync(paths.log, 'utf8').trim().split('\n');
-  return { status: res.status, stdout: res.stdout, stderr: res.stderr, npmCalls };
+  return { status: res.status, stdout: res.stdout, stderr: res.stderr, npmCalls, outputs: readFileSync(paths.outputs, 'utf8') };
 }
 
 beforeAll(() => {
@@ -123,7 +170,7 @@ describe('check-audit exit codes', () => {
 
     expect(run.status).toBe(0);
     expect(run.stdout).toContain('✅ No unaddressed advisories at or above "moderate"');
-    expect(run.npmCalls).toEqual(['audit --json --package-lock-only', 'audit --json --package-lock-only --omit=dev']);
+    expect(run.npmCalls).toEqual(['audit --json --package-lock-only', 'audit --json --package-lock-only --include=prod --omit=dev']);
   });
 
   it('exits 1 on an unaccepted advisory and names it', () => {
@@ -131,6 +178,7 @@ describe('check-audit exit codes', () => {
 
     expect(run.status).toBe(1);
     expect(run.stderr).toContain('GHSA-gg6h-894w-4m9c re2js (high) — no accepted-advisory entry');
+    expect(run.outputs).toBe('');
   });
 
   it('exits 2 when npm reports an error object instead of findings', () => {
@@ -138,6 +186,83 @@ describe('check-audit exit codes', () => {
 
     expect(run.status).toBe(2);
     expect(run.stderr).toContain('npm audit could not produce a report');
+    expect(run.stdout).not.toContain('✅');
+  });
+
+  it('exits 2 when npm reports an advisory without an identifier', () => {
+    const run = runGate({ vulnerabilities: { glob: { via: [{ name: 'glob', severity: 'low' }] } } }, { vulnerabilities: {} });
+
+    expect(run.status).toBe(2);
+    expect(run.stderr).toContain('npm audit reported an advisory for glob without an identifier');
+    expect(run.stdout).not.toContain('✅');
+  });
+});
+
+describe('check-audit --base', () => {
+  const clean = { vulnerabilities: {} };
+  const red = { vulnerabilities: VULNERABLE };
+  const inheritedRe2js = '::warning::GHSA-gg6h-894w-4m9c (re2js) was open before this change, so it does not block it';
+
+  it('warns and exits 0 on an advisory the base already carries', () => {
+    const run = runGate(red, clean, { base: { full: red, production: clean } });
+
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain(inheritedRe2js);
+    expect(run.stdout).toContain('✅ This change adds no advisory at or above "moderate"');
+    expect(run.stderr).toBe('');
+    expect(run.outputs).toBe('audit_clean=false\n');
+  });
+
+  it('exits 1 on an advisory the base does not carry', () => {
+    const run = runGate(red, clean, { base: { full: clean, production: clean } });
+
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('GHSA-gg6h-894w-4m9c re2js (high) — no accepted-advisory entry');
+    expect(run.stdout).not.toContain('was open before this change');
+    expect(run.outputs).toBe('audit_clean=false\n');
+  });
+
+  it('blocks on the added advisory alone when the base carries the other one', () => {
+    const both = { vulnerabilities: { ...VULNERABLE, ...ALSO_VULNERABLE } };
+    const run = runGate(both, clean, { base: { full: red, production: clean } });
+
+    expect(run.status).toBe(1);
+    expect(run.stdout).toContain(inheritedRe2js);
+    expect(run.stderr).toContain('❌ 1 unaddressed advisory(ies)');
+    expect(run.stderr).toContain('GHSA-ph72-6qx5-m2gq glob (moderate)');
+    expect(run.stderr).not.toContain('re2js');
+  });
+
+  it('tells an added advisory from an inherited one by npm\'s own id when neither has a URL', () => {
+    const run = runGate(reportWithoutUrls(101, 102), clean, { base: { full: reportWithoutUrls(101), production: clean } });
+
+    expect(run.status).toBe(1);
+    expect(run.stdout).toContain('::warning::npm-101 (glob) was open before this change');
+    expect(run.stderr).toContain('❌ 1 unaddressed advisory(ies)');
+    expect(run.stderr).toContain('npm-102 glob (high)');
+  });
+
+  it('exits 1 when a development-only advisory starts to reach production', () => {
+    const run = runGate(red, red, { base: { full: red, production: clean } });
+
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('GHSA-gg6h-894w-4m9c re2js (high)');
+  });
+
+  it('never audits the base of a tree that is clean itself', () => {
+    const run = runGate(clean, clean, { base: { full: red, production: red } });
+
+    expect(run.status).toBe(0);
+    expect(run.npmCalls).toHaveLength(2);
+    expect(run.outputs).toBe('audit_clean=true\n');
+  });
+
+  it('exits 2 when npm cannot report on the base', () => {
+    const outage = { error: { code: 'EAI_AGAIN', summary: 'registry unreachable' } };
+    const run = runGate(red, clean, { base: { full: outage, production: clean } });
+
+    expect(run.status).toBe(2);
+    expect(run.stderr).toContain('npm audit could not produce a report for the base');
     expect(run.stdout).not.toContain('✅');
   });
 });
@@ -204,5 +329,21 @@ describe.each(autoExtendingEntries())("check-audit past the $ghsa acceptance's e
     expect(run.stderr).toContain(
       `${ghsa} ${pkg} (moderate) — exception expired on ${expires}; it auto-extends only while a locked package blocks ${pkg} ${fixedIn}, and none does`,
     );
+  });
+
+  it('exits 1 when the change itself removes the last package blocking the fix', () => {
+    const base = { full, production: { vulnerabilities: {} }, lock: holderLock };
+    const run = runGate(full, { vulnerabilities: {} }, { nodeArgs: pastExpiry, base });
+
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain(`${ghsa} ${pkg} (moderate) — exception expired on ${expires}`);
+  });
+
+  it('warns and exits 0 when the acceptance had already lapsed on the base', () => {
+    const base = { full, production: { vulnerabilities: {} } };
+    const run = runGate(full, { vulnerabilities: {} }, { nodeArgs: pastExpiry, base });
+
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain(`::warning::${ghsa} (${pkg}) was open before this change`);
   });
 });

@@ -511,7 +511,7 @@ export function applyFloors(manifest, floors) {
 }
 
 const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[A-Za-z0-9][A-Za-z0-9._~-]*$/;
-const AUDIT_FLAGS = new Set(['--json', '--package-lock-only', '--omit=dev']);
+const AUDIT_FLAGS = new Set(['--json', '--package-lock-only', '--include=prod', '--omit=dev']);
 const UPDATE_FLAG = /^--(?:package-lock-only|ignore-scripts|min-release-age=\d+|min-release-age-exclude=(.+))$/;
 
 /**
