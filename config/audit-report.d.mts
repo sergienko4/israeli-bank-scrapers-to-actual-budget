@@ -18,7 +18,10 @@ export interface IAuditAdvisory extends IAdvisory {
 /** The two views of one committed-tree audit. */
 export interface ICommittedTreeAudit {
   advisories: IAuditAdvisory[];
+  /** Packages that carry an advisory inside the production tree. */
   productionPackages: Set<string>;
+  /** Keys (`advisoryKey`) of the advisories that reach the production tree. */
+  productionAdvisories: Set<string>;
 }
 
 /** Synchronous process runner with `execFileSync`'s string-encoding contract. */
@@ -26,7 +29,7 @@ export type NpmExec = (command: string, args: string[], options: ExecFileSyncOpt
 
 /** A parsed `npm audit --json` report; only the fields this module reads. */
 export interface IAuditReport {
-  vulnerabilities: Record<string, { via?: Array<string | Record<string, string | undefined>> }>;
+  vulnerabilities: Record<string, { via?: Array<string | Record<string, string | number | undefined>> }>;
 }
 
 /** Resolves how to invoke the npm CLI without going through a shell. */
@@ -36,16 +39,13 @@ export function npmInvocation(args: string[], env?: NodeJS.ProcessEnv): { comman
 export function parseAuditReport(stdout: string, cause?: Error): IAuditReport;
 
 /** Runs `npm audit --json --package-lock-only` and returns the parsed report. */
-export function runAudit(extraArgs: string[], exec?: NpmExec): IAuditReport;
-
-/** Extracts the GitHub advisory identifier from an advisory URL. */
-export function toGhsaId(url: string | undefined): string;
+export function runAudit(extraArgs: string[], exec?: NpmExec, cwd?: string): IAuditReport;
 
 /** Flattens an npm audit report into one record per distinct advisory. */
 export function collectAdvisories(report: IAuditReport): IAuditAdvisory[];
 
 /** Audits the committed tree, including the production-only view. */
-export function auditCommittedTree(exec?: NpmExec): ICommittedTreeAudit;
+export function auditCommittedTree(exec?: NpmExec, cwd?: string): ICommittedTreeAudit;
 
 /** Reads the committed lockfile's `packages` map, or an empty map when it cannot. */
 export function readLockPackages(cwd?: string): LockPackages;

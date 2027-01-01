@@ -26,13 +26,21 @@ jobs:
   build:
     name: Build & Audit
     runs-on: ubuntu-latest
-    # Test & Lint and E2E Tests wait for `dist`, not for the audit, so an
-    # advisory on main fails this job without hiding a pull request's own
-    # test, lint and E2E results.
+    # Test & Lint and E2E Tests wait for `dist`, not for the audit, so a
+    # pull request that adds an advisory still gets its own test, lint and
+    # E2E results. `audit_clean` is true only when the tree has no unaccepted
+    # advisory at all, including one main already carries; E2E reads it to
+    # decide whether it gets secrets.
     outputs:
       dist_ready: ${{ steps.dist.outputs.ready }}
+      audit_clean: ${{ steps.audit.outputs.audit_clean }}
     steps:
+      # Two commits deep, so the checkout holds HEAD^1: the main commit a
+      # pull request's merge commit was built on, or the previous commit on
+      # a push to main. The audit compares this change against it.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
       - uses: ./.github/actions/ci/setup
       # Blocks a dependency change that ships inside the published image from
       # merging under a title release-please will not release on. Runs inside
@@ -61,16 +69,25 @@ jobs:
       - name: Mark dist ready
         id: dist
         run: echo "ready=true" >> "$GITHUB_OUTPUT"
-      # Fails on any advisory at or above "moderate" unless it carries a
-      # justified, expiring entry in config/audit-policy.mjs. An entry for a
-      # package that reaches the production tree is held to a stricter bar:
-      # it must admit the exposure, state that no upstream fix exists, link
-      # the tracking work, and expire within 30 days of being added.
-      # Dependabot Auto-Merge finds this step by name to tell a pull request
-      # that is red only because its base carries an advisory. It runs last,
-      # after `dist` is uploaded, so a red audit skips no other job.
+      - name: Extract the base manifests
+        id: base
+        run: |
+          base="$RUNNER_TEMP/audit-base"
+          mkdir -p "$base"
+          git show HEAD^1:package.json > "$base/package.json"
+          git show HEAD^1:package-lock.json > "$base/package-lock.json"
+      # Fails only on an advisory this change adds, at or above "moderate"
+      # and without a justified, expiring entry in config/audit-policy.mjs.
+      # One the base already has is a warning: no change here caused it, and
+      # the Lockfile Refresh workflow follows it up on main (ADR-0006).
+      # An entry for a package that reaches the production tree is held to a
+      # stricter bar: it must admit the exposure, state that no upstream fix
+      # exists, link the tracking work, and expire within 30 days of being
+      # added. The audit runs last, after `dist` is uploaded, so a red one
+      # skips no other job.
       - name: Audit dependencies
-        run: npm run audit
+        id: audit
+        run: npm run audit -- --base "$RUNNER_TEMP/audit-base"
 
   # ─── TEST & LINT ───────────────────────────────────
   validate:
@@ -258,15 +275,16 @@ jobs:
     uses: ./.github/workflows/_e2e-suite.yml
     with:
       timeout-minutes: 25
-    # Secrets reach E2E only when the whole build passed, audit included,
-    # so a tree with a known advisory never runs next to them. Without
-    # them the Telegram suites and the Google smoke skip themselves.
+    # Secrets reach E2E only when the build passed and the tree has no
+    # unaccepted advisory, so one never runs next to them, not even one the
+    # audit let through because main already carries it. Without them the
+    # Telegram suites and the Google smoke skip themselves.
     secrets:
-      E2E_TELEGRAM_BOT_TOKEN: ${{ needs.build.result == 'success' && secrets.E2E_TELEGRAM_BOT_TOKEN || '' }}
-      E2E_TELEGRAM_CHAT_ID: ${{ needs.build.result == 'success' && secrets.E2E_TELEGRAM_CHAT_ID || '' }}
-      GOOGLE_CLIENT_ID: ${{ needs.build.result == 'success' && secrets.GOOGLE_CLIENT_ID || '' }}
-      GOOGLE_CLIENT_SECRET: ${{ needs.build.result == 'success' && secrets.GOOGLE_CLIENT_SECRET || '' }}
-      GOOGLE_REDIRECT_URI: ${{ needs.build.result == 'success' && secrets.GOOGLE_REDIRECT_URI || '' }}
+      E2E_TELEGRAM_BOT_TOKEN: ${{ needs.build.result == 'success' && needs.build.outputs.audit_clean == 'true' && secrets.E2E_TELEGRAM_BOT_TOKEN || '' }}
+      E2E_TELEGRAM_CHAT_ID: ${{ needs.build.result == 'success' && needs.build.outputs.audit_clean == 'true' && secrets.E2E_TELEGRAM_CHAT_ID || '' }}
+      GOOGLE_CLIENT_ID: ${{ needs.build.result == 'success' && needs.build.outputs.audit_clean == 'true' && secrets.GOOGLE_CLIENT_ID || '' }}
+      GOOGLE_CLIENT_SECRET: ${{ needs.build.result == 'success' && needs.build.outputs.audit_clean == 'true' && secrets.GOOGLE_CLIENT_SECRET || '' }}
+      GOOGLE_REDIRECT_URI: ${{ needs.build.result == 'success' && needs.build.outputs.audit_clean == 'true' && secrets.GOOGLE_REDIRECT_URI || '' }}
 
   # ─── AGGREGATOR ────────────────────────────────────
   # Single status that reflects the entire DAG. Not in the required

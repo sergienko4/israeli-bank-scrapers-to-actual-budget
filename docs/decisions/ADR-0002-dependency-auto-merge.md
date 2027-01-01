@@ -3,7 +3,8 @@
 - **Status:** Accepted
 - **Date:** 2026-10-16
 - **Amended:** 2026-10-24 — see the note under Decision 4; 2026-10-29 — see
-  the notes under Decisions 2 and 4, the overrides runbook and Consequences
+  the notes under Decisions 2 and 4, the overrides runbook and Consequences;
+  2027-01-01 — see the notes under Decisions 2 and 4
 - **Deciders:** Repository maintainer
 - **Amends:** [ADR-0001](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0001-scheduled-lockfile-refresh.md)
 
@@ -87,6 +88,12 @@ tools that kept producing image alerts.
     > requests join the armed ones in the queue, under the same wait, cap and
     > one nudge per run. Every later verdict clears the label first.
     > `RELEASE_TOKEN` moved from the job's environment to the nudge step.
+    >
+    > **Amended 2027-01-01.** [ADR-0006](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0006-block-only-added-advisories.md)
+    > withdraws the 2026-10-29 change. An advisory `main` already has no longer
+    > fails a pull request, so none needs to recover from one: the label, the
+    > audit of `main` and the token move are gone, and the queue holds armed
+    > pull requests only.
 
 3. **`.github/workflows/lockfile-sync.yml`.** When a same-repository pull
    request edits `package.json`, a runner regenerates the lockfile with
@@ -147,6 +154,11 @@ tools that kept producing image alerts.
     > `overrides` is titled `fix(deps)`. It arms only when its floors are
     > same-line releases at least three days old. Any other floor, and any
     > advisory it cannot floor, labels it `needs-manual-review` instead.
+    >
+    > **Amended 2027-01-01.** Per [ADR-0006](https://github.com/sergienko4/israeli-bank-scrapers-to-actual-budget/blob/main/docs/decisions/ADR-0006-block-only-added-advisories.md),
+    > an advisory the refresh cannot floor no longer labels it. The
+    > four-hourly run opens a pull request only when it clears an advisory
+    > `main` has.
 
 5. **`.github/dependabot.yml`** splits majors out of every group. The
    development-dependency group, the pino group and each GitHub Actions group

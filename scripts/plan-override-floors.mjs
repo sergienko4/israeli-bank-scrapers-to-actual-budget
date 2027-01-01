@@ -31,6 +31,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 
+import { advisoryKey } from '../config/audit-base.mjs';
 import { findIncompatibleDependents } from '../config/audit-blockers.mjs';
 import { classifyCommittedAudit } from '../config/audit-policy.mjs';
 import { auditCommittedTree, npmInvocation, readLockPackages } from '../config/audit-report.mjs';
@@ -194,16 +195,6 @@ function updateArgs(floors) {
 }
 
 /**
- * Identifies one blocking advisory on one package.
- *
- * @param {{ package: string, ghsa: string }} violation The violation.
- * @returns {string} Its key.
- */
-function violationKey(violation) {
-  return `${violation.package}::${violation.ghsa}`;
-}
-
-/**
  * Judges a regenerated tree. A floor counts only when its package is left with
  * no advisory at all, accepted or not — the same bar R3 planned it against:
  * `npm update` may resolve above the floor, into a version that is still in a
@@ -218,7 +209,7 @@ function violationKey(violation) {
  */
 function unprovenFloors(audit, floors, known) {
   const floored = new Set(floors.map(floor => floor.package));
-  const introduced = audit.violations.some(violation => !floored.has(violation.package) && !known.has(violationKey(violation)));
+  const introduced = audit.violations.some(violation => !floored.has(violation.package) && !known.has(advisoryKey(violation)));
   if (introduced) return [...floored];
   const flagged = new Set(audit.advisories.map(advisory => advisory.package));
   return floors.filter(floor => flagged.has(floor.package)).map(floor => floor.package);
@@ -287,7 +278,7 @@ function tryFloors(base, floors, known, planned) {
  * Keeps the rejections whose package still has a blocking advisory.
  *
  * A surviving floor's release may have relocked or dropped a package the plan
- * rejected; holding it for a stale reason would block the refresh forever.
+ * rejected; its rejection would report an advisory the floored tree lost.
  * Recreated dependent conflicts are handled before this success path.
  *
  * @param {object[]} rejections The rejections so far.
@@ -308,7 +299,7 @@ function stillBlocking(rejections, audit) {
  */
 function finalPlan(floors, rejections) {
   const byPackage = (a, b) => (a.package < b.package ? -1 : 1);
-  const requiresReview = needsReview(floors, rejections);
+  const requiresReview = needsReview(floors);
   return { floors: [...floors].sort(byPackage), rejections: [...rejections].sort(byPackage), requiresReview };
 }
 
@@ -348,7 +339,7 @@ function rejectionFor(floor, incompatible) {
  */
 function applyPlan(base) {
   const audit = auditTree();
-  const known = new Set(audit.violations.map(violationKey));
+  const known = new Set(audit.violations.map(advisoryKey));
   const plan = planCurrentTree(audit);
   const planned = plan.floors;
   let floors = [...planned];

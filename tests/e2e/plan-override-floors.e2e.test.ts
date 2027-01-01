@@ -244,7 +244,7 @@ describe('plan-override-floors --apply', () => {
     const run = runCli(['--apply']);
 
     expect(run.status).toBe(0);
-    expect(JSON.parse(run.stdout)).toMatchObject({ floors: [], rejections: [{ package: 'pkg', reason: 'multiple-lines' }], requiresReview: true });
+    expect(JSON.parse(run.stdout)).toMatchObject({ floors: [], rejections: [{ package: 'pkg', reason: 'multiple-lines' }], requiresReview: false });
     expect({ manifest: read('package.json'), lock: read('package-lock.json') }).toEqual(before);
   });
 
@@ -264,7 +264,7 @@ describe('plan-override-floors --apply', () => {
     expect(JSON.parse(run.stdout)).toMatchObject({
       floors: [{ package: 'good' }],
       rejections: [{ package: 'bad', ghsas: ['GHSA-badd-badd-badd'], reason: 'floor-ineffective' }],
-      requiresReview: true,
+      requiresReview: false,
     });
     expect(JSON.parse(read('package.json')).overrides).toEqual({ good: '^1.0.1' });
     expect(npmCalls().filter(call => call.startsWith('update '))).toEqual([
@@ -293,7 +293,7 @@ describe('plan-override-floors --apply', () => {
         reason: 'dependent-excludes-floor',
         detail: 'tool@1.0.0 declares ^1.0.0 but resolves pkg@2.0.0',
       }],
-      requiresReview: true,
+      requiresReview: false,
     });
     expect({ manifest: read('package.json'), lock: read('package-lock.json') }).toEqual(before);
   });
@@ -331,7 +331,7 @@ describe('plan-override-floors --apply', () => {
     expect(JSON.parse(run.stdout)).toMatchObject({
       floors: [],
       rejections: [{ package: 'pkg', reason: 'dependent-excludes-floor' }],
-      requiresReview: true,
+      requiresReview: false,
     });
     expect(JSON.parse(run.stdout).rejections[0].detail).toContain('1.0.x');
   });
@@ -379,7 +379,7 @@ describe('plan-override-floors --apply', () => {
     expect(JSON.parse(run.stdout)).toMatchObject({
       floors: [{ package: 'good' }],
       rejections: [{ package: 'bad', reason: 'dependent-excludes-floor' }],
-      requiresReview: true,
+      requiresReview: false,
     });
     expect(JSON.parse(read('package.json')).overrides).toEqual({ good: '^1.0.1' });
   });
@@ -414,7 +414,7 @@ describe('plan-override-floors --apply', () => {
           detail: 'recreated a dependent conflict for bad',
         },
       ],
-      requiresReview: true,
+      requiresReview: false,
     });
     expect({ manifest: read('package.json'), lock: read('package-lock.json') }).toEqual(before);
   });
@@ -434,7 +434,7 @@ describe('plan-override-floors --apply', () => {
     expect(JSON.parse(run.stdout)).toMatchObject({
       floors: [{ package: 'good' }],
       rejections: [{ package: 'bad', reason: 'dependent-excludes-floor' }],
-      requiresReview: true,
+      requiresReview: false,
     });
     expect(JSON.parse(read('package.json')).overrides).toEqual({ good: '^1.0.1' });
     expect(npmCalls().filter(call => call.startsWith('update '))).toEqual([
@@ -473,7 +473,7 @@ describe('plan-override-floors --apply', () => {
           detail: 'recreated a dependent conflict for bad',
         },
       ],
-      requiresReview: true,
+      requiresReview: false,
     });
     expect({ manifest: read('package.json'), lock: read('package-lock.json') }).toEqual(before);
   });
@@ -504,7 +504,7 @@ describe('plan-override-floors --apply', () => {
     expect(JSON.parse(run.stdout)).toEqual({
       floors: [],
       rejections: [{ package: 'drift', ghsas: ['GHSA-drft-drft-drft'], reason: 'floor-ineffective' }],
-      requiresReview: true,
+      requiresReview: false,
     });
     expect({ manifest: read('package.json'), lock: read('package-lock.json') }).toEqual(before);
   });
@@ -524,7 +524,7 @@ describe('plan-override-floors --apply', () => {
     expect(JSON.parse(run.stdout)).toEqual({
       floors: [],
       rejections: [{ package: 'host', ghsas: ['GHSA-host-host-host'], reason: 'floor-ineffective' }],
-      requiresReview: true,
+      requiresReview: false,
     });
     expect({ manifest: read('package.json'), lock: read('package-lock.json') }).toEqual(before);
   });
@@ -549,7 +549,7 @@ describe('plan-override-floors --apply', () => {
         reason: 'dependent-excludes-floor',
         detail: 'tool@1.0.0 declares 1.0.0 but resolves host@1.0.1',
       }],
-      requiresReview: true,
+      requiresReview: false,
     });
   });
 

@@ -17,7 +17,8 @@
  * R4 npm must have reported publish times;
  * R5 pick the lowest fixed version, preferring same-line and aged releases;
  * R6 an existing override keeps its operator and is only ever raised;
- * R7 anything other than an aged same-line caret floor needs human review.
+ * R7 any floor other than an aged same-line caret one needs human review; a
+ *    rejection does not (ADR-0006).
  */
 
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
@@ -412,12 +413,15 @@ function groupViolations(violations) {
  * floor merges unattended; a kept `>=` override admits every later major, so
  * it needs review even when its floor is on the locked line.
  *
+ * A rejection does not count. It changes no file, so there is nothing to
+ * review, and the pull request audit gate still fails an advisory the refresh
+ * itself would bring in (ADR-0006).
+ *
  * @param {ReadonlyArray<{ kind: string, floor: string }>} floors The planned floors.
- * @param {ReadonlyArray<object>} rejections The rejections.
- * @returns {boolean} True when any rejection or any floor but an in-line `^` floor exists.
+ * @returns {boolean} True when any floor but an in-line `^` floor exists.
  */
-export function needsReview(floors, rejections) {
-  return rejections.length > 0 || floors.some(floor => floor.kind !== 'in-line' || !floor.floor.startsWith('^'));
+export function needsReview(floors) {
+  return floors.some(floor => floor.kind !== 'in-line' || !floor.floor.startsWith('^'));
 }
 
 /**
@@ -434,7 +438,7 @@ export function planOverrideFloors(input) {
     if (floor) floors.push(floor);
     else rejections.push(rejection);
   }
-  return { floors, rejections, requiresReview: needsReview(floors, rejections) };
+  return { floors, rejections, requiresReview: needsReview(floors) };
 }
 
 /**
@@ -511,7 +515,7 @@ export function applyFloors(manifest, floors) {
 }
 
 const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[A-Za-z0-9][A-Za-z0-9._~-]*$/;
-const AUDIT_FLAGS = new Set(['--json', '--package-lock-only', '--omit=dev']);
+const AUDIT_FLAGS = new Set(['--json', '--package-lock-only', '--include=prod', '--omit=dev']);
 const UPDATE_FLAG = /^--(?:package-lock-only|ignore-scripts|min-release-age=\d+|min-release-age-exclude=(.+))$/;
 
 /**
